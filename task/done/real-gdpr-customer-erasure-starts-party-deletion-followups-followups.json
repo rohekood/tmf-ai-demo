@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-gdpr-customer-erasure-starts-party-deletion-followups review",
   "description": "Non-blocking findings of the review of PR 1012 (task real-gdpr-customer-erasure-starts-party-deletion-followups).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/party-management",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T00:59:22Z",
@@ -37,5 +36,12 @@
     "pr_number": 1019,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1019",
     "pushed_at": "2027-01-01T01:03:33Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T01:30:03Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1019",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Comment-only change. JWTMiddleware comment matches the code exactly (header missing, non-string or empty -> errMissingAuthorization; nothing else checked, no signature/issuer/expiry/Bearer prefix). No code behaviour change in the diff (middleware.go comment lines only). New task gap-010-party-saga-commands-system-path is well-formed, not a duplicate (gap-010-backend-scope-enforcement and raise-gitops-per-service-broker-users do not cover the system path), depends on gap-010-backend-scope-enforcement, verifiable checklist; gap-010-backend-scope-enforcement unchanged. party-management tests -race pass, coverage gate 100%, golangci-lint 0 issues, standalone modules ok. CI at review time: all green except Go (services/pocv) still pending (unrelated to the diff). No non-blocking findings."
   }
 }
