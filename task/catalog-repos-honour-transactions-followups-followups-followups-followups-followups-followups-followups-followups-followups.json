@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/721).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "pkg/rabbitmq: activeWatchers (sync.WaitGroup) in progress.go exists only so tests can wait for watcher goroutines; consider whether a test-only hook (e.g. a watcherStarted/watcherDone seam counter set from export_test.go) can replace it so production carries no test-support state; if kept, document the Add-before-Wait rule (Wait only at test boundaries, Add only from trackConsumer under the registry lock) next to the variable",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T01:49:55Z",
+      "recorded_by": "task-worker",
+      "decision": "Replaced the activeWatchers sync.WaitGroup in progress.go with a nil-by-default watcherLifecycle(started bool) seam; export_test.go installs it in init and keeps the WaitGroup (testWatchers).",
+      "rationale": "Production never waits on watchers (shutdown does not need them bounded), so the WaitGroup was test-only state. The seam is captured under the registry lock at arming, like watcherDone, so it is race-clean. Rejected keeping the WaitGroup with a comment: no production use justifies it. Mutation (dropping the exit call) makes the progress_test.go watcher tests fail."
     }
   ]
 }
