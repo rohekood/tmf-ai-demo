@@ -41,5 +41,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "CI green at 5879b517 (Go pkg, Go tests/e2e, all modules). Test22 still proves the holdings-token path (Greater on token calls, every recorded scope equals product:read:any, Basic holder offered Plus and not Basic). Issuer.Scopes() is additive and unit tested. Only own checklist edited. No docs govern this. No findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T17:51:38Z",
+    "verdict": "merge",
+    "notes": "Read full diff: Test22 loop over Scopes()[scopesBefore:] is non-vacuous (Greater on token calls plus count-equality assertion), Issuer.Scopes() has unit test, Calls() unchanged, stopService idempotent (nil-check, delete). Re-ran go test ./pkg/apiauth/... (pass), golangci-lint on pkg and tests/e2e (0 issues), check-modules-standalone (ok), validate-task-board (clean). diff 5879b517..HEAD is task JSON only; only own task file edited. e2e relies on CI (green)."
   }
 }
