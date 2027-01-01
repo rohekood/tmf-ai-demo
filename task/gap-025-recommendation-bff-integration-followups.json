@@ -1,0 +1,36 @@
+{
+  "title": "Follow-ups from gap-025-recommendation-bff-integration review",
+  "description": "Non-blocking findings from the review of PR #1244 (https://github.com/rohekood/tmf-ai-demo/pull/1244), task gap-025-recommendation-bff-integration.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/self-service",
+  "depends_on": [
+    "gap-025-recommendation-bff-integration"
+  ],
+  "checklist": [
+    {
+      "step": "Shopping cart: a line added from a recommendation (no qualification session) shows 'Offering: <id>' instead of the offering name; look the name up from the catalog (smoke screenshot 04-cart-after-add)",
+      "done": false
+    },
+    {
+      "step": "Shopping cart: a cross-sell whose offering needs another product (Wifi 6 Router needs an Internet offering) is refused when the prerequisite is owned by the customer but not in the cart; make the configuration check aware of owned products (or have Recommendation/UI not offer it as an add-to-cart that fails)",
+      "done": false
+    },
+    {
+      "step": "Recommendation reason text is third person ('the customer has internet access but no device'); word it for the customer ('you have ...') in services/recommendation or render it that way in the UI",
+      "done": false
+    },
+    {
+      "step": "docker-compose.yml: the recommendation service's AUTH_TOKEN_URL defaults to Auth0; make the dev-auth profile set http://token-issuer:9000/token so recommendations work in the dev stack without an override",
+      "done": false
+    },
+    {
+      "step": "Task gap-025-recommendation-bff-chart-wiring (open) describes the bff/recommendation/umbrella wiring that PR #1244 already delivered (bff 0.11.0, recommendation 0.2.0, umbrella 0.57.0 with guards); reconcile it through its own pipeline (close it or narrow it to what is left, recording a decision), not from this task",
+      "done": false
+    },
+    {
+      "step": "Umbrella chart version 0.57.0 in PR #1244 collides with #1147 (also 0.57.0); whichever merges second rebases and bumps to the next minor, with Chart.lock refreshed",
+      "done": false
+    }
+  ]
+}

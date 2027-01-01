@@ -24,7 +24,7 @@
       "done": true
     }
   ],
-  "status": "inprogress",
+  "status": "closed",
   "questions": [],
   "decisions": [
     {
@@ -64,11 +64,17 @@
       "rationale": "Seen in the smoke run. The cart service names a line from the qualification session and validates the configuration against the cart only, not against what the customer already owns; fixing either is a shopping-cart change (an offering-name lookup, owned-product awareness), outside this task, so it stays as is and is reported for a follow-up. Rejected: sending a fake session (the cart would price and check it as an address check that never happened)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-recommendation-bff-integration",
     "pr_number": 1244,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1244",
     "pushed_at": "2027-01-01T22:48:23Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T23:03:16Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1244",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full review: bff race tests -p 1 pass; coverage gate bff 100%; UI vitest 2061 pass at 100% statements/branches/functions/lines; yarn lint, lint:classes, golangci-lint 0 issues, vet, gofmt, check-helm-charts OK; mutation (timeout 3s->30s) killed by test. Customer id only from verified claim; every upstream failure is a 200 with empty list (advisory, consistent with task wording); route unregistered when RECOMMENDATION_URL empty; no credential sent, gap-025-recommendation-api-auth exists; bff egress and recommendation ingress bffPods policies and umbrella guards agree. Smoke screenshots (no products, with Fiber 1000, 502 degraded, cart) match all 4 checklist items. Title rename only, no checklist wording changed. Non-blocking findings are in gap-025-recommendation-bff-integration-followups."
   }
 }
