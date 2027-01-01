@@ -1,7 +1,7 @@
 {
   "title": "Raise the customer-engagement DLQ alert on q.customer.engagement.dlq",
   "description": "Raised by gap-025-customer-engagement-points-followups-followups. Nothing alerts on the depth of q.customer.engagement.dlq (dead-lettered order events and unclassified completed events, replayed by order id: services/customer-engagement/docs/ARCHITECTURE.md 4.4 and 4.5). The chart releases/charts/customer-engagement has no prometheusRule yet, unlike rating and order-management (see raise-gitops-rating-dlq-alert and raise-gitops-order-management-dlq-alert). It needs a chart change on this repository, then the wiring in the tmf-gitops repository, which this board must not edit (and tmf-gitops work is on hold).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "releases/charts/customer-engagement",
   "depends_on": [
@@ -36,5 +36,11 @@
       "rationale": "Verified on 2027-01-01. Item 1 is not met: releases/charts/customer-engagement has no templates/prometheusrule.yaml and no prometheusRule value (templates are _helpers, deployment, hpa, networkpolicy, pdb, service; chart version 0.1.0), unlike order-management (templates/prometheusrule.yaml, OrderManagementAssuranceDlqNotEmpty). It is a real chart gap, not gitops work, so per the raise-gitops pattern it gets its own tmf-ai-demo task (no existing task covers it: grep of the board for customer-engagement plus prometheusRule matched only this task). The queue q.customer.engagement.dlq is declared in scripts/rabbitmq/definitions.json (dead-letter target of q.customer.engagement via q.customer.engagement.dlx) and described in services/customer-engagement/docs/ARCHITECTURE.md 4.4/4.5; the bills queue also has an unalerted q.customer.engagement.bills.dlq, noted in the chart task for the owner of that task to decide. Item 3 needs a merged tmf-gitops PR. On tmf-gitops origin/main (6fa6bae) the only deliverables are board tasks (customer-engagement-dlq-alert, monitoring-stack-prometheus-operator, rabbitmq-queue-metrics-dlq-alerts, enable-customer-engagement), all open with every item unticked; no PrometheusRule or ServiceMonitor manifest exists and prometheusRule.enabled is not set for customer-engagement. No new gitops task was created: customer-engagement-dlq-alert (tmf-gitops PR #31) already covers the wiring and explicitly waits for the chart work. Rejected leaving items 1 and 3 unticked: that keeps this task open on work other tasks now own. Ticking a MOVED item does not claim the work is done (owner-board-moved-item-tick-policy)."
     }
   ],
-  "stage": "in_review"
+  "review": {
+    "reviewed_at": "2027-01-01T21:17:31Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1191",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only. Items verbatim plus MOVED prefix; receivers carry items unticked; decisions append-only; gitops claims verified on tmf-gitops origin/main 6fa6bae (all four gitops tasks open, no prometheusRule/ServiceMonitor, no CE prometheusRule.enabled); chart gap verified (no templates/prometheusrule.yaml in customer-engagement). Two non-blocking findings tracked on raise-gitops-customer-engagement-dlq-alert-followups. CI not awaited (board-only)."
+  }
 }

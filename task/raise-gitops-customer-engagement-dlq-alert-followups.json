@@ -12,6 +12,14 @@
     {
       "step": "Link the tmf-gitops PR here and close this task when it is merged",
       "done": false
+    },
+    {
+      "step": "On tmf-gitops, update task customer-engagement-dlq-alert: its precondition still cites 'chart work of raise-gitops-customer-engagement-dlq-alert item 1'; that chart work now lives in tmf-ai-demo task customer-engagement-prometheusrule-dlq-alert",
+      "done": false
+    },
+    {
+      "step": "Add a checklist item 'decide whether q.customer.engagement.bills.dlq gets its own alert' to customer-engagement-prometheusrule-dlq-alert (today only in its description), with a decisions entry when worked",
+      "done": false
     }
   ],
   "questions": [],
