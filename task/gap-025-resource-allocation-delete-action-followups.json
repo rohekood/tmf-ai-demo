@@ -36,8 +36,14 @@
     {
       "timestamp": "2027-01-01T09:26:30Z",
       "recorded_by": "task-worker",
-      "decision": "The deploy order is recorded in docs/RELEASING.md s.5, the service ARCHITECTURE.md, templates/NOTES.txt of the resource-inventory and resource-allocation charts, and the raise-gitops-resource-inventory-chart-items task description.",
-      "rationale": "Rework round 1: the chart notes were the blocking review item; the charts carry no README, so NOTES.txt (shown on install/upgrade) is the operator note. Superseded the earlier decision that left charts unedited."
+      "decision": "The deploy order is recorded in docs/RELEASING.md s.5, the service ARCHITECTURE.md and the raise-gitops-resource-inventory-chart-items task description; chart notes under releases/charts are not edited.",
+      "rationale": "charts are off-limits for this task; the chart notes stay a follow-up for the chart owner."
+    },
+    {
+      "timestamp": "2027-01-01T09:39:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Supersedes the earlier decision that left the chart notes unedited: the deploy order is now also in templates/NOTES.txt of both the resource-inventory and resource-allocation charts.",
+      "rationale": "Rework round 1 made the chart notes a blocking review item; the charts have no README, so NOTES.txt (shown on install/upgrade) carries the operator note. Rejected: untick the item and move it to a new task, because the edit is small and within this PR."
     }
   ],
   "git": {
