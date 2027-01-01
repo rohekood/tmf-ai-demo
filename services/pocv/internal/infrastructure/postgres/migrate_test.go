@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"io/fs"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -729,6 +730,97 @@ func TestMigrate_DownPolicy(t *testing.T) {
 	}
 	if n := scalar(t, db, "SELECT count(*)::text FROM pg_trigger WHERE tgname = 'audit_trigger_saga'"); n != "0" {
 		t.Error("000002 down must drop the audit trigger")
+	}
+}
+
+// releaseNoteSQL returns the first ```sql block under the "Re-running the cleanup"
+// heading of services/pocv/docs/RELEASE_NOTES.md.
+func releaseNoteSQL(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile("../../../docs/RELEASE_NOTES.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, after, ok := strings.Cut(string(b), "### Re-running the cleanup")
+	if !ok {
+		t.Fatal("release notes lack the 'Re-running the cleanup' section")
+	}
+	_, block, ok := strings.Cut(after, "```sql\n")
+	if !ok {
+		t.Fatal("release notes lack the sql block")
+	}
+	stmt, _, ok := strings.Cut(block, "```")
+	if !ok {
+		t.Fatal("unterminated sql block")
+	}
+	return stmt
+}
+
+// TestReleaseNoteCleanupMatchesMigration000014 runs the operator snippet from the release
+// note against a real Postgres and requires the same outcome as migration 000014's up file
+// (ref-less mark and its resent/stuck entries dropped from HELD sagas, ref'd mark kept),
+// and that a second run changes nothing.
+func TestReleaseNoteCleanupMatchesMigration000014(t *testing.T) {
+	url := startPG(t)
+	if err := Migrate(url); err != nil {
+		t.Fatal(err)
+	}
+	db := openDB(t, url)
+
+	seed := map[string][2]string{
+		"00000000-0000-0000-0000-0000000000b1": {"HELD", `[{"event":"credit-review-held"},{"event":"credit-review-expiry-requested"},{"event":"credit-review-expiry-resent"},{"event":"credit-review-expiry-stuck"},{"event":"other"}]`},
+		"00000000-0000-0000-0000-0000000000b2": {"HELD", `[{"event":"credit-review-held"},{"event":"credit-review-expiry-requested","ref":"abcd"},{"event":"credit-review-expiry-resent","ref":"abcd"}]`},
+		"00000000-0000-0000-0000-0000000000b3": {"FAILED", `[{"event":"credit-review-expiry-requested"}]`},
+		"00000000-0000-0000-0000-0000000000b4": {"HELD", `[{"event":"credit-review-expiry-requested","ref":""}]`},
+		"00000000-0000-0000-0000-0000000000b5": {"HELD", `{"not":"an array"}`},
+	}
+	for id, row := range seed {
+		if _, err := db.Exec(`INSERT INTO saga_instances (id, cart_id, current_step, status, history) VALUES ($1, gen_random_uuid(), 'S', $2, $3::jsonb)`, id, row[0], row[1]); err != nil {
+			t.Fatalf("seed %s: %v", id, err)
+		}
+	}
+	histories := func() map[string]string {
+		out := map[string]string{}
+		for id := range seed {
+			out[id] = scalar(t, db, "SELECT history::text FROM saga_instances WHERE id = $1", id)
+		}
+		return out
+	}
+	reset := func() {
+		for id, row := range seed {
+			if _, err := db.Exec(`UPDATE saga_instances SET history = $2::jsonb WHERE id = $1`, id, row[1]); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	if err := execMigrationFile(t, db, "000014_saga_expiry_mark_refs.up.sql"); err != nil {
+		t.Fatal(err)
+	}
+	want := histories()
+	if want["00000000-0000-0000-0000-0000000000b1"] != `[{"event": "credit-review-held"}, {"event": "other"}]` {
+		t.Fatalf("migration outcome unexpected: %v", want)
+	}
+
+	reset()
+	snippet := releaseNoteSQL(t)
+	if _, err := db.Exec(snippet); err != nil {
+		t.Fatalf("release-note snippet: %v", err)
+	}
+	got := histories()
+	for id, w := range want {
+		if got[id] != w {
+			t.Errorf("saga %s: snippet gave %s, migration gave %s", id, got[id], w)
+		}
+	}
+	if _, err := db.Exec(snippet); err != nil {
+		t.Fatalf("release-note snippet, second run: %v", err)
+	}
+	again := histories()
+	for id, w := range got {
+		if again[id] != w {
+			t.Errorf("saga %s: second run changed %s to %s", id, w, again[id])
+		}
 	}
 }
 
