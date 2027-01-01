@@ -1,7 +1,7 @@
 {
   "title": "Publish a charge-created event from Rating through an outbox",
   "description": "services/rating publishes nothing in its first slice: no service consumes charges yet (invoicing, gap-025-invoicing, can read the records it needs). When the first consumer needs to be told rather than to poll, add the transactional outbox (migration, relay worker, claim logic, as in services/account-payment or services/pricing) and publish one evt.billing.charge.created per inserted charge in the same transaction as the insert (never for a charge the unique key skipped), with its contract in docs/interfaces/billing.json and the exchange and bindings in scripts/rabbitmq/definitions.json.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/rating",
   "depends_on": [
@@ -41,11 +41,21 @@
       "rationale": "The read API hides zero charges and there is nothing to bill, so an event would be noise; announcing every stored row was rejected. A batched INSERT .. ON CONFLICT DO NOTHING cannot say which rows it skipped (RETURNING maps positionally in GORM), and an event must never exist for a skipped charge, so the per-charge insert on the same transaction was chosen over a batch with RETURNING. The routing key and exchange constants live in services/rating (pkg/ is off limits for this task)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-rating-charge-created-event",
     "pr_number": 1040,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1040",
     "pushed_at": "2027-01-01T04:42:36Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T05:23:06Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1040",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking findings tracked in gap-025-rating-charge-created-event-followups: PERSONAL_DATA.md outbox row and erasure scrub; contract 'no personal data' wording; TMF678 payload mapping; shared relay adoption; per-row insert note"
+      }
+    ],
+    "notes": "Rating tests (race, per package), coverage gate 100%, golangci-lint, go vet, modules-standalone and CI summary all pass. Mutations (publish free usage; count skipped rows as inserted) are caught by tests. Whole order insert plus outbox rows run in one TransactionManager.Run transaction. No smoke run: no user-visible surface."
   }
 }

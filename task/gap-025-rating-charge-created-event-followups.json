@@ -1,0 +1,32 @@
+{
+  "title": "Follow-ups from gap-025-rating-charge-created-event review",
+  "description": "Non-blocking findings from the review of PR #1040 (https://github.com/rohekood/tmf-ai-demo/pull/1040), parent task gap-025-rating-charge-created-event.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/rating",
+  "depends_on": [
+    "gap-025-rating-charge-created-event"
+  ],
+  "checklist": [
+    {
+      "step": "Add the rating outbox_events row to docs/architecture/PERSONAL_DATA.md section 3.9 (payload holds customerId and billingAccountId, headers the acting user: class D7, PUBLISHED pruned after RATING_OUTBOX_RETENTION, default 168h, erase: scrub) and name the outbox scrub explicitly in real-gdpr-erasure-rating (PENDING/FAILED rows become DEAD with a redacted payload and nulled headers, as in the other services)",
+      "done": false
+    },
+    {
+      "step": "Reword docs/interfaces/billing.json evt.billing.charge.created: 'The payload holds no personal data' is wrong for the erasure inventory, which treats customerId and billingAccountId as D7 personal data even though opaque",
+      "done": false
+    },
+    {
+      "step": "Decide and document how evt.billing.charge.created maps to TMF678 AppliedCustomerBillingRate (the payload is a flat project shape: no href, @type, taxExcludedAmount/taxIncludedAmount Money objects, billingAccount/bill/product refs); reconcile or record the deviation before the first consumer (Billing and Invoicing) binds a queue",
+      "done": false
+    },
+    {
+      "step": "Switch services/rating to the shared outbox relay and model when gap-025-outbox-relay-extraction lands (worker/outbox_worker.go and repository/outbox_model.go are copies; only the Pruner is in pkg/outbox today) and add rating to that task's list of copies",
+      "done": false
+    },
+    {
+      "step": "Add a comment or test note that CreateCharges issues one INSERT per charge (an order has a handful of items; usage is one record per call), so a future bulk import path must not reuse it unchanged",
+      "done": false
+    }
+  ]
+}
