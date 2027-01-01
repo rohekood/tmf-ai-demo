@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-appointment-erasure-cancel-events review",
   "description": "Non-blocking findings from the review of PR #1046 (https://github.com/rohekood/tmf-ai-demo/pull/1046), task real-appointment-erasure-cancel-events.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/appointment",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T10:28:02Z",
@@ -31,5 +30,12 @@
     "pr_number": 1065,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1065",
     "pushed_at": "2027-01-01T10:28:32Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T11:14:42Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1065",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs only. Verified against code: publisher/events.go anonymised bodies (fields match the docs), scheduling.go cancel(..., anonymised=true) writes both events in the cancel transaction, repository/erase.go outboxMatch excludes payload.anonymised, outbox_worker.go claims PENDING/FAILED rows without payload filter and publishes them, erase_relay_test.go asserts the anonymised events are published and nothing names the customer. No other PERSONAL_DATA.md sentence says nothing is relayed. The pseudonymity caveat is present in all three places. Non-blocking findings tracked in real-appointment-erasure-cancel-events-followups-followups. CI: all jobs pass; CI summary job still queued for a runner at review time."
   }
 }
