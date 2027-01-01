@@ -270,6 +270,7 @@ func TestMigration000007_IsIdempotentAndWalksDown(t *testing.T) {
 	db, m := freshDB(t, "canon_migration_idem")
 	require.NoError(t, m.Up())
 	seedHistory(t, db, lowerID, 1, 1)
+	require.NoError(t, m.Steps(-1)) // 000010: the (text)-signature lookup, back to the name-only one
 	require.NoError(t, m.Steps(-1)) // 000009: the catalog-derived pin, back to pg_catalog, pg_temp and public.
 	require.NoError(t, m.Steps(-1)) // 000008: the stricter function, back to the previous one
 	assert.EqualValues(t, 1, count(t, db, `SELECT count(*) FROM pg_proc WHERE proname = 'canonical_customer_id'`))
@@ -361,4 +362,43 @@ func TestMigration000009_NonPublicApplicationSchema(t *testing.T) {
 		}
 		require.NoError(t, conn.Close())
 	}
+}
+
+// Migration 000010: the lookup resolves the (text) signature only. An overload with another signature in a
+// schema on the search_path (created before 000007, so it is the older row in the catalog) is not taken
+// for canonical_customer_id(text): the trigger still works afterwards.
+func TestMigration000010_IgnoresAnOverloadInAnotherSchema(t *testing.T) {
+	const name = "canon_overload"
+	base := strings.TrimSpace(dbURL)
+	admin := openGorm(t, base)
+	require.NoError(t, admin.Exec("CREATE DATABASE "+name).Error)
+	t.Cleanup(func() { _ = admin.Exec("DROP DATABASE IF EXISTS " + name + " WITH (FORCE)").Error })
+	u, err := url.Parse(base)
+	require.NoError(t, err)
+	u.Path = "/" + name
+	plain := openGorm(t, u.String())
+	require.NoError(t, plain.Exec(`CREATE SCHEMA other`).Error)
+	require.NoError(t, plain.Exec(`CREATE FUNCTION other.canonical_customer_id(id integer) RETURNS integer LANGUAGE sql AS $$ SELECT id $$`).Error)
+
+	q := u.Query()
+	q.Set("search_path", "public,other")
+	u.RawQuery = q.Encode()
+	m, err := migrate.New(migrationsDir, u.String())
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = m.Close() })
+	require.NoError(t, m.Up())
+
+	var stored string
+	require.NoError(t, plain.Raw(`INSERT INTO credit_history (customer_id) VALUES (?) RETURNING customer_id`, upperID).Scan(&stored).Error)
+	assert.Equal(t, lowerID, stored, "the trigger resolved the text function, not the integer overload")
+}
+
+// Migration 000010 names what is wrong when canonical_customer_id(text) is not visible.
+func TestMigration000010_MissingFunctionIsAClearError(t *testing.T) {
+	db, m := freshDB(t, "canon_missing_fn")
+	require.NoError(t, m.Migrate(9))
+	require.NoError(t, db.Exec(`DROP FUNCTION canonical_customer_id(text) CASCADE`).Error)
+	err := m.Up()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "canonical_customer_id(text) is not visible on the search_path")
 }

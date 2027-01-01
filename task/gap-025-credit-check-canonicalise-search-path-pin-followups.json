@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-credit-check-canonicalise-search-path-pin review",
   "description": "Non-blocking findings from the review of gap-025-credit-check-canonicalise-search-path-pin (PR https://github.com/rohekood/tmf-ai-demo/pull/1015).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/credit-check",
   "depends_on": [
@@ -9,8 +9,21 @@
   ],
   "checklist": [
     {
-      "step": "The 000009 catalog lookup (SELECT n.nspname INTO fn_schema ... WHERE proname = 'canonical_customer_id' AND pg_function_is_visible(p.oid)) takes the first row silently if more than one visible function of that name exists (e.g. an overload in another schema on the search_path), and raises only when none is visible. Same pattern in customer-engagement and agreement 000009. Restrict to the (text) signature (p.proargtypes = 'text'::regtype::oid::text::oidvector or to_regprocedure('canonical_customer_id(text)')) and raise a clear error on more than one schema, in all three services, with a test for the missing-function message",
-      "done": false
+      "step": "credit-check: new migration 000010 resolves canonical_customer_id with the (text) signature (to_regprocedure), raises a clear error when it is not visible, with tests for an overload in another schema and for the missing-function message (000009 is merged and immutable, MIGRATIONS.md s.2)",
+      "done": true
+    },
+    {
+      "step": "customer-engagement and agreement: the same new migration 000010 (same lookup, same tests); split out to gap-025-pin-lookup-text-signature-customer-engagement-agreement",
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T02:44:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed credit-check with a new migration 000010, not an edit of 000009; split customer-engagement and agreement into a new task.",
+      "rationale": "000009 is merged to main and immutable (MIGRATIONS.md s.2), so a new file is required. The lookup uses to_regprocedure('canonical_customer_id(text)'), which returns the single function the search_path resolves: with the signature fixed, 'more than one schema' cannot occur (a same-signature twin is shadowed), so the clear error is for the missing function only; rejected an extra count check as unreachable code. The worker was scoped to services/credit-check, so the other two services are a separate task."
     }
   ]
 }
