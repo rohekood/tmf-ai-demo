@@ -1,6 +1,6 @@
 {
   "title": "Raise the billing periodic bill run items on the tmf-gitops board",
-  "description": "gap-025-invoicing-periodic-run adds the periodic bill run to billing-invoicing (chart 0.6.0, umbrella 0.57.0): env.billCycle.enabled (BILL_CYCLE_ENABLED, default false), env.billCycle.day (BILL_CYCLE_DAY, 1 to 28, default 1) and env.billCycle.interval (BILL_CYCLE_INTERVAL, default 1h). Deploying the setting is configuration in tmf-gitops, which this board must not edit. The cycle stays off until the owner answers gap-025-invoicing-cycle-day-decision.",
+  "description": "gap-025-invoicing-periodic-run adds the periodic bill run to billing-invoicing (chart 0.6.0, umbrella 0.59.0): env.billCycle.enabled (BILL_CYCLE_ENABLED, default false), env.billCycle.day (BILL_CYCLE_DAY, 1 to 28, default 1) and env.billCycle.interval (BILL_CYCLE_INTERVAL, default 1h). Deploying the setting is configuration in tmf-gitops, which this board must not edit. The cycle stays off until the owner answers gap-025-invoicing-cycle-day-decision.",
   "status": "open",
   "milestone": "M6",
   "area": "tmf-gitops (separate repository)",
@@ -9,7 +9,7 @@
   ],
   "checklist": [
     {
-      "step": "Open a PR on the tmf-gitops board adding a task: bump billing-invoicing to chart 0.6.0 (umbrella 0.57.0) and leave billing-invoicing.env.billCycle.enabled false; the migration 000013 (bill_cycle_runs, additive) runs at start",
+      "step": "Open a PR on the tmf-gitops board adding a task: bump billing-invoicing to chart 0.6.0 (umbrella 0.59.0) and leave billing-invoicing.env.billCycle.enabled false; the migration 000013 (bill_cycle_runs, additive) runs at start",
       "done": false
     },
     {

@@ -52,9 +52,15 @@
       "recorded_by": "task-worker",
       "decision": "Chart: billing-invoicing 0.5.0 to 0.6.0 (env.billCycle.enabled/day/interval, always-rendered BILL_CYCLE_ENABLED) and umbrella 0.56.0 to 0.57.0 with Chart.lock refreshed from a temp copy; the gitops step is the raise-gitops-billing-cycle-items task.",
       "rationale": "docs/KUBERNETES.md s.6 (minor for new values and templates). PR 1147 also bumps the umbrella to 0.57.0: whichever merges second rebases onto the next minor. Also removed the stale 'maybe a CronJob' comments from the chart values."
+    },
+    {
+      "timestamp": "2027-01-01T23:25:47Z",
+      "recorded_by": "task-worker",
+      "decision": "A periodic run whose bill run holds a charge for a transient reason (orderNotRecorded, checkoutPaymentNotFound; domain.HeldTransient) is not recorded in bill_cycle_runs, so the next pass runs the account again; it is counted in CycleResult.Deferred and logged. Holds for good (taxRateUnknown, malformedCharge, productTerminated) are still recorded. Also rebased onto main (#1147 took umbrella 0.57.0; #1244 is to take 0.58.0) and set the umbrella to 0.59.0 with Chart.lock refreshed from a temp copy; raise-gitops-billing-cycle-items now names 0.59.0.",
+      "rationale": "A cycle row means done (migration, ARCHITECTURE s.4); recording a run with charges still to come would skip the account for the rest of the period. Rejected: a cap on retries of permanent-only holds (they are recorded, so no retry loop exists; the reviewer's follow-up stays out of scope) and marking transient holds as Failed (they are not errors). The earlier decision text naming umbrella 0.57.0 is append-only and superseded by this one."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-invoicing-periodic-run",
     "pr_number": 1248,

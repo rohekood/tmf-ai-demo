@@ -40,3 +40,10 @@ func TestValidateCycleDay(t *testing.T) {
 		assert.ErrorContains(t, domain.ValidateCycleDay(d), "from 1 to 28", "day %d", d)
 	}
 }
+
+func TestHeldTransient(t *testing.T) {
+	assert.True(t, domain.HeldTransient(domain.HeldOrderNotRecorded))
+	assert.True(t, domain.HeldTransient(domain.HeldPaymentNotFound))
+	assert.False(t, domain.HeldTransient(domain.HeldTaxRateUnknown))
+	assert.False(t, domain.HeldTransient(domain.HeldProductTerminated))
+}

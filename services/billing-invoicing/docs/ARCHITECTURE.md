@@ -476,6 +476,11 @@ and the bill of the month that ended is made from the **cycle day** of the next 
   database error) is logged with the account, counted in the pass's result and left without a
   cycle run, so the next pass (within the interval) tries it again; the pass goes on with the next
   account. Only a failure to list the accounts fails a pass (logged, tried again at the next tick).
+* **A run with a charge held for a transient reason is not recorded.** A cycle row means the account
+  is done for the period. If the run holds a charge as `orderNotRecorded` or `checkoutPaymentNotFound`
+  (the order's completed event or the payment is still to arrive), the run is left without a row
+  (counted as `deferred`), so a later pass bills the charge once it is known. Charges held for good
+  (`taxRateUnknown`, `malformedCharge`, `productTerminated`) do not keep the account in the cycle.
 * **Unchanged rules.** The one-time fee goes on the first bill, held charges stay held, credits are
   applied: it is the same `RunBill`. A bill the cycle makes waits for its collection like any other:
   nothing is charged before the customer's consent (section 4b); a bill made before the consent

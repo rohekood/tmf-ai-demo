@@ -344,10 +344,3 @@ func TestRunCycle_APermanentHoldIsStillRecorded(t *testing.T) {
 	assert.Zero(t, res.Deferred)
 	assert.Contains(t, l.cycleRuns, "c1/2026-12", "a charge held for good does not keep the account in the cycle")
 }
-
-func TestHeldTransient(t *testing.T) {
-	assert.True(t, domain.HeldTransient(domain.HeldOrderNotRecorded))
-	assert.True(t, domain.HeldTransient(domain.HeldPaymentNotFound))
-	assert.False(t, domain.HeldTransient(domain.HeldTaxRateUnknown))
-	assert.False(t, domain.HeldTransient(domain.HeldProductTerminated))
-}
