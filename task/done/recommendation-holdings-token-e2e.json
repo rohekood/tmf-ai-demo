@@ -1,0 +1,46 @@
+{
+  "title": "Compose-level evidence that recommendation reads Product Inventory with the service token",
+  "description": "Follow-up of real-product-inventory-api-auth-followups-2. The recommendation service is proven at unit/wiring level (services/recommendation/cmd/server/main_test.go) to present the service token on the holdings call, and (since PR #1003) the stub there counts the holdings call and asserts Bearer svc-token, but no compose or e2e case exercises it with a seeded product and a catalog offering (the compose smoke returns 201 with an empty catalog, which never reads holdings). Needs shared areas (docker-compose.yml, scripts/ci-*, tests/e2e).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/recommendation",
+  "depends_on": [
+    "real-product-inventory-api-auth-followups-2"
+  ],
+  "checklist": [
+    {
+      "step": "Service-level: the Product Inventory stub in services/recommendation/cmd/server/main_test.go TestRun_ServesRecommendationsEndToEnd counts calls and asserts exactly one holdings call with Bearer svc-token (delivered in PR #1003 of real-product-inventory-api-auth-followups-2)",
+      "done": true
+    },
+    {
+      "step": "E2E deliverable: add a compose/e2e case (tests/e2e, docker-compose.yml, scripts/ci-*) with a seeded product and a catalog offering that asserts the recommendation response depends on the holdings read with the service token (a token-less call would 401 and yield no upsell)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T10:28:55Z",
+      "recorded_by": "task-worker",
+      "decision": "The case is Test22 in the tests/e2e suite (host processes over testcontainers), not a docker-compose.yml change; the compose file and scripts/ci-* are untouched apart from two tests/e2e input lines in scripts/ci-module-inputs.txt (product-inventory, recommendation), which scripts/check-e2e-module-inputs.sh requires once they are built by the suite.",
+      "rationale": "The e2e harness already seeds the catalog and customer databases and runs the services as processes with the shared test issuer, whose /token endpoint serves the client-credentials grant; a compose case would need a dev-auth token issuer and a seeded stack. The negative control uses a token-endpoint stub that returns a tampered token (401 at Product Inventory) rather than an unset token env, because the service refuses to start without a credential, so the unset-env variant proves nothing about the call; no auth is weakened."
+    }
+  ],
+  "git": {
+    "branch": "task/recommendation-holdings-token-e2e",
+    "pr_number": 1066,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1066",
+    "pushed_at": "2027-01-01T10:29:16Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T11:28:26Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1066",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "e2e suite passed (108s, 66s for Test22 alone); go vet, golangci-lint, check-modules-standalone, check-e2e-module-inputs, ci-changed-modules.test pass. Mutations: dropping the Authorization header fails Test22 (502 instead of 201); treating a 401 from product-inventory as no holdings fails the tampered-token control (201 not 502). Product-inventory runs with real AUTH_ISSUER_URL verification. CI: all jobs pass except Scripts, which fails only on the known wfm.md citation (fixed by PR #1064). Non-blocking findings in recommendation-holdings-token-e2e-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T11:34:37Z",
+    "verdict": "merge",
+    "notes": "Re-ran e2e suite (ok, 109s), go vet, golangci-lint (0 issues), check-modules-standalone, check-e2e-module-inputs, ci-changed-modules.test, validate-task-board. Skimmed full diff. Mutations: commenting out the Authorization header (inventory.go:97) fails Test22; changing the token scope to product:read:own fails Test22 (502 vs 201). Missing defer on first recommendation instance is not a leak: TearDownSuite kills every process left in s.processes; url shadowing, single-call scope assertion are acceptable follow-ups. CI on head: only CodeQL Analyze jobs had reported (still queued/in progress); orchestrator re-checks before merging."
+  }
+}

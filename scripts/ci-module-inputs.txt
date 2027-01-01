@@ -43,6 +43,8 @@ tests/e2e services/qualification/
 tests/e2e services/pricing/
 tests/e2e services/order-management/
 tests/e2e services/resource-allocation/
+tests/e2e services/product-inventory/
+tests/e2e services/recommendation/
 
 # pkg/erasure cites documents, and pgtest reads customer-management's audit migration.
 pkg docs/architecture/PERSONAL_DATA.md
