@@ -9,10 +9,6 @@
   ],
   "checklist": [
     {
-      "step": "scripts/pg-backup.test.sh: add an exact-count real-Postgres case for a user function that takes or returns a range type (expect 3 with the type and two functions). The reviewer verified it manually; nothing in the suite pins that the pg_depend deptype 'i' exclusion does not swallow user functions on a range type.",
-      "done": false
-    },
-    {
       "step": "scripts/pg-backup.sh: the new object_count header comment lines are overlong and the sentence is awkwardly wrapped; reflow it.",
       "done": false
     }
