@@ -1,7 +1,7 @@
 {
   "title": "GDPR erasure: rating erases or anonymises a customer's data on evt.customer.deleted",
   "description": "Priority: P2. rating holds personal data (inventory: docs/architecture/PERSONAL_DATA.md, services section) but does not act on evt.customer.deleted, so an erased customer's data stays here for ever. Rated charges are the source of bill lines (D3). Evidence: docs/architecture/PERSONAL_DATA.md; contract: docs/architecture/PERSONAL_DATA.md section 4; event shapes: docs/interfaces/customer-erasure.json. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/rating",
   "skill": "service-architecture-review",
@@ -116,17 +116,10 @@
     "pushed_at": "2027-01-01T13:07:54Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T23:41:19Z",
+    "reviewed_at": "2027-01-01T23:48:26Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1091",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "PR is CONFLICTING with origin/main (GitHub mergeStateStatus DIRTY; git merge-tree confirms): main's umbrella is now 0.57.0 (after #1092 and #1147) and this PR sets tmf-platform 0.56.0, so releases/charts/tmf-platform/Chart.yaml and Chart.lock conflict. Rebase onto origin/main, re-bump tmf-platform to 0.58.0 (rating stays 0.3.0 over main 0.2.0), regenerate Chart.lock, rerun scripts/check-helm-charts.sh. Update the decision text/tasks mentioning 0.56.0 by appending a new decision (decisions are append-only).",
-        "file": "releases/charts/tmf-platform/Chart.yaml",
-        "line": 1
-      }
-    ],
-    "notes": "Lock_timeout fix at b560f61d verified: 000005 up and down both set SET LOCAL lock_timeout = '5s' (LOSSY line first in down), test pins it. Local at b560f61d: go test -race -p 1 -count=1 ./... for services/rating all ok; COVERAGE_MODULES=services/rating coverage-gate 100.0%; golangci-lint 0 issues; go vet and gofmt clean; check-helm-charts OK; CI all green (Go services/rating, Helm charts). Mutation: replaced the charges UPDATE in erase.go with a no-op; TestEraseCustomer_AnonymisesTheChargesRedactsTheAuditScrubsTheOutboxAndConfirms failed; reverted. Owner decisions: audit user_name pseudonymised (migration 000006, PseudonymiseActor); charges anonymised and kept, deletion 7 years from financial year end split into real-gdpr-rating-charge-retention (setting, not hard-coded); party erasure belongs to customer-management/party-management (rating only holds the customer id) so nothing to do here; consistent with the sibling stores (kit Keys/ledger/AuditRedact/OutboxScrub, confirmation via outbox, advisory lock, late-write guard). All six checklist items done with deliverables; every decision item present; only tasks owned by this PR edited; no MOVED items in this PR. Only blocker is the merge conflict. One non-blocking finding added to the followups file (stale lock_timeout wording)."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rebase (head f6a8b4de). Decisions append-only vs pre-rebase ca684d23 (11 -> 12, first 11 identical, new one records umbrella 0.60.0); checklist identical; only stage changed. Go, migration, docs and script diff vs main identical to pre-rebase diff (per-file added/removed lines compared); only tmf-platform Chart.yaml (0.57.0 -> 0.60.0) and Chart.lock (rating 0.3.0, regenerated digest) differ, as intended; rating chart 0.3.0. scripts/check-helm-charts.sh OK. COVERAGE_MODULES=services/rating scripts/coverage-gate.sh go: 100.0% with tests passing locally. mergeStateStatus UNSTABLE (not DIRTY): CI jobs were still pending at review time, so confirm CI green before merge. Board validator clean. Follow-ups file unchanged (no new findings)."
+  }
 }
