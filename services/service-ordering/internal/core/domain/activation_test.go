@@ -73,21 +73,19 @@ func TestPlanDeactivation_KeysTheDeactivationByTheDeleteItem(t *testing.T) {
 	assert.Equal(t, domain.ActivationRequested, a.State)
 }
 
-func TestCompensationExternalID_IsStableBoundedAndRecognisable(t *testing.T) {
+func TestCompensationExternalID_IsStableAndBounded(t *testing.T) {
 	short := domain.CompensationExternalID("so-1:i1")
 	assert.Equal(t, "so-1:i1:undo", short)
-	assert.True(t, domain.IsCompensation(short))
-	assert.False(t, domain.IsCompensation("so-1:i1"))
 
 	long := strings.Repeat("x", 128)
 	got := domain.CompensationExternalID(long)
 	assert.LessOrEqual(t, len(got), 128, "Service Activation accepts at most 128 characters")
-	assert.True(t, domain.IsCompensation(got))
+	assert.True(t, strings.HasSuffix(got, ":undo"))
 	assert.Equal(t, got, domain.CompensationExternalID(long), "stable")
 	assert.NotEqual(t, got, domain.CompensationExternalID(strings.Repeat("y", 128)))
 }
 
-func TestPlanCompensation_UndoesTheActivationWithoutStoringAnything(t *testing.T) {
+func TestPlanCompensation_UndoesTheActivation(t *testing.T) {
 	act := domain.Activation{ExternalID: "so-1:i1", ServiceOrderID: "so-1", ItemID: "i1", SagaID: "s", SpecificationID: "RFS_GPON",
 		SpecificationType: "ResourceFacingServiceSpecification", State: domain.ActivationCancelled}
 
@@ -101,4 +99,16 @@ func TestPlanCompensation_UndoesTheActivationWithoutStoringAnything(t *testing.T
 	assert.Equal(t, "RFS_GPON", got.SpecificationID)
 	assert.Equal(t, "ResourceFacingServiceSpecification", got.SpecificationType)
 	assert.Equal(t, domain.ActivationRequested, got.State)
+}
+
+func TestNewCompensation_RecordsTheFirstSendOfTheDeactivation(t *testing.T) {
+	act := domain.Activation{ExternalID: "so-1:i1", ServiceOrderID: "so-1", ItemID: "i1", State: domain.ActivationCancelled}
+
+	got := domain.NewCompensation(act, time.Date(2027, 1, 1, 9, 0, 0, 123456789, time.UTC))
+
+	assert.Equal(t, domain.Compensation{
+		ExternalID: "so-1:i1:undo", ActivationExternalID: "so-1:i1", ServiceOrderID: "so-1", ItemID: "i1",
+		State: domain.CompensationRequested, Attempts: 1,
+		CreatedAt: time.Date(2027, 1, 1, 9, 0, 0, 123456000, time.UTC), UpdatedAt: time.Date(2027, 1, 1, 9, 0, 0, 123456000, time.UTC),
+	}, got)
 }

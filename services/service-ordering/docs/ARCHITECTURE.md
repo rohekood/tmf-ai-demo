@@ -134,6 +134,8 @@ action, state, productOrderItemId, service{serviceSpecification{id, @referredTyp
 ids and states, no characteristics. Contract: `docs/interfaces/service-ordering.json`, pinned by
 `adapter/handler/contract_test.go`.
 
+* A second, rare event, **`evt.service.order.jeopardy.alert.created`**, announces a compensating deactivation that failed or
+  was abandoned (s.9, "Compensating deactivations"); nothing is bound to it yet.
 * **One event with the state in it, not one routing key per state.** Same shape as
   `evt.order.saga.status.changed`: a consumer that wants the end of fulfilment binds one key and
   filters on `state`, and a new state needs no new key, binding or gitops object. Rejected: per-state
@@ -526,7 +528,39 @@ resource, such as `RFS_CPE`, have no row there but are still configured).
 | `evt.service.activation.completed` | the activation is `completed`; when every one is, the order `completed` (event, `previousState: inProgress`) |
 | `evt.service.activation.failed` | the activation is `failed` and the order `failed` with `service activation failed: <reason>` (at most 256 characters); its resources are released (`cmd.resource.order.cancel`) and the activations still waiting are `cancelled`. A failed service order opens an Assurance ticket and is recorded as fallout by Order Management, so the failed test reaches fallout with no code of its own |
 | result of an activation this service did not ask for | ignored (debug log); a redelivery changes nothing |
-| result of a `cancelled` activation (the order failed, timed out or was cancelled first) | **does not move the order**. A late `completed` one left its configuration on the network, so it is taken down: in the same transaction a compensating `cmd.service.deactivation.create` is queued (Warn log), keyed `<activation externalId>:undo` (a digest plus `:undo` when that would pass 128 characters), `activationExternalId` naming the activation. Nothing is stored for it (the order is final and nothing waits): a redelivered late result asks again under the same key and Service Activation answers once; the result of that deactivation (an unknown key ending `:undo`) is only logged, a failed one at Error because the configuration then stays on the network. A late `failed` one, a late deactivation result and a redelivery change nothing |
+| result of a `cancelled` activation (the order failed, timed out or was cancelled first) | **does not move the order**. A late `completed` one left its configuration on the network, so it is taken down: in the same transaction an `activation_compensations` row is recorded (`requested`, attempt 1, keyed by the externalId this service issues for the deactivation) and a compensating `cmd.service.deactivation.create` is queued (Warn log), keyed `<activation externalId>:undo` (a digest plus `:undo` when that would pass 128 characters), `activationExternalId` naming the activation. A redelivered late result finds the row and queues nothing more; the order is final, so the row, not an activation, is what waits for the answer (see "Compensating deactivations" below). A late `failed` one, a late deactivation result and a redelivery change nothing |
+
+#### Compensating deactivations (`gap-025-service-ordering-activation-followups-followups`)
+
+**Only an id this service issued is a compensation.** The result of a deactivation whose externalId no activation row
+matches is looked up in `activation_compensations` (migration `000009`, expand-only: one row per compensation,
+`external_id` primary key, unique per activation, `state requested|completed|failed|abandoned`, `attempts`, `reason`,
+audited like the other tables). An id found there is applied; an id not found is ignored at Debug, whatever it ends with:
+a foreign id that happens to end in `:undo` is no longer taken for a compensation (the suffix test, `domain.IsCompensation`,
+is gone). The row is read `FOR UPDATE`, so a redelivery, the retry and a second replica take turns.
+
+| Event | Effect |
+| :--- | :--- |
+| result `completed` of a `requested` (or an `abandoned`) compensation | `completed` (Info log): the configuration is down |
+| result `failed` of a `requested` compensation | `failed` with Service Activation's reason, an Error log and **one** `evt.service.order.jeopardy.alert.created` queued in the same transaction; a redelivery finds it settled and raises nothing |
+| `requested` for longer than the fulfilment timeout (`SERVICE_ORDERING_FULFILMENT_TIMEOUT`, 30m default) | the fulfilment monitor's tick sends it again (`RetryCompensations`): same externalId, so Service Activation answers one key once, `attempts` + 1, wait restarts |
+| still unanswered a timeout after the `MaxCompensationAttempts`th (5th) send | `abandoned` (reason `service activation gave no result after 5 attempts`), Error log and the alert. The bound keeps a dead Service Activation from being asked for ever; the alert is what makes a human look |
+
+*Decision (how an operator or Assurance sees it).* TM Forum has no state for this: the service order is final (`failed`,
+`cancelled`), and TMF641 `errorMessage` describes the order, not a later clean-up. TMF641 does define the
+**ServiceOrderJeopardyAlert** (`alertType`, `exception`, `message`, `name`, references to the order and its items) and its
+`ServiceOrderJeopardyAlertCreateEvent`, for an order at risk, which is this: a configuration left behind by an order.
+So the alert is `evt.service.order.jeopardy.alert.created`, body `{serviceOrderJeopardyAlert: {id (the compensation's
+externalId), alertType: compensationFailed, exception: deactivationFailed | deactivationUnanswered, message, name,
+serviceOrderId, serviceOrderItemId, activationExternalId, state, attempts, alertDate}}`, on `ex.domain.service` through the
+outbox (not mandatory, like the state event). Rejected: a TMF642 alarm raised by this service (alarms belong to the
+domain that detects a fault on a managed entity, Assurance's; this service would call it directly and Assurance is not a
+dependency of it), a new state on the order (final, and a failed order already has its ticket), a metric (the service has no
+metrics endpoint and a log line is what this replaces). The row stays queryable: `state in ('failed','abandoned')` is the
+list of configurations still on the network.
+*What is not done here.* No queue is bound for the alert yet, so the broker drops it and the operator sees the Error
+log and the row. Binding it for Assurance needs `scripts/rabbitmq/definitions.json` and Assurance's consumer, shared areas:
+MOVED to `gap-025-compensation-alert-assurance-consumer`.
 
 Results are consumed from `q.service.ordering.activation` (dead-letter exchange `q.service.ordering.activation.dlx`,
 queue `.dlq`; bound on `ex.domain.service` for the two result keys; `scripts/rabbitmq/definitions.json`, pinned by

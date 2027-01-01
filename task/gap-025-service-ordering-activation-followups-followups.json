@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-service-ordering-activation-followups review",
   "description": "Non-blocking findings from the review of PR #1025 (https://github.com/rohekood/tmf-ai-demo/pull/1025), parent task gap-025-service-ordering-activation-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/service-ordering",
   "depends_on": [
@@ -9,12 +9,33 @@
   ],
   "checklist": [
     {
-      "step": "A failed compensating deactivation (result with an unknown externalId ending :undo) is only logged at Error: the configuration stays on the network with no alert and no retry. Raise it where an operator or Assurance sees it (a metric/alert on that log, or a fallout/ticket), or retry it, with a test; decide which and record the decision",
-      "done": false
+      "step": "A failed compensating deactivation (result with an unknown externalId ending :undo) is only logged at Error: the configuration stays on the network with no alert and no retry. Raise it where an operator or Assurance sees it (a metric/alert on that log, or a fallout/ticket), or retry it, with a test; decide which and record the decision [done: alert evt.service.order.jeopardy.alert.created + bounded idempotent retry; the Assurance binding/consumer is MOVED to gap-025-compensation-alert-assurance-consumer]",
+      "done": true
     },
     {
       "step": "A compensation result is recognised only by the :undo suffix of an externalId no activation row matches (domain.IsCompensation), so a foreign id that happens to end in :undo is logged as a compensation and a compensation that Service Activation never answers is invisible. Consider carrying a marker Service Activation echoes, or storing a small compensation row, so it can be correlated and its absence detected",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T04:08:27Z",
+      "recorded_by": "task-worker",
+      "decision": "A failed or abandoned compensating deactivation is raised as a TMF641 ServiceOrderJeopardyAlert event (evt.service.order.jeopardy.alert.created) queued in the transaction that records the outcome, plus the Error log, and is retried (same externalId, at most 5 sends, one per fulfilment timeout, driven by the existing fulfilment monitor tick) before it is abandoned and alerted.",
+      "rationale": "TMF641 has no post-final order state or errorMessage for a clean-up, but defines ServiceOrderJeopardyAlert and its create event for an order at risk, which is a configuration left behind by an order. Rejected: a TMF642 alarm raised directly by this service (Assurance's domain, would add a dependency); a new order state (order is final and already ticketed); a metric (the service has no metrics endpoint). The retry reuses the idempotent key so Service Activation answers once, and is bounded so a dead Service Activation is not asked forever."
+    },
+    {
+      "timestamp": "2027-01-01T04:08:27Z",
+      "recorded_by": "task-worker",
+      "decision": "Compensations are recorded in a new table activation_compensations (migration 000009, expand-only), one row per queued deactivation keyed by its externalId; only an id found there is a compensation and domain.IsCompensation (the :undo suffix test) is removed. A redelivered late result that finds the row queues nothing more (the retry covers a lost command) instead of re-queuing the command.",
+      "rationale": "A marker echoed by Service Activation would need a change to that service's contract (out of area); the row gives correlation and detects absence with no change to it. Rejected: keeping the suffix check next to the table (it would accept foreign ids if the row lookup were skipped). Result handling locks the row FOR UPDATE so redelivery, retry and replicas take turns."
+    },
+    {
+      "timestamp": "2027-01-01T04:08:27Z",
+      "recorded_by": "task-worker",
+      "decision": "The Assurance queue, binding and consumer for the alert are MOVED to the new task gap-025-compensation-alert-assurance-consumer.",
+      "rationale": "They need scripts/rabbitmq/definitions.json and Assurance, shared areas off-limits for this task. Until then the broker drops the unbound event (not mandatory, like the state event) and the Error log and the row are the operator's view."
     }
   ]
 }

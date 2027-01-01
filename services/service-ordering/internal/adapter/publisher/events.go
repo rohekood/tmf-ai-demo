@@ -171,3 +171,39 @@ func toDeactivationCreate(a domain.Activation) deactivationCreate {
 		ServiceSpecification: specRef{ID: a.SpecificationID, ReferredType: a.SpecificationType},
 	}
 }
+
+// jeopardyAlertEvent is evt.service.order.jeopardy.alert.created: the TMF641 ServiceOrderJeopardyAlert
+// (alertType, exception, message, name, serviceOrder and item references) of a compensating
+// deactivation that failed or was abandoned, leaving a configuration on the network.
+type jeopardyAlertEvent struct {
+	Alert jeopardyAlert `json:"serviceOrderJeopardyAlert"`
+}
+
+type jeopardyAlert struct {
+	ID        string `json:"id"`
+	AlertType string `json:"alertType"`
+	Exception string `json:"exception"`
+	Message   string `json:"message"`
+	Name      string `json:"name"`
+	// ServiceOrderID and ServiceOrderItemID say which order and item the configuration belongs to;
+	// ActivationExternalID is the activation whose configuration stays on the network.
+	ServiceOrderID       string    `json:"serviceOrderId"`
+	ServiceOrderItemID   string    `json:"serviceOrderItemId"`
+	ActivationExternalID string    `json:"activationExternalId"`
+	State                string    `json:"state"`
+	Attempts             int       `json:"attempts"`
+	AlertDate            time.Time `json:"alertDate"`
+}
+
+func toJeopardyAlert(c domain.Compensation) jeopardyAlertEvent {
+	exception := "deactivationFailed"
+	if c.State == domain.CompensationAbandoned {
+		exception = "deactivationUnanswered"
+	}
+	return jeopardyAlertEvent{Alert: jeopardyAlert{
+		ID: c.ExternalID, AlertType: "compensationFailed", Exception: exception, Message: c.Reason,
+		Name:           "Configuration of a late service activation stays on the network",
+		ServiceOrderID: c.ServiceOrderID, ServiceOrderItemID: c.ItemID, ActivationExternalID: c.ActivationExternalID,
+		State: c.State, Attempts: c.Attempts, AlertDate: c.UpdatedAt,
+	}}
+}
