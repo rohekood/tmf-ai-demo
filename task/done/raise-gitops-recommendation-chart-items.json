@@ -1,7 +1,7 @@
 {
   "title": "Raise the Recommendation chart items on the tmf-gitops board",
   "description": "releases/charts/recommendation and the tmf-platform umbrella wiring (recommendation.enabled, default false) landed in gap-025-recommendation-chart. Deploying it is configuration in the tmf-gitops repository, which this board must not edit (and which is on hold). This task tracks getting those items onto the tmf-gitops board as a PR there, not a change here. The service is stateless: no database, no queue of its own.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -60,11 +60,17 @@
       "rationale": "enable-recommendation on tmf-gitops main states the dev cluster uses per-service Secrets (<svc>-secrets, SOPS in rainoko/enercon-gitops), the release name is tmf-platform (http://tmf-platform-product-inventory:8080), and dev chart networkPolicy values stay off so network-policy items translate into clusters/dev/release/infra/network-policies/tmf.yaml. The chart (releases/charts/recommendation/values.yaml: env.rabbitmq.secretKey RABBITMQ_URL, productInventory.clientSecret.secretKey RECOMMENDATION_CLIENT_SECRET; tmf-platform values.yaml recommendation guard comments) confirms the key names and guard conditions in the carried items are accurate."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/raise-gitops-recommendation-chart-items",
     "pr_number": 1204,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1204",
     "pushed_at": "2027-01-01T21:24:13Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:24:59Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1204",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only. Items 2-6 are MOVED verbatim (prefix only), carried verbatim and unticked in the follow-up; corrections are separate items. Checked on tmf-gitops origin/main 11f95f6: no recommendation values, rabbitmq/recommendation or images/recommendation; enable-recommendation exists (PR #31) and states recommendation-secrets, tmf-platform release, tmf.yaml netpols; no open gitops recommendation PR. Service name tmf-platform-product-inventory:8080 matches the chart fullname template (release tmf-platform, chart product-inventory) and service.port 8080. ERASURE_REF_KEY not needed per chart values comment (stateless); erase.go not applicable. Decisions append-only; only this task's files changed. CI not awaited (board-only)."
   }
 }
