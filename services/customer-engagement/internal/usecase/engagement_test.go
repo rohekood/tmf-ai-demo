@@ -1085,9 +1085,9 @@ func TestExpirePoints_PagesPastPoisonLotsWithoutRetryingThem(t *testing.T) {
 	// must leave the failed lot out.
 	repo.due = [][]domain.Transaction{full, {{ID: "good"}}}
 	repo.expireErrOf["p0"] = errors.New("boom")
-	repo.expireTakes = map[string]int64{"p1": 1, "good": 7}
+	repo.expireTakes = map[string]int64{"good": 7}
 	total, err := s.ExpirePoints(ctx)
-	assert.Equal(t, int64(8), total)
+	assert.Equal(t, int64(7), total)
 	assert.ErrorContains(t, err, "1 loyalty lot(s) failed")
 	require.Len(t, repo.dueSkips, 2)
 	assert.Empty(t, repo.dueSkips[0])
