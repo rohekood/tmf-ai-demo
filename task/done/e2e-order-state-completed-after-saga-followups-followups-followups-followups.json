@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from e2e-order-state-completed-after-saga-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #1022 (https://github.com/rohekood/tmf-ai-demo/pull/1022) for task e2e-order-state-completed-after-saga-followups-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "tests/e2e",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T07:58:54Z",
@@ -31,5 +30,12 @@
     "pr_number": 1053,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1053",
     "pushed_at": "2027-01-01T07:59:12Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T08:19:58Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1053",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "State machine verified on tricky Go under mawk and gawk; real tree verdict unchanged; self-tests, shellcheck pass; 2 own mutations killed. 2 non-blocking follow-ups tracked in the -followups task."
   }
 }
