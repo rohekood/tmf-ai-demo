@@ -184,6 +184,7 @@ only `X-User-ID` and `X-Correlation-ID` re-attached). Published rows older than
 | `evt.workorder.completed` | the work order becomes `completed` (once) | the same body with `state: completed` and `completionDate` |
 | `evt.appointment.cancelled` | a cancel commits (not a repeat of one) | the booked body with `status: cancelled` |
 | `evt.workorder.cancelled` | the same transaction | the work order body with `state: cancelled` |
+| `evt.appointment.cancelled`, `evt.workorder.cancelled` **of a visit a customer erase cancels** | the erase's phase 1 (`Scheduling.CancelForErasure`, s.9), same transaction as the cancel | **anonymised**: `{appointment: {id, status: cancelled, technicianId, startDateTime, endDateTime, workOrderId}, anonymised: true}` and `{workOrder: {id, state: cancelled, type, appointmentId, technicianId, scheduledStartDateTime, scheduledEndDateTime}, anonymised: true}`: no `customerId`, `productOrderId` or `placeId`, the fields are listed one by one in `publisher/events.go`. Same routing keys as the ordinary events, so a subscriber sees the state change either way (TMF646 notifies every appointment state change, TMF697 every work order one); `anonymised: true` is an additive marker, and the erase's outbox scrub leaves the rows that carry it. |
 | `evt.appointment.rescheduled` | a reschedule commits (not a move to the slot it already holds) | the booked body as it is now (new technician and slot) plus `previous: {technicianId, startDateTime, endDateTime}` |
 | `evt.workorder.rescheduled` | the same transaction | the work order body with the new technician and schedule |
 | `evt.workorder.assigned` | a reassignment commits (not a repeat of the current technician) | the work order body as it is now (new technician, same schedule) plus `previous: {technicianId}` |
@@ -450,10 +451,11 @@ phases. **Phase 1, outside the erase transaction:**
 1. every **confirmed** appointment of the customer is cancelled with `Scheduling.CancelForErasure`: work order
    `cancelled`, slot freed, **`CancelDispatch` through the `Workforce` port** so the provider drops the job it holds with the customer
    id, order id and place (the port is the only WFM call; there is no erase operation on it). A visit whose work order
-   is already completed cannot be cancelled and is only anonymised. `CancelForErasure` is `Cancel` without the two cancel
-   events: it writes **no outbox row** (`evt.appointment.cancelled` carries `customerId`, both events the order id), so
-   there is no PENDING row naming the customer for the relay to publish while phase 1 runs (a test runs the relay after
-   every cancel and asserts it, `internal/adapter/worker/erase_relay_test.go`). Each visit is its own transaction,
+   is already completed cannot be cancelled and is only anonymised. `CancelForErasure` is `Cancel` with the two cancel events **anonymised** (s.4: the ids, technician, slot and the new
+   state, no customer, order or place, written already anonymised in the same transaction). The ordinary events carry
+   `customerId` and the order id, and a row committed with them would be PENDING for the relay to publish before phase 2 scrubs
+   it; the anonymised rows name nobody, so the relay publishes them and no row naming the customer exists while phase 1 runs
+   (a test runs the relay after every cancel and asserts both, `internal/adapter/worker/erase_relay_test.go`). Each visit is its own transaction,
    not part of the erase transaction: a `CancelDispatch` may take up to `APPOINTMENT_WFM_TIMEOUT`
    (5 s), and with several live visits or a slow provider the sum would exceed the consumer's 30 s message timeout
    inside one transaction, rolling back the whole erase on every delivery until the DLQ. Done one by one, what is
@@ -466,10 +468,11 @@ still at the provider, the erase fails with `usecase.ErrLiveVisitAppeared` and t
 
 2. the outbox rows that name the customer (`evt.appointment.*` carries `customerId`; the work order events are found
    through the appointment ids) lose their stored headers and payload (`{"redacted": true}`) and the unsent ones become
-   `DEAD` (`erasure.OutboxScrubStatement`). The cancel events of step 1 are not among them: they were never
-   written (step 1), so consumers see no cancellation event for these visits; the downstream copies of the customer
-   are erased by their own services (decision in `real-gdpr-erasure-appointment-followups`: TMF646 has no
-   notification for a resource whose subject is erased, and nothing consumes these events today).
+   `DEAD` (`erasure.OutboxScrubStatement`). The anonymised cancel events of step 1 are not among them (`payload.anonymised`, `outboxMatch`): they name
+   nobody and stay to be relayed, so consumers see the cancellation of these visits (decision in
+   `real-appointment-erasure-cancel-events`: TMF646 `AppointmentStateChangeEvent` and TMF697 work order state change
+   notifications are sent for every state change, so a subscriber expects it; only the personal data is dropped). The
+   downstream copies of the customer are erased by their own services.
 3. `appointments.customer_id`, `order_id`, `place_id`, `place_city` and `place_postcode` and `work_orders.order_id` are
    set to `''` (the columns are `NOT NULL` with `''` as "none"): the slot stays as an anonymous booking of the
    technician's time until the work order's retention ends (the retention job belongs to `real-data-retention-policy`).

@@ -14,7 +14,9 @@ import (
 // the method on file being the same as the first time (a replay is not a new charge) and a retry
 // never reaches the gateway. Only a bill that was never charged resolves the method and asks the
 // gateway, with the bill's key, which the gateway honours too (a crash between its answer and our
-// row asks again with the same key).
+// row asks again with the same key). It charges only under the customer's consent to recurring
+// charges with that method, given at or before the bill was issued and not withdrawn (section 3c of
+// the ARCHITECTURE.md); a replay of a stored payment needs none, it is not a new charge.
 func (u *useCase) CollectBill(ctx context.Context, req domain.CollectRequest) (domain.Payment, bool, error) {
 	if err := req.Validate(); err != nil {
 		return domain.Payment{}, false, err
@@ -57,6 +59,11 @@ func (u *useCase) collectUnderLock(ctx context.Context, accountID string, req do
 		return domain.Payment{}, false, domain.ErrNoPaymentMethod
 	}
 	if err != nil {
+		return domain.Payment{}, false, err
+	}
+	// No charge without the customer's agreement to be charged with this method, given before the bill
+	// was issued and not withdrawn. Read under the lock: a withdrawal waits for this charge or is seen by it.
+	if err := u.requireConsent(ctx, accountID, method, req); err != nil {
 		return domain.Payment{}, false, err
 	}
 	capture := req.CaptureRequestFor(accountID, method)

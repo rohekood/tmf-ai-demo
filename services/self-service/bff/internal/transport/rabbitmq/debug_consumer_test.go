@@ -22,6 +22,26 @@ func (m *MockBroadcaster) Broadcast(msg any) {
 	}
 }
 
+// startHandleMessages runs dc.handleMessages over msgs and, in t.Cleanup, closes
+// msgs and waits for the loop to return, so no goroutine outlives the test. The
+// already-closed NotifyClose channel makes the loop return at once with the
+// "no reason" error instead of waiting on the package-level closeReasonWait,
+// which other tests rewrite.
+func startHandleMessages(t *testing.T, dc *DebugConsumer, msgs chan amqp.Delivery) {
+	t.Helper()
+	closed := make(chan *amqp.Error)
+	close(closed)
+	done := make(chan struct{})
+	go func() {
+		_ = dc.handleMessages(nil, msgs, closed)
+		close(done)
+	}()
+	t.Cleanup(func() {
+		close(msgs)
+		<-done
+	})
+}
+
 func TestDebugConsumer_HandleMessages(t *testing.T) {
 	mockBroadcaster := &MockBroadcaster{
 		MsgChan: make(chan any, 1),
@@ -35,7 +55,7 @@ func TestDebugConsumer_HandleMessages(t *testing.T) {
 	msgs := make(chan amqp.Delivery, 1)
 
 	// Run handleMessages in a goroutine
-	go consumer.handleMessages(nil, msgs, nil) //nolint:errcheck
+	startHandleMessages(t, consumer, msgs)
 
 	// Send a test message
 	timestamp := time.Now()
@@ -79,7 +99,6 @@ func TestDebugConsumer_HandleMessages(t *testing.T) {
 		t.Error("Timeout waiting for broadcast")
 	}
 
-	close(msgs)
 }
 
 func TestDebugConsumer_HandleMessages_Raw(t *testing.T) {
@@ -91,7 +110,7 @@ func TestDebugConsumer_HandleMessages_Raw(t *testing.T) {
 	}
 
 	msgs := make(chan amqp.Delivery, 1)
-	go consumer.handleMessages(nil, msgs, nil) //nolint:errcheck
+	startHandleMessages(t, consumer, msgs)
 
 	// Send invalid JSON
 	msgs <- amqp.Delivery{
@@ -111,7 +130,6 @@ func TestDebugConsumer_HandleMessages_Raw(t *testing.T) {
 	case <-time.After(100 * time.Millisecond):
 		t.Error("Timeout waiting for broadcast")
 	}
-	close(msgs)
 }
 
 func TestDebugConsumer_HandleMessages_OrderingExchanges(t *testing.T) {
@@ -176,7 +194,7 @@ func TestDebugConsumer_HandleMessages_OrderingExchanges(t *testing.T) {
 			}
 
 			msgs := make(chan amqp.Delivery, 1)
-			go consumer.handleMessages(nil, msgs, nil) //nolint:errcheck
+			startHandleMessages(t, consumer, msgs)
 
 			msgs <- amqp.Delivery{
 				MessageId:  "msg-order",
@@ -204,7 +222,6 @@ func TestDebugConsumer_HandleMessages_OrderingExchanges(t *testing.T) {
 				t.Error("Timeout waiting for broadcast")
 			}
 
-			close(msgs)
 		})
 	}
 }

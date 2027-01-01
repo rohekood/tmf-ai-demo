@@ -1,0 +1,108 @@
+{
+  "title": "party-management: guard status transitions on PATCH and PUT of a party",
+  "description": "Priority P2. Finding of the PR #950 pr-decision (real-gdpr-erasure-party-management): HandlePatchParty (handlers.go around 644-652) and HandleUpdateParty (around 475) accept any status with no transition guard, so PATCH /api/parties/{id} can move a Deleted or DeletionPending party back to Active, or set Deleted or DeletionPending directly, bypassing the erasure saga (pre-check by customer-management, finalize, hard erase). Status Deleted and DeletionPending may only be reached through cmd.party.delete and left through cmd.party.finalize_deletion or cmd.party.cancel_deletion.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/party-management",
+  "depends_on": [
+    "real-gdpr-erasure-party-management"
+  ],
+  "checklist": [
+    {
+      "step": "Failing tests first: patch and update of a party in Deleted or DeletionPending that sets any other status is rejected; a patch or update that sets Deleted or DeletionPending on an Active party is rejected; the party is unchanged and no event is written",
+      "done": true
+    },
+    {
+      "step": "Reject with the TMF632 error model (409 Conflict for a status transition that is not allowed, 422 for a status value that is not valid) through the RPC error envelope and the BFF mapping; decide and record which code is used for which case (BFF already maps CONFLICT to 409 and INVALID_INPUT to 422 generically in replyStatus; no BFF change needed. Interface doc: no party-management JSON exists under docs/interfaces, so the rule is in services/party-management/docs/ARCHITECTURE.md 3.1.)",
+      "done": true
+    },
+    {
+      "step": "A patch or update that leaves the status unchanged, or moves between the ordinary statuses, still works (including a PATCH of other fields of a DeletionPending party)",
+      "done": true
+    },
+    {
+      "step": "services/party-management/docs and the OpenAPI/interface docs describe the rule",
+      "done": true
+    },
+    {
+      "step": "100% coverage of services/party-management (COVERAGE_MODULES=services/party-management scripts/coverage-gate.sh go), run-checks green",
+      "done": true
+    },
+    {
+      "step": "Rework: accept the TMF632 statuses per party type (deceased individual only, closed organization only, wrong type 422), accept the lower case TMF spelling normalised to the stored capitalised form, keep Active/DeletionPending/Deleted as extensions and the erasure guard (409); docs (ARCHITECTURE.md 3.1 rows, RELEASE_NOTES.md) and decisions updated. Evidence: domain and handler tests (update and patch, both types, state change event carries the stored form); mutations (drop the per-type final status, store as sent, drop the from-erasure check, patch organization checked as individual) each fail tests and were reverted",
+      "done": true
+    },
+    {
+      "step": "Rework (pr-decision): the list search status filter (services/party-management/internal/infrastructure/postgres/party_repository.go:360, parties.status = ?) is an exact match, so GET /parties?status=deceased (the TMF632 spelling this PR now accepts on update/patch) finds nothing although the stored value is Deceased, and ARCHITECTURE.md 3.1 claims search filters stay consistent. Normalise the filter case-insensitively (e.g. LOWER(parties.status) = LOWER(?)) and add a test (repository and/or handler) that status=deceased and status=Deceased both find the party; update docs if wording changes. Evidence: domain.CanonicalStatus used in PartyRepository.SearchParties; TestSearchParties_StatusFilterIsCaseInsensitive (deceased/Deceased/DECEASED, non-string, unknown) red before, green after; mutation (skip normalisation) fails it, reverted; handler search tests mock the repo and pass the criterion through unchanged; ARCHITECTURE.md 3.1 search wording updated",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T04:11:41Z",
+      "recorded_by": "task-worker",
+      "decision": "Not allowed transitions (into or out of DeletionPending/Deleted) are CONFLICT (409); an unknown status value is INVALID_INPUT (422).",
+      "rationale": "TMF630 REST guidelines use 409 Conflict when the request conflicts with the current state of the resource, which is exactly a forbidden lifecycle transition (TMF632 lists no other state-transition code). TMF630 has no 422 (a bad value is 400 there); this platform already maps INVALID_INPUT to 422 for every other invalid value through the BFF replyStatus, so the same is kept for consistency rather than introducing 400 for one case."
+    },
+    {
+      "timestamp": "2027-01-01T04:11:41Z",
+      "recorded_by": "task-worker",
+      "decision": "SUPERSEDED (rework round 1, see the TMF632 decisions below): the first version accepted only Initialized, Validated, Active, DeletionPending, Deleted.",
+      "rationale": "Those are the TMF632 initialized/validated states plus this service's Active and saga states. Rejected: a free-form status (lets typos through) and also admitting Suspended/deceased/closed (nothing in the repo produces them for parties; UI and BFF never send a party status). Existing tests that patched to Suspended were changed to Initialized. Rejected at review: it contradicts TMF632 (deceased/closed missing, lower case refused)."
+    },
+    {
+      "timestamp": "2027-01-01T04:11:41Z",
+      "recorded_by": "task-worker",
+      "decision": "No BFF change: replyStatus already maps CONFLICT to 409 and INVALID_INPUT to 422 for party RPC replies.",
+      "rationale": "Checked services/self-service/bff/internal/transport/http/rpc_errors.go; changing the shared BFF area is unnecessary."
+    },
+    {
+      "timestamp": "2027-01-01T04:46:11Z",
+      "recorded_by": "task-worker",
+      "decision": "Accepted statuses on update/patch follow TMF632 per party type: Individual initialized|validated|deceased, Organization initialized|validated|closed; a value of the other type (deceased for an organization, closed for an individual) is INVALID_INPUT (422). Active, DeletionPending and Deleted stay as documented project extensions; the erasure statuses stay guarded (409).",
+      "rationale": "Workspace rule: follow TM Forum intent over an earlier deviation. Source: TMF632 Party Management (v4 Individual.status / Organization.status descriptions: initialized, validated, deceased / closed; v5 IndividualStateType = initialized|validated|deceased, OrganizationStateType = initialized|validated|closed), as cited by the reviewer; the spec is not available offline in the repo or devcontainer, so it was not re-read from the OpenAPI file. Rejected: one shared list for both types (would allow a deceased organization)."
+    },
+    {
+      "timestamp": "2027-01-01T04:46:11Z",
+      "recorded_by": "task-worker",
+      "decision": "The status is matched case-insensitively and normalised to the stored capitalised form (Initialized, Validated, Deceased, Closed) before it is stored, published in evt.party.stateChange and compared with the stored one.",
+      "rationale": "Stored rows, search (status filter matches exactly), tests and producers use the capitalised form, so storing 'deceased' as sent would split one state into two spellings and break filters and the oldState/newState comparison. TMF632 spells the values in lower case, so the lower case input is accepted. Rejected: store as sent."
+    },
+    {
+      "timestamp": "2027-01-01T04:46:11Z",
+      "recorded_by": "task-worker",
+      "decision": "Deceased and Closed are not terminal: leaving them through update or patch is allowed.",
+      "rationale": "TMF632 enumerates the status values but defines no transition rules (no terminal state is stated), so no extra restriction is added; a wrongly set final status must stay correctable. Only the erasure saga statuses are guarded, as they have own commands. Rejected: terminal deceased/closed (an invention beyond TMF632)."
+    },
+    {
+      "timestamp": "2027-01-01T06:01:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Normalise the search status filter in Go (domain.CanonicalStatus in SearchParties), SQL stays parties.status = ?; unknown statuses are matched as sent (no validation error, finds nothing, as before).",
+      "rationale": "Keeps any index on status usable and reuses the write path's case-insensitive matching over the known statuses. Rejected LOWER(parties.status) = LOWER(?): defeats an index on status and there is no reason the Go mapping cannot work. Rejected 422 on unknown filter values: the API never validated filters and existing behaviour is kept."
+    },
+    {
+      "timestamp": "2027-01-01T07:12:00Z",
+      "recorded_by": "pr-decision",
+      "decision": "SUPERSEDES the rationale of the decision 'The status is matched case-insensitively and normalised...' on one point: the search status filter no longer matches exactly; it is normalised via domain.CanonicalStatus (see the decision of 2027-01-01T06:01:18Z), so ?status=deceased and ?status=Deceased both find the stored Deceased.",
+      "rationale": "Keeps the task record accurate at merge; decisions are append-only so the earlier entry is left unchanged."
+    }
+  ],
+  "git": {
+    "branch": "task/party-management-status-transition-guard",
+    "pr_number": 1035,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1035",
+    "pushed_at": "2027-01-01T04:12:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T06:59:44Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1035",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3: CanonicalStatus normalises the SearchParties status filter (single status read path in party-management; the RabbitMQ search handler passes the criterion to SearchParties). Union of both party types' vocabularies has one spelling per word, so no cross-type mis-mapping. Mutation (raw value instead of CanonicalStatus) fails TestSearchParties_StatusFilterIsCaseInsensitive, reverted. Party-management tests with -race all packages ok, coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone clean; CI summary pass. Non-blocking: follow-ups file."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T07:44:40Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff (guard on update/patch, per-type TMF632 values, normalisation, erasure 409, CanonicalStatus in search). Re-ran party-management tests -race all packages ok, coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone clean. Own mutation (search uses raw value instead of CanonicalStatus) fails TestSearchParties_StatusFilterIsCaseInsensitive, reverted. Stale decision about exact-match search: appended a superseding decision and removed that item from the followups file. CI summary and all jobs pass on the head."
+  }
+}

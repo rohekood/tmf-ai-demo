@@ -784,7 +784,7 @@ func TestHandlePatchParty_OrgStatusChange(t *testing.T) {
 	repo.On("UpdateOrganization", ctx, testifymock.Anything).Return(nil)
 	pub.On("Publish", ctx, EventExchange, testifymock.Anything, testifymock.Anything).Return(nil)
 
-	newStatus := "Suspended"
+	newStatus := "Initialized"
 	payload := PatchPartyPayload{ID: "ptch-org-sc", Status: &newStatus}
 	body, _ := json.Marshal(payload)
 	err := h.HandlePatchParty(ctx, amqp.Delivery{Body: body})

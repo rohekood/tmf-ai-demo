@@ -437,6 +437,20 @@ func TestReviewTick_Errors(t *testing.T) {
 			}
 		})
 	}
+	t.Run("the entropy source fails: no mark, no command", func(t *testing.T) {
+		broken := errors.New("no entropy")
+		old := randRead
+		randRead = func([]byte) (int, error) { return 0, broken }
+		t.Cleanup(func() { randRead = old })
+		repo := slaRepo(slaHeldSaga("a", slaHeldAt))
+		r, e, err := slaMonitor(repo, due).ReviewTick(context.Background())
+		if !errors.Is(err, broken) || r != 0 || e != 0 {
+			t.Errorf("ReviewTick = %d, %d, %v; want the entropy error and no expiry", r, e, err)
+		}
+		if len(repo.events) != 0 || hasHistoryEvent(historyEntries(repo.sagas["a"].History), domain.HistoryCreditReviewExpiryRequested) {
+			t.Errorf("a failed ref must queue nothing: events %v, history %s", repo.events, repo.sagas["a"].History)
+		}
+	})
 	t.Run("a second page fails after the first was handled", func(t *testing.T) {
 		repo := slaRepo()
 		calls := 0
@@ -525,8 +539,10 @@ func TestHandleOrderReviewed_ExpiryRejectionFailsTheSagaAsExpired(t *testing.T) 
 		history                       json.RawMessage
 	}{
 		{domain.ExpiryReason("0123456789abcdef"), domain.CreditReviewExpired, "credit-review-expired", requested},
-		// A mark written before refs existed is matched by the bare reason.
-		{domain.ReviewExpiredReason, domain.CreditReviewExpired, "credit-review-expired", legacy},
+		// A mark without a ref (written before refs existed) matches neither the bare reason nor
+		// the reason of an empty ref: no expiry is ever classified from it.
+		{domain.ReviewExpiredReason, domain.CreditReviewRejected, "credit-review-rejected", legacy},
+		{domain.ExpiryReason(""), domain.CreditReviewRejected, "credit-review-rejected", legacy},
 		// The race: an operator types the monitor's bare reason after the mark was written.
 		{domain.ReviewExpiredReason, domain.CreditReviewRejected, "credit-review-rejected", requested},
 		// ... or a reason with a ref that is not the mark's.
@@ -658,6 +674,16 @@ func TestReviewTick_ResendAndAlertFailuresAreReturned(t *testing.T) {
 		if _, _, err := m.ReviewTick(context.Background()); !errors.Is(err, boom) {
 			t.Errorf("resends %d: err = %v, want %v", resends, err, boom)
 		}
+	}
+}
+
+func TestNewExpiryRef(t *testing.T) {
+	a, err := newExpiryRef()
+	if err != nil || len(a) != 16 {
+		t.Fatalf("newExpiryRef = %q, %v", a, err)
+	}
+	if b, _ := newExpiryRef(); a == b {
+		t.Errorf("two refs are equal: %s", a)
 	}
 }
 

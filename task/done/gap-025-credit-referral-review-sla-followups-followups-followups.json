@@ -1,0 +1,81 @@
+{
+  "title": "Follow-ups from gap-025-credit-referral-review-sla-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-025-credit-referral-review-sla-followups-followups (PR #1016, https://github.com/rohekood/tmf-ai-demo/pull/1016).",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "services/pocv, docs",
+  "depends_on": [
+    "gap-025-credit-referral-review-sla-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Retire the legacy-mark fallback: a credit-review-expiry-requested mark without a ref is still matched by the bare text 'review expired', so an operator who types it on a saga marked before PR #1016 is still classified as an expiry. Once no HELD saga carries a ref-less mark (check the saga table), drop the empty-ref branch of domain.ExpiryReason / expiryRef use in handleOrderReviewed and the 'matched by the bare text' sentences in services/pocv/docs/ARCHITECTURE.md and docs/design/04_order_capture_saga.md s.7.",
+      "done": true
+    },
+    {
+      "step": "newExpiryRef in services/pocv/internal/usecase/review_sla.go discards the crypto/rand.Read error; return it (or log it) so a failing entropy source cannot produce an all-zero ref that is guessable.",
+      "done": true
+    },
+    {
+      "step": "Release note for the no-op down of migration 000014 (MIGRATIONS.md s.4: a deliberate no-op down is stated in the release notes; precedent services/party-management/docs/RELEASE_NOTES.md). Create services/pocv/docs/RELEASE_NOTES.md (newest first) with an entry for 000014: the up removes ref-less credit-review-expiry-requested marks and their -resent/-stuck entries from HELD sagas, the down is a deliberate no-op, there is nothing to restore (rollback means restore from backup); the monitor re-queues the expiry with a ref on its next tick.",
+      "done": true
+    },
+    {
+      "step": "Document the mixed-version window in services/pocv/docs/ARCHITECTURE.md (and docs/design/04_order_capture_saga.md s.7 if it fits one line): a pod older than PR #1016 still running after 000014 can write a ref-less mark again; the new code classifies its answer as CREDIT_REVIEW_REJECTED (saga still FAILED); state whether the operator re-runs the migration statement after the rollout or the rollout must finish old pods first.",
+      "done": true
+    },
+    {
+      "step": "services/pocv/docs/RELEASE_NOTES.md (000014 entry): replace 'Rolling back the image needs no data step' with the correct rollback rule (MIGRATIONS.md s.1: older image fails with 'no migration found for version 14' on a DB at 14; restore the database from backup or give the older image the file). Done: RELEASE_NOTES.md states an older image cannot start at version 14; roll back only to an image carrying the 000014 files or restore the DB (BACKUP_RESTORE.md, MIGRATIONS.md s.1/s.4).",
+      "done": true
+    },
+    {
+      "step": "Add a runnable copy-paste SQL snippet for the mixed-version re-run (ref-less credit-review-expiry-requested on HELD sagas) to RELEASE_NOTES.md and make ARCHITECTURE.md:140 and 04_order_capture_saga.md:294 refer to it instead of 're-run the migration's UPDATE'. Done: 'Re-running the cleanup' sql block; test TestReleaseNoteCleanupMatchesMigration000014 reads it from the doc, runs it on real Postgres vs the migration's outcome and a second run; mutation (WHERE widened to FAILED) failed the test, reverted.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T03:41:09Z",
+      "recorded_by": "task-worker",
+      "decision": "Retire the bare-text fallback now and ship migration 000014 (data-only, idempotent) that removes ref-less expiry marks (and their resent/stuck entries) from HELD sagas; the handler additionally requires a non-empty ref.",
+      "rationale": "The precondition (no HELD saga with a ref-less mark) cannot be checked against production from here, so the migration establishes it at deploy time instead of waiting. The monitor then sees a held saga past its SLA with no mark and re-queues the expiry with a ref. Rejected: backfilling a ref into the old mark (the in-flight command already carries the bare text, so it could never match) and leaving the fallback (keeps the operator-spoofing window). Known edge: an answer to an old bare-text command that is in flight at migration time ends CREDIT_REVIEW_REJECTED instead of CREDIT_REVIEW_EXPIRED; the saga still ends FAILED and the fresh command is then an idempotent no-op. TMF622 only requires operator rejection and system expiry to stay distinct reasons, which holds."
+    },
+    {
+      "timestamp": "2027-01-01T03:41:09Z",
+      "recorded_by": "task-worker",
+      "decision": "newExpiryRef returns the crypto/rand error; the monitor's review transaction fails with it (nothing marked or queued, retried next tick). Seam: package var randRead.",
+      "rationale": "Failing the tick is safer than logging and continuing with a guessable ref; rejected: panic (would take the monitor down)."
+    },
+    {
+      "timestamp": "2027-01-01T04:04:40Z",
+      "recorded_by": "task-worker",
+      "decision": "No narrowing of migration 000014's UPDATE: a saga cannot hold both a ref-less and a ref'd expiry mark, so dropping every expiry-requested/-resent/-stuck entry of a saga with a ref-less mark loses no ref'd entry. Stated in the migration comment.",
+      "rationale": "The only writer of credit-review-expiry-requested is TimeoutMonitor.review (usecase/review_sla.go), which writes it only when reviewAction, re-decided under GetForUpdate, finds no such entry at all (hasHistoryEvent ignores the ref), so a second mark is never appended; -resent and -stuck are only written after a mark exists. Old pods (pre-#1016) use the same guard. Hence no test case with both and no mutation is possible. Rejected: narrowing to ref-less entries (dead complexity, and resent/stuck entries carry no ref to filter on)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-credit-referral-review-sla-followups-followups-followups",
+    "pr_number": 1033,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1033",
+    "pushed_at": "2027-01-01T03:41:27Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T06:33:09Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1033",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: RELEASE_NOTES.md 000014 rollback bullet has one over-long line after the edit; rewrap."
+      },
+      {
+        "summary": "Non-blocking: releaseNoteSQL in migrate_test.go takes the first sql fence after the heading without stopping at the next heading; bound the search to the section so a later edit cannot pick another block."
+      }
+    ],
+    "notes": "Round 3. Rollback wording verified against MIGRATIONS.md s.1/s.4 and docs/BACKUP_RESTORE.md (exists). Own mutation (snippet WHERE widened to HELD+FAILED) failed TestReleaseNoteCleanupMatchesMigration000014, reverted. pocv tests -race -p 1 all 11 packages ok, coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone pass. CI: Go (services/pocv) failed once on a Docker flake (worker TestOutboxWorker_AuditsTheSystemUser: container dead or marked for removal), rerun --failed passed; all jobs pass, CI summary job still pending/queued at review time. No user-visible surface: smoke not applicable."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T07:16:53Z",
+    "verdict": "merge",
+    "notes": "Re-read MIGRATIONS.md s.1/s.4 and the release note: rollback wording (image must embed 000014 files or restore backup; down is a no-op, not a recovery plan) and runnable psql SQL block both fixed. Skimmed full diff. Own mutation (dropped expiry-stuck from the release-note SQL) failed TestReleaseNoteCleanupMatchesMigration000014, reverted. pocv tests -race -p 1 all 11 packages ok, coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone, validate-task-board clean. CI on head 05fe3498 all green incl. CI summary. No user-visible surface: smoke n/a."
+  }
+}

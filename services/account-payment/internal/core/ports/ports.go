@@ -83,6 +83,21 @@ type Repository interface {
 	RecordVoid(ctx context.Context, key, reason string, now time.Time) error
 	// IsVoided reports whether the key was recorded by RecordVoid.
 	IsVoided(ctx context.Context, key string) (bool, error)
+	// SaveConsent stores the consent unless the account already has an active one for the same
+	// method, text version and order (a repeat of the same agreement): it returns the stored consent
+	// (the argument when created, else the earlier one) and whether this call created it.
+	SaveConsent(ctx context.Context, c domain.Consent) (stored domain.Consent, created bool, err error)
+	// GetConsent returns the consent with the id, or domain.ErrNotFound.
+	GetConsent(ctx context.Context, id string) (domain.Consent, error)
+	// ListConsents returns consents newest first; a non-empty accountID keeps only that account's.
+	ListConsents(ctx context.Context, accountID string, offset, limit int) ([]domain.Consent, error)
+	// WithdrawConsent sets the withdrawal time of an active consent and reports whether it did; a
+	// consent already withdrawn or unknown is false, not an error. It is one conditional UPDATE.
+	WithdrawConsent(ctx context.Context, id string, now time.Time) (bool, error)
+	// ConsentsFor returns every consent of the account for the payment method, withdrawn or not. Inside
+	// WithPaymentLock it keeps the rows from changing until the lock ends (SELECT ... FOR SHARE), so a
+	// withdrawal waits for a charge that read the consent, or the charge sees the withdrawal.
+	ConsentsFor(ctx context.Context, accountID, paymentMethodRef string) ([]domain.Consent, error)
 	// SaveOutboxEvent stores an event for the relay to publish (transactional outbox), on the
 	// transaction of the surrounding WithPaymentLock: it commits or rolls back with the changes made
 	// there, so a stored change and its announcement are never apart. Outside WithPaymentLock it
@@ -221,5 +236,21 @@ type UseCase interface {
 	// an invalid request domain.ErrInvalid, a gateway that does not answer an error (nothing is
 	// stored; ask again). A repeat of an earlier collection answers replayed true, also after the
 	// account became inactive (it is the stored result, not a new charge).
+	//
+	// A bill is charged only under a customer's consent to recurring charges with that method, given
+	// at or before req.BillIssuedAt and not withdrawn (domain.ConsentFor): otherwise nothing is
+	// charged and the error is domain.ErrNoConsent, ErrConsentWithdrawn or ErrConsentAfterBill.
 	CollectBill(ctx context.Context, req domain.CollectRequest) (p domain.Payment, replayed bool, err error)
+	// RecordConsent stores the customer's agreement to recurring charges (the time is the server's
+	// clock). A repeat of an agreement that still stands answers the stored consent (created false).
+	// A customer without an account is domain.ErrUnknownAccount, an invalid request domain.ErrInvalid.
+	RecordConsent(ctx context.Context, req domain.ConsentRequest) (c domain.Consent, created bool, err error)
+	// WithdrawConsent withdraws a consent; withdrawing one already withdrawn answers it again
+	// (changed false). An unknown id is domain.ErrNotFound.
+	WithdrawConsent(ctx context.Context, id string) (c domain.Consent, changed bool, err error)
+	// GetConsent returns the consent with the id, or domain.ErrNotFound.
+	GetConsent(ctx context.Context, id string) (domain.Consent, error)
+	// ListConsents returns the consents, newest first; a non-empty customerID keeps only that
+	// customer's (none when the customer has no account).
+	ListConsents(ctx context.Context, customerID string, offset, limit int) ([]domain.Consent, error)
 }

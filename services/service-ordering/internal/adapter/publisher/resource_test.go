@@ -176,6 +176,7 @@ func TestResourcePublishNeedsATransaction(t *testing.T) {
 	assert.ErrorIs(t, p.PublishResourceCancel(context.Background(), domain.ResourceRequest{}, ""), repository.ErrNoTransaction)
 	assert.ErrorIs(t, p.PublishActivationCreate(context.Background(), domain.Activation{}), repository.ErrNoTransaction)
 	assert.ErrorIs(t, p.PublishDeactivationCreate(context.Background(), domain.Activation{}), repository.ErrNoTransaction)
+	assert.ErrorIs(t, p.PublishCompensationAlert(context.Background(), domain.Compensation{}), repository.ErrNoTransaction)
 }
 
 // Deterministic races (bounded by raceTimeout): the first racer holds the service order's row lock

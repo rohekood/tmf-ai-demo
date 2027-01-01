@@ -129,7 +129,7 @@ order, so the ranker is never a new failure mode of the API. With fewer than two
 called. Adapters (`internal/adapter/ranker`): `RuleOrder` (the default), `Mock` (dearest first per
 currency, a test double) and `HTTP` (the provider contract is
 `docs/interfaces/external/recommendation-ranker.md`). No provider is chosen and no credential exists:
-see the open question on `gap-025-recommendation-ai-ranking`.
+see the open question on `gap-025-recommendation-ai-ranker-provider`.
 
 Privacy boundary (TMF680 asks only for the related party and the context to recommend from): a
 `RankRequest` holds the customer's **tier**, the **categories** of what they hold (not ids) and the

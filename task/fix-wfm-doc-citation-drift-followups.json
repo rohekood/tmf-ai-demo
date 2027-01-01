@@ -1,0 +1,22 @@
+{
+  "title": "Follow-ups from fix-wfm-doc-citation-drift review",
+  "description": "Non-blocking findings from the review of PR #1064 (parent task fix-wfm-doc-citation-drift): line-number citations keep breaking main, and one unchanged wfm.md citation already points at the wrong line.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "docs/interfaces/external",
+  "depends_on": ["fix-wfm-doc-citation-drift"],
+  "checklist": [
+    {
+      "step": "Make external interface doc citations robust to code edits: cite by symbol (file plus function or type name) and have scripts/check-external-doc-citations.sh resolve the symbol, or make it verify that the cited line holds the named symbol. Today a code edit in #1046 shifted lines and broke main's Scripts job; line-only citations will drift again.",
+      "done": false
+    },
+    {
+      "step": "Fix the unchanged wfm.md citation of DispatchRequest at services/appointment/internal/core/ports/ports.go:104: that line is now PublishAppointmentReassigned and the type is declared at line 110. The checker passes because the line is not a brace line, so it does not catch meaning drift.",
+      "done": false
+    },
+    {
+      "step": "wfm.md cites services/appointment/internal/adapter/handler/handler.go:381 as the handler (ChangeWorkOrderState); the function there is patchWorkOrder. Correct the label so the prose names the real handler.",
+      "done": false
+    }
+  ]
+}

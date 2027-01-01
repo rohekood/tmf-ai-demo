@@ -24,6 +24,7 @@ func TestContractDocumentsTheRoutes(t *testing.T) {
 		"POST " + AccountPath, "GET " + AccountPath, "GET " + AccountPath + "/{id}",
 		"POST " + PaymentPath, "GET " + PaymentPath, "GET " + PaymentPath + "/{id}",
 		"POST " + PaymentPath + "/{id}/refund", "POST " + BillCollectionPath,
+		"POST " + ConsentPath, "GET " + ConsentPath, "GET " + ConsentPath + "/{id}", "POST " + ConsentPath + "/{id}/withdraw",
 	} {
 		_, ok := doc[route]
 		assert.True(t, ok, "account-payment.json documents %s", route)
@@ -58,9 +59,17 @@ func TestContractDocumentsTheRoutes(t *testing.T) {
 	}
 	collect := doc["POST "+BillCollectionPath].Description
 	for _, decision := range []string{ScopeCollectAny, "401", "403", "insufficient_scope", "bill-<billId>", "Idempotent-Replayed", "idempotencyKeyReused",
-		"noPaymentMethod", "unknownAccount", "accountNotActive", "off session", "paymentItem", "AuthenticationRequired"} {
+		"noPaymentMethod", "unknownAccount", "accountNotActive", "off session", "paymentItem", "AuthenticationRequired",
+		"billIssuedAt", "noConsent", "consentWithdrawn", "consentAfterBill", "skipped"} {
 		assert.Contains(t, collect, decision, "the bill collection's decisions are documented")
 	}
+	for _, route := range []string{"POST " + ConsentPath, "GET " + ConsentPath, "GET " + ConsentPath + "/{id}", "POST " + ConsentPath + "/{id}/withdraw"} {
+		for _, decision := range []string{ScopeConsentRead, ScopeConsentReadAny, ScopeConsentWrite, ScopeConsentWriteAny, "401", "403", "insufficient_scope", "audit user"} {
+			assert.Contains(t, doc[route].Description, decision, route+" documents its scopes")
+		}
+	}
+	assert.Contains(t, doc["POST "+ConsentPath].Description, "never a client's", "the consent's time is the service's")
+	assert.Contains(t, doc["POST "+ConsentPath+"/{id}/withdraw"].Description, "Idempotent-Replayed")
 	assert.Contains(t, doc["GET "+AccountPath].Description, CustomerFilter)
 	assert.Contains(t, doc["GET "+PaymentPath].Description, AccountFilter)
 }

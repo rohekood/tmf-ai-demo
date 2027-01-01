@@ -121,7 +121,7 @@ func (s *Service) collect(ctx context.Context, c domain.Collection) error {
 	if p, ok := domain.CollectionPayment(payments, c.BillID); ok {
 		return s.adopt(ctx, c, p)
 	}
-	due, currency, err := s.amountDue(ctx, c, payments)
+	due, currency, issued, err := s.amountDue(ctx, c, payments)
 	switch {
 	case err != nil:
 		return err
@@ -139,12 +139,19 @@ func (s *Service) collect(ctx context.Context, c domain.Collection) error {
 		}
 		c.Amount, c.Currency = due, currency
 	}
-	res, err := s.col.Collect(ctx, domain.CollectionCharge{CustomerID: c.BillingAccountID, BillID: c.BillID, Currency: c.Currency, Amount: c.Amount})
+	res, err := s.col.Collect(ctx, domain.CollectionCharge{CustomerID: c.BillingAccountID, BillID: c.BillID, Currency: c.Currency, Amount: c.Amount, BillIssuedAt: issued})
 	switch {
 	case err != nil:
 		// A charge that could not be answered may or may not have happened: it is asked again with
 		// the same bill key, and Account Payment answers the first result.
 		return s.retryLater(ctx, c, err)
+	case res.NotCharged:
+		// No consent covers the bill: nothing was charged and nothing will be. Not a failure, so it
+		// is not logged as one; the reason is on the bill's collection.
+		slog.InfoContext(ctx, "bill not collected: the customer has no consent to recurring charges that covers the bill",
+			"billId", c.BillID, "billingAccountId", c.BillingAccountID, "reason", res.Reason)
+		_, err := s.move(ctx, c, fromCollecting, domain.CollectionUpdate{State: domain.CollectionSkipped, FailureReason: res.Reason})
+		return err
 	case res.Paid:
 		moved, err := s.move(ctx, c, fromCollecting, domain.CollectionUpdate{State: domain.CollectionCharged, PaymentID: res.PaymentID})
 		if err != nil || !moved {
@@ -159,12 +166,14 @@ func (s *Service) collect(ctx context.Context, c domain.Collection) error {
 	return err
 }
 
-// amountDue is what the bill asks now, after the later payments among the account's payments are
+// amountDue is what the bill asks now (and when the bill was issued, which Account Payment needs to
+// check the customer's consent), after the later payments among the account's payments are
 // allocated: read under the account's lock, the lock a bill run and a payment allocation take, so
 // the amount is what the books say at that moment.
-func (s *Service) amountDue(ctx context.Context, c domain.Collection, payments []domain.Payment) (int64, string, error) {
+func (s *Service) amountDue(ctx context.Context, c domain.Collection, payments []domain.Payment) (int64, string, time.Time, error) {
 	var due int64
 	var currency string
+	var issued time.Time
 	err := s.tm.Run(ctx, func(ctx context.Context) error {
 		if err := s.repo.LockAccount(ctx, c.BillingAccountID); err != nil {
 			return err
@@ -176,10 +185,10 @@ func (s *Service) amountDue(ctx context.Context, c domain.Collection, payments [
 		if err != nil {
 			return err
 		}
-		due, currency = b.AmountDue(), b.Currency
+		due, currency, issued = b.AmountDue(), b.Currency, b.BillDate
 		return nil
 	})
-	return due, currency, err
+	return due, currency, issued, err
 }
 
 // adopt settles a collection whose payment Account Payment already holds under the bill's key (the
