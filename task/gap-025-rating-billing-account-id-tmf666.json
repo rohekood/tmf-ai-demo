@@ -58,5 +58,11 @@
       "rationale": "Host limitation, not a code failure; nothing was weakened."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-rating-billing-account-id-tmf666",
+    "pr_number": 1240,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1240",
+    "pushed_at": "2027-01-01T21:46:00Z"
+  }
 }
