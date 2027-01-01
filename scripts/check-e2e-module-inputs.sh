@@ -14,10 +14,20 @@ trap 'rm -rf "$tmp"' EXIT
 failures=0
 
 # buildService(name, "../../services/<svc>/cmd/...", srcDir): the second argument names the owning service.
-# Comments are dropped (// lines, trailing //, /* */ blocks) and the source joined into one line first, so a
+# Comments are dropped (// lines, trailing // even when the comment holds a quote, /* */ blocks) and the source joined into one line first, so a
 # gofmt-wrapped call is parsed and a commented-out call is not counted. The func definition has no quoted path.
 cat "$e2e_dir"/*.go 2>/dev/null |
-  sed -e 's|^[[:space:]]*//.*||' -e 's|[[:space:]]//[^"]*$||' |
+  awk '{ # drop a // comment (whole-line or trailing) unless the // sits inside a "..." string
+    out = ""; q = 0
+    for (i = 1; i <= length($0); i++) {
+      c = substr($0, i, 1)
+      if (q && c == "\\") { out = out c substr($0, i + 1, 1); i++; continue }
+      if (c == "\"") q = !q
+      if (!q && c == "/" && substr($0, i + 1, 1) == "/") break
+      out = out c
+    }
+    print out
+  }' |
   tr '\n\t' '  ' |
   sed -e 's|/\*[^*]*\*\+\([^/*][^*]*\*\+\)*/||g' >"$tmp/src"
 grep -o 'buildService([^)]*)' "$tmp/src" | grep -v 'name, *path' >"$tmp/calls"
