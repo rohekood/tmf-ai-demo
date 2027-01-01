@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from pkg-rabbitmq-orphan-ack-test-flake review",
   "description": "Non-blocking findings from the review of PR #1042 (https://github.com/rohekood/tmf-ai-demo/pull/1042), parent task pkg-rabbitmq-orphan-ack-test-flake.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T07:55:00Z",
@@ -37,5 +36,12 @@
     "pr_number": 1052,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1052",
     "pushed_at": "2027-01-01T07:55:16Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T08:56:18Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1052",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Serial dispatch (one handler in flight, prefetch>1 buffered deliveries left unacked and never handled after Close starts), no deadlock (Close from a handler waits its own grace, bounded), tests -race -count=50 stable, 4 mutations caught, coverage 100%, lint/vet/standalone clean, full CI green. Non-blocking findings tracked in pkg-rabbitmq-orphan-ack-test-flake-followups-followups: skip wait on a dead channel, Close-from-handler, service shutdown budget N x 5s."
   }
 }

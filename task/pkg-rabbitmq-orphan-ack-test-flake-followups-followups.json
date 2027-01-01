@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from pkg-rabbitmq-orphan-ack-test-flake-followups review",
+  "description": "Non-blocking findings from the review of PR #1052 (https://github.com/rohekood/tmf-ai-demo/pull/1052), parent task pkg-rabbitmq-orphan-ack-test-flake-followups (bounded shutdown grace in rabbitConsumer.Close).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "pkg/rabbitmq",
+  "depends_on": [
+    "pkg-rabbitmq-orphan-ack-test-flake-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Skip the shutdown-grace wait when the consumer's channel or connection is already closed (c.channel.IsClosed()): the ack cannot be sent, the broker has already requeued the delivery, so the wait only delays the Supervisor's reconnect by up to one grace per consumer with a running handler (Supervisor.watch calls stop() on connection loss). Add a test that closes the connection under a blocked handler and asserts Close returns promptly",
+      "done": false
+    },
+    {
+      "step": "Close called from inside the consumer's own handler waits the whole grace for itself (verified: 1s grace = 1.0s wait, then the channel closes; bounded, no deadlock) and nothing documents or tests it. Either document on Close/README that it must not be called from a handler, or detect it and skip the wait; add a test either way",
+      "done": false
+    },
+    {
+      "step": "Service shutdown budget: Close now costs up to DefaultShutdownGrace per consumer, closed in sequence (shopping-cart 4 consumers, assurance 4, credit-check/resource-allocation/account-payment/service-inventory 3): worst case 20s, plus the 5s HTTP shutdown in customer-management/party-management, against the default 30s terminationGracePeriodSeconds (no chart sets it). Decide whether to close a service's consumers concurrently or under one shared deadline (or set terminationGracePeriodSeconds explicitly in the charts) and record a decision",
+      "done": false
+    }
+  ]
+}
