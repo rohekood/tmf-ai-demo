@@ -76,12 +76,15 @@ func TestErasureMigration000010_IsTheKitsTemplateWithTheOptIn(t *testing.T) {
 
 // Every column an audited table has is either kept by the whitelist or deliberately dropped: a new
 // column added to carts or cart_items later must be classified, so this lists them. Dropped: the
-// customer link (replaced by the tombstone) and the item's configuration (may carry a place id).
+// customer link (replaced by the tombstone), the item's configuration (may carry a place id) and the
+// item's price alterations (migration 000011): discount names and amounts from Pricing, not personal
+// data, but the 000009 whitelist is not widened by a new migration for a column the audit copy does not
+// need (PERSONAL_DATA.md 4.8: an audit copy keeps only what it must), so the copy drops them.
 func TestErasureAuditWhitelist_CoversEveryColumnOrDropsItOnPurpose(t *testing.T) {
 	db := setupDB(t)
 	dropped := map[string]map[string]bool{
 		"carts":      {"customer_id": true},
-		"cart_items": {"cart_id": true, "product_config": true},
+		"cart_items": {"cart_id": true, "product_config": true, "price_alterations": true},
 	}
 	whitelist := erasureAuditKeep(t)
 	for table, keep := range whitelist {

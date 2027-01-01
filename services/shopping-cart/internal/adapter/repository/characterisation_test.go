@@ -38,7 +38,8 @@ func TestCharacterisation_SchemaColumns(t *testing.T) {
 			"created_at:timestamp without time zone:YES",
 			"one_time_unit_amount:numeric:NO", "one_time_tax_rate:numeric:NO", // 000005
 			"one_time_net_amount:numeric:NO", "one_time_tax_amount:numeric:NO",
-			"tax_rate:numeric:YES", // 000006
+			"tax_rate:numeric:YES",        // 000006
+			"price_alterations:jsonb:YES", // 000011
 		},
 		"outbox_events": {
 			"id:uuid:NO", "topic:character varying:NO", "payload:jsonb:NO",

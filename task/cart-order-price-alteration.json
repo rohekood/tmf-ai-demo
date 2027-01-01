@@ -21,7 +21,7 @@
       "done": false
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T21:38:30Z",
@@ -52,6 +52,18 @@
       "recorded_by": "task-worker",
       "decision": "No chart bump.",
       "rationale": "No file under releases/charts changes; the migration is embedded in the service image."
+    },
+    {
+      "timestamp": "2027-01-01T22:45:50Z",
+      "recorded_by": "task-worker",
+      "decision": "cart_items.price_alterations is added to the dropped set of TestErasureAuditWhitelist_CoversEveryColumnOrDropsItOnPurpose; no new audit migration.",
+      "rationale": "PERSONAL_DATA.md 4.8 / migration 000009: audit.redact_subject keeps only a whitelist of columns and an unlisted column is dropped from the audit copy. price_alterations holds discount names and amounts from Pricing, not personal data, so keeping it is allowed but not required; the carts and cart_items rows and the quote and order rows keep ids, prices and totals, which is what an audit needs. Rejected: a new migration re-rendering redact_subject through erasure.AuditRedactMigration with the column kept (an extra migration on an audited hot table, plus a down, for a column no audit question needs; it can be added later if audit wants the discounts). The live column is deleted with the cart on erase, as before. The 000011 entry was also added to TestCharacterisation_SchemaColumns."
+    },
+    {
+      "timestamp": "2027-01-01T22:45:50Z",
+      "recorded_by": "task-worker",
+      "decision": "Checklist item 3 (compose smoke) stays unticked: the compose smoke was not run.",
+      "rationale": "The full docker compose stack (dozens of services built from source) does not fit this host: load average is about 14-19 and other workers own running containers and ports in the shared podman. Not run rather than half-run. Verified instead: the full tests of shopping-cart, quote, pocv and order-management pass with -race -p 1 (the integration tests run Postgres in testcontainers), the coverage gate printed 100.0% for all four, and golangci-lint reports 0 issues on each. The carry-through is covered by the tests of 000011, the repository round trip, and the quote and order mappers; a compose run of a discounted line is still owed."
     }
   ],
   "git": {
