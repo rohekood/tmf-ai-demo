@@ -54,5 +54,11 @@
       "rationale": "Not claiming what did not run; CI 'Go (services/qualification)' is the record, the smoke with a missing street and city Nowhere is still to be done."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-qualification-gis-reason",
+    "pr_number": 1241,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1241",
+    "pushed_at": "2027-01-01T21:46:46Z"
+  }
 }
