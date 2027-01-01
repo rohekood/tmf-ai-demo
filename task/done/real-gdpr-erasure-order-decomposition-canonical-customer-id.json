@@ -1,7 +1,7 @@
 {
   "title": "Canonical customer ids in order-decomposition's stored decompositions",
   "description": "The order-decomposition erase (real-gdpr-erasure-order-decomposition) matches the canonical form of a customer id (erasure.CanonicalCustomerID) exactly, and the service now stores that form. Decompositions stored before it may hold a uuid customer id as it arrived (upper case, braced, urn:uuid: or unhyphenated), in the customer_id column, in service_order.customerId, in outbox payloads and in the audit copies, which an erase by the canonical id would miss. Model: appointment migration 000009_canonical_customer_id.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/order-decomposition",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T16:11:27Z",
@@ -27,5 +26,12 @@
     "pr_number": 1146,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1146",
     "pushed_at": "2027-01-01T16:11:55Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T17:48:24Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1146",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "CI green at 7b86a985 (Go order-decomposition race tests + 100% gate, modules standalone, scripts). Migration 000008: lock_timeout in up and down; down is a stated data no-op (drops only triggers/functions); canonical ids and triggers are safe for the previous image during a rolling deploy; backup + maintenance window documented in the migration header, ARCHITECTURE.md and the PR. Backfill is single-statement, not batched (accepted given the documented window; tracked as follow-up). Tests compare SQL against Go over many id forms and run the migration from v7 with rows. No other task checklist edited."
   }
 }

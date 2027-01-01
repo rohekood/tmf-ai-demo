@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-order-decomposition-canonical-customer-id review",
+  "description": "Non-blocking findings from the review of PR #1146 (task real-gdpr-erasure-order-decomposition-canonical-customer-id).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/order-decomposition",
+  "depends_on": [
+    "real-gdpr-erasure-order-decomposition-canonical-customer-id"
+  ],
+  "checklist": [
+    {
+      "step": "Migration 000008 rewrites decompositions, outbox_events and audit.logged_actions in single unbatched UPDATEs inside one transaction (and DISABLE TRIGGER holds a SHARE ROW EXCLUSIVE lock on decompositions throughout). Measure on a production-sized copy and, if the window is too long, batch the backfill (keyset batches as a job) per MIGRATIONS.md s.3",
+      "done": false
+    },
+    {
+      "step": "Give the canonicalise_* trigger functions and canonical_actor_id/canonical_customer_json/canonical_actor_headers a pinned search_path (or document why not) and add a down-file header line `-- NO-OP FOR THE DATA:` as first line, so the irreversibility is visible per MIGRATIONS.md s.4",
+      "done": false
+    },
+    {
+      "step": "Add a test that simulates the previous release during rollout (raw non-canonical INSERT/UPDATE after migration 000008, including a relay status UPDATE of outbox_events) and asserts the stored ids and that the relay update does not fire the trigger",
+      "done": false
+    }
+  ]
+}
