@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Guard and self-test pass (253 citations; count equals a grep of file:N in the docs, including table cells and lines with two citations). My own broken citations failed as expected: missing file, past EOF, line 0, reversed range, bare ambiguous name (main.go). Spot-checked 24 re-pointed citations (credit-check, pocv, geo-address, resource-allocation, service-activation): all land on the symbol the prose names. ci-plan.test.sh and ci-summary.test.sh pass; shellcheck v0.10.0 clean on the three changed scripts (run via docker stdin); CI Scripts job (shellcheck, self-tests, guard) and Workflow lint passed; Scripts job costs about 1 minute. No visible surface (docs and scripts). Non-blocking findings tracked in real-external-interfaces-catalog-followups-followups, chiefly that the nms.md deactivation prose (lines 69, 89-93, 118) is stale versus takeDown's retry-budget failure. At review time 45 of 46 CI checks had passed and CI summary was still pending (slow runner queue); none had failed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T08:53:53Z",
+    "verdict": "merge",
+    "notes": "Re-ran guard (253 citations ok), its --self-test, ci-plan.test.sh, ci-summary.test.sh: all pass. shellcheck (docker stdin) clean on the guard, ci-plan.sh, ci-plan.test.sh. Own experiment: pointed an nms.md citation at activation.go:9999 in a scratch copy, guard failed (1 of 253). Spot-checked re-pointed citations (SearchTimeSlots, moveTo, dispatchOf, Network, messageTimeout): land on the named symbol. Skimmed full diff. nms.md deactivation prose (69, 89-93, 118) is stale but pre-existing (section 5 already states the retry budget) and is tracked in the filed follow-up; not introduced by this PR, so non-blocking. Guard parse-shape gap: no unparsed citation shapes today (grep equals 253), follow-up filed. validate-task-board clean. CI on head 7b2f93b7: all checks passed incl. CI summary. Docs/scripts only, no smoke."
   }
 }
