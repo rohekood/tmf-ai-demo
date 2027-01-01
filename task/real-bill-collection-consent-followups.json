@@ -39,6 +39,10 @@
     {
       "step": "Same docs (pulled in from real-bill-collection-consent-followups-followups): state explicitly that a voided or refunded payment still counts as proof of the method (only declined does not), and that the proof is the token on the customer's own account, so a PSP that reused one token across customers would need a provider-side binding (none of the supported providers does)",
       "done": true
+    },
+    {
+      "step": "Fix the 'payment-done event or order state' wording in docs/interfaces/account-payment.json (consent route) and services/account-payment/docs/ARCHITECTURE.md 3c: name the real signal (a payment with status done on the customer's account via GET paymentManagement/v4/payment; the saga's evt.payment.transaction.authorized is internal, and the order is created after payment so its state is no signal) and keep the bounded-retry advice; same text in both",
+      "done": false
     }
   ],
   "decisions": [
@@ -80,16 +84,22 @@
     "pushed_at": "2027-01-01T08:20:05Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T09:15:33Z",
+    "reviewed_at": "2027-01-01T09:20:12Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1055",
     "verdict": "needs_work",
     "comments": [
       {
-        "summary": "Blocking (small doc fix): Contract gap: docs/interfaces/account-payment.json says only that the consent is 'recorded after the checkout payment it names'. It does not say that checkout answers 202 and the payment is captured later, that a 422 unknownPaymentMethod right after placing the order is therefore expected, nor that the caller should retry for a bounded time. Also the voided/refunded-counts-as-proof rule is undocumented.",
-        "file": "docs/interfaces/account-payment.json"
+        "summary": "Both docs tell callers to record the consent 'after the payment-done event or the order state showing it'. No event named 'payment done' exists and the order state is not a payment signal: the saga's payment step replies evt.payment.transaction.authorized {sagaId, transactionId} on ex.domain.order (internal saga traffic, docs/interfaces/billing.json, not something the BFF/caller consumes via this API), and the order is created in the step AFTER payment, so an order state cannot show 'payment done'. Name what a caller can really observe: the payment with status done on the customer's account (GET /tmf-api/paymentManagement/v4/payment, filtered to the account/customer), or just retry the 422 for a bounded time. Fix the wording identically in both docs.",
+        "file": "docs/interfaces/account-payment.json",
+        "line": 104
+      },
+      {
+        "summary": "Same wording in the architecture doc (keep consistent with the JSON).",
+        "file": "services/account-payment/docs/ARCHITECTURE.md",
+        "line": 495
       }
     ],
-    "notes": "Tests -race -p 1 for account-payment and billing-invoicing pass, coverage gate 100% both, vet, golangci-lint, standalone modules clean. Mutations (skew removed, broad erased prefix, ownership check dropped, HasPaymentMethod counting declined) each caught by tests. Erasure writes 'erased' (payments) and 'erased:<consent id>' (consents); 'erased-<uuid>' is the customer/account tombstone id, never a method ref, so the narrowed guard does not let a real tombstone through. Payments are only done/declined/voided/refunded (no pending). Non-blocking follow-ups in real-bill-collection-consent-followups-followups (checkout is async: consent must be recorded after the payment is observed done). All 37 needed CI jobs passed; the final 'CI summary' aggregator job was still queued for a runner at review time. pr-decision override: code, tests and the erased guard hold (erasure writes 'erased' for payments and 'erased:<id>' for consents only), but the new 422 is a caller-facing contract and does not tell callers what to do; small doc fix sent back. The bff checkout ordering stays a follow-up for the owner-blocked checkout task."
+    "notes": "Round 2: the delta since the accepted code is docs-only (docs/interfaces/account-payment.json, services/account-payment/docs/ARCHITECTURE.md, task JSON) and nothing else changed; the 202-then-saga-capture description and the proof rule (any status except declined: done, voided, refunded; repository uses status <> declined; payments are never pending) are accurate and the two docs agree. Blocking: the recommended signal ('payment-done event or the order state') does not exist as named. Tests/coverage/lint were not re-run because the code is unchanged since the accepted first pass and the verdict is a docs fix; re-run on the next round. CI was still pending."
   },
-  "stage": "in_review"
+  "stage": "needs_work"
 }
