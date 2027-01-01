@@ -1,0 +1,52 @@
+{
+  "title": "Follow-ups from raise-gitops-pricing-deployment-items: the Pricing manifests on tmf-gitops",
+  "description": "Follow-up of raise-gitops-pricing-deployment-items. The gitops board task enable-pricing (tmf-gitops PR #31, board only) carries the Pricing enablement, but on tmf-gitops main (11f95f6, 2027-01-01) there is still no clusters/dev/release/rabbitmq/pricing/, no pricing image policy, no pricing values and no shopping-cart pricingSource. The parent's items 2, 3, 5, 6 and 7 are carried here verbatim and unticked; the last items are corrections found while checking the carried ones against the chart and gitops main. Gitops manifests are not edited from this board; close the carried items by linking the merged tmf-gitops PR.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "raise-gitops-pricing-deployment-items"
+  ],
+  "checklist": [
+    {
+      "step": "Same tmf-gitops task: RabbitMQ topology (clusters/dev/release/rabbitmq): queues q.pricing.cart.events, q.pricing.catalog.sync, q.pricing.customer.sync with their .dlx exchange and .dlq queue, bindings ex.domain.commerce evt.cart.session.updated, catalog_events evt.catalog.offering.#, tmf.events evt.customer.created and evt.customer.updated, as in scripts/rabbitmq/definitions.json",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: RabbitMQ topology for campaigns (clusters/dev/release/rabbitmq): queue q.pricing.campaign.sync with q.pricing.campaign.sync.dlx and q.pricing.campaign.sync.dlq, bindings tmf.events evt.campaign.created, evt.campaign.updated and evt.campaign.deleted, as in scripts/rabbitmq/definitions.json; without it Pricing cannot start in the cluster",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: set pricing.enabled=true in clusters/dev/release/apps/tmf-platform.yaml once the items above exist, and the networkPolicy egress for the pricing pods if network policies are on",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: set the shopping-cart release value env.pricingSource=pricing in the same change that enables pricing, so cluster carts get tier discounts and tax from Pricing (the chart default stays inline until gap-023-pricing-cart-inline-removal)",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    },
+    {
+      "step": "Correction to the carried items: the Secret is pricing-secrets (SOPS in rainoko/enercon-gitops, never kubectl create), not tmf-secrets; set pricing env.secretName: pricing-secrets (the chart default is tmf-secrets) and keep the keys PRICING_DB_URL and RABBITMQ_URL; no value in plain text",
+      "done": false
+    },
+    {
+      "step": "Correction to the networkPolicy part of the carried items: the dev chart networkPolicy values stay off; add pricing to the allow-rabbitmq-egress and allow-postgres-egress podSelector lists in clusters/dev/release/infra/network-policies/tmf.yaml (a humanMergePath, the owner merges)",
+      "done": false
+    },
+    {
+      "step": "Correction to scope: the q.pricing.* topology also needs clusters/dev/release/rabbitmq/pricing/kustomization.yaml listed in clusters/dev/release/rabbitmq/kustomization.yaml, and scripts/check-rabbitmq-gitops-sync.sh reports nothing for pricing; q.pricing.customer.erasure is not part of this task (real-gdpr-erasure-pricing-followups item 1)",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:23:26Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 1 to 5 are the parent's MOVED items carried verbatim; items 6 to 8 are corrections kept separate.",
+      "rationale": "docs/TASK_BOARD_CONVENTIONS.md requires the receiving task to carry the item with full original scope; the corrections (pricing-secrets, tmf.yaml netpol, kustomization listing) come from releases/charts/pricing/values.yaml and tmf-gitops main. The gitops task enable-pricing (PR #31) already exists, so no gitops task is created."
+    }
+  ]
+}

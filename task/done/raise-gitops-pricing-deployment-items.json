@@ -1,0 +1,90 @@
+{
+  "title": "Raise the Pricing service deployment items on the tmf-gitops board",
+  "description": "services/pricing and releases/charts/pricing exist (gap-023-pricing-service) and the umbrella has pricing.enabled: false. Deploying it to the cluster is configuration in the tmf-gitops repository, which this board must not edit. This task tracks getting those items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-023-pricing-service"
+  ],
+  "checklist": [
+    {
+      "step": "Open a PR on the tmf-gitops board adding a task for: a tmf_pricing_db database and role, a PRICING_DB_URL key in the tmf-secrets secret (and the pricing image) so the pricing chart can run",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-pricing-deployment-items-followups: Same tmf-gitops task: RabbitMQ topology (clusters/dev/release/rabbitmq): queues q.pricing.cart.events, q.pricing.catalog.sync, q.pricing.customer.sync with their .dlx exchange and .dlq queue, bindings ex.domain.commerce evt.cart.session.updated, catalog_events evt.catalog.offering.#, tmf.events evt.customer.created and evt.customer.updated, as in scripts/rabbitmq/definitions.json",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-pricing-deployment-items-followups: Same tmf-gitops task: RabbitMQ topology for campaigns (clusters/dev/release/rabbitmq): queue q.pricing.campaign.sync with q.pricing.campaign.sync.dlx and q.pricing.campaign.sync.dlq, bindings tmf.events evt.campaign.created, evt.campaign.updated and evt.campaign.deleted, as in scripts/rabbitmq/definitions.json; without it Pricing cannot start in the cluster",
+      "done": true
+    },
+    {
+      "step": "Same tmf-gitops task: the binding of cmd.cart.price.update from ex.domain.commerce to q.cart.commands in clusters/dev/release/rabbitmq/shopping-cart/bindings.yaml, without which the cart never receives Pricing's answers",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-pricing-deployment-items-followups: Same tmf-gitops task: set pricing.enabled=true in clusters/dev/release/apps/tmf-platform.yaml once the items above exist, and the networkPolicy egress for the pricing pods if network policies are on",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-pricing-deployment-items-followups: Same tmf-gitops task: set the shopping-cart release value env.pricingSource=pricing in the same change that enables pricing, so cluster carts get tier discounts and tax from Pricing (the chart default stays inline until gap-023-pricing-cart-inline-removal)",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-pricing-deployment-items-followups: Link the tmf-gitops PR here and close this task when it is merged",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T23:40:11Z",
+      "recorded_by": "task-worker",
+      "decision": "Gitops deployment items tracked as their own raise-gitops task.",
+      "rationale": "Same pattern as raise-gitops-netpol-enablement-items: this board must not edit tmf-gitops, so the items are listed here until a PR on that board carries them."
+    },
+    {
+      "timestamp": "2026-12-24T15:36:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Campaign queue, dlx, dlq and bindings added to this task's checklist (from gap-023-pricing-campaigns-followups).",
+      "rationale": "Pricing consumes q.pricing.campaign.sync since gap-023-pricing-campaigns, so the cluster topology needs it with the other pricing queues; the tmf-gitops repository is not edited from this board."
+    },
+    {
+      "timestamp": "2027-01-01T12:38:08Z",
+      "recorded_by": "raise-gitops triage agent",
+      "decision": "Checklist item 1 (open a PR on the tmf-gitops board adding a task) is delivered by the tmf-gitops board task enable-pricing; the manifests and the remaining items stay open.",
+      "rationale": "Board policy (orchestrator ruling 2027-01-01): an item that literally asks for a gitops board task is delivered once that task exists on tmf-gitops main. Verified on tmf-gitops origin/main (ad359f5) on 2027-01-01: task/enable-pricing.json was added by tmf-gitops PR #31 (merged 2026-12-31, commit edcf83f) and names this task in its description/folded list, covering the content of the item. Every other checklist item asks for manifests, secrets or a merged PR and stays unticked until those are on tmf-gitops main, so this task stays open."
+    },
+    {
+      "timestamp": "2027-01-01T21:23:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 4 (cmd.cart.price.update binding) ticked; items 2, 3, 5, 6 and 7 handed off as MOVED to raise-gitops-pricing-deployment-items-followups (created in this PR, depends on this task, carries them verbatim and unticked).",
+      "rationale": "Verified on tmf-gitops origin/main (11f95f6) on 2027-01-01: clusters/dev/release/rabbitmq/shopping-cart/bindings.yaml has Binding cart-commands-price-update, source ex.domain.commerce, destination q.cart.commands, routingKey cmd.cart.price.update, added by tmf-gitops PR #19 (commit 8d13e97); that meets item 4 exactly. There is no clusters/dev/release/rabbitmq/pricing/, no pricing image policy, no pricing values and no shopping-cart pricingSource on gitops main; all are carried by the open-stage gitops board task enable-pricing (PR #31, board only), so ticking those items as done would be false. Per docs/TASK_BOARD_CONVENTIONS.md a MOVED item is ticked only as a hand-off; the work is done when the follow-up delivers it. Rejected: editing the items to match current gitops facts (must stay verbatim); duplicating a gitops task (enable-pricing exists)."
+    },
+    {
+      "timestamp": "2027-01-01T21:23:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Corrections to the moved items are recorded in separate items of the follow-up, not in the carried text.",
+      "rationale": "Facts checked against tmf-ai-demo code and tmf-gitops main: (a) the Secret on the dev cluster is pricing-secrets (SOPS in rainoko/enercon-gitops), not tmf-secrets (chart default env.secretName in releases/charts/pricing/values.yaml is tmf-secrets, so env.secretName must be overridden); keys PRICING_DB_URL (env.postgres.secretKey) and RABBITMQ_URL; (b) dev network policies are off in the chart and enforced by clusters/dev/release/infra/network-policies/tmf.yaml, so the egress in item 5 is a tmf.yaml allow-list change; (c) the queue item 2 is mirrored in clusters/dev/release/rabbitmq/pricing/ and listed in the rabbitmq kustomization; (d) gitops task enable-pricing (PR #31) already carries these items; q.pricing.customer.erasure is a separate gitops item of real-gdpr-erasure-pricing-followups, out of scope here."
+    }
+  ],
+  "git": {
+    "branch": "task/raise-gitops-pricing-deployment-items",
+    "pr_number": 1203,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1203",
+    "pushed_at": "2027-01-01T21:24:02Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:24:43Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1203",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only; CI not awaited. Item 4 verified on tmf-gitops origin/main (11f95f6): shopping-cart/bindings.yaml Binding cart-commands-price-update, source ex.domain.commerce, destination q.cart.commands, routingKey cmd.cart.price.update, added by commit 8d13e97 (PR #19), ancestor of main. Moved items verbatim with MOVED prefix only; follow-up carries them verbatim unticked with corrections as separate items; decisions append-only; no other task edited; no duplicate gitops task (enable-pricing exists)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:25:27Z",
+    "verdict": "merge",
+    "notes": "Re-checked: parent items verbatim vs origin/main (only MOVED prefix on items 2,3,5,6,7); follow-up carries those five verbatim and unticked, corrections as separate items 6-8; decisions append-only (first 3 unchanged); diff is only this task's 3 files; validate-task-board clean. Item 4 confirmed on tmf-gitops origin/main (11f95f6): shopping-cart/bindings.yaml Binding cart-commands-price-update (ex.domain.commerce -> q.cart.commands, cmd.cart.price.update), commit 8d13e97 (PR #19) is an ancestor of main. Decision claims spot-checked: no rabbitmq/pricing dir on gitops main; chart values default secretName tmf-secrets and networkPolicy.enabled false; enable-pricing.json names pricing-secrets; tmf.yaml has allow-rabbitmq-egress and allow-postgres-egress. MOVED items ticked as hand-off per board practice."
+  }
+}
