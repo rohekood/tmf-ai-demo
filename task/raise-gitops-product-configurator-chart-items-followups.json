@@ -51,6 +51,10 @@
     {
       "step": "Correct check for item 6: product-configurator is added to the allow-rabbitmq-egress and allow-postgres-egress lists of tmf.yaml (the dev equivalent of pinning egress to Postgres and RabbitMQ)",
       "done": false
+    },
+    {
+      "step": "Stale fact in tmf-gitops task enable-product-configurator: it says tmf-ai-demo has no product-configurator CI workflow or release tag, but .github/workflows/product-configurator-ci.yml and tag product-configurator-v1.0.0 exist; update that task on the tmf-gitops board (confirm the image is published first)",
+      "done": false
     }
   ],
   "decisions": [
