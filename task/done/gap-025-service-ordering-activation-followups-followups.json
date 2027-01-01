@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-service-ordering-activation-followups review",
   "description": "Non-blocking findings from the review of PR #1025 (https://github.com/rohekood/tmf-ai-demo/pull/1025), parent task gap-025-service-ordering-activation-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/service-ordering",
   "depends_on": [
@@ -29,7 +29,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T04:08:27Z",
@@ -63,16 +62,10 @@
     "pushed_at": "2027-01-01T04:12:02Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T04:20:40Z",
+    "reviewed_at": "2027-01-01T05:16:16Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1036",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "The new event evt.service.order.jeopardy.alert.created is not declared in docs/interfaces/service-ordering.json (the contract lists every command and event the service sends or receives, e.g. evt.service.order.state.changed and cmd.service.deactivation.create) and TestContractDocumentsTheCommandEventAndRoutes (services/service-ordering/internal/adapter/handler/contract_test.go:18-35) pins only the create command and the state event. Declare it there (payload serviceOrderJeopardyAlert, exchange ex.domain.service, non-mandatory so dropped until a queue is bound, at-least-once, idempotent on serviceOrderJeopardyAlert.id) and extend the contract test to require it and its body fields.",
-        "file": "docs/interfaces/service-ordering.json",
-        "line": 27
-      }
-    ],
-    "notes": "Everything else checks out: service-ordering tests per package pass with -race, coverage gate 100%, golangci-lint 0, vet, modules-standalone clean. TMF641 ServiceOrderJeopardyAlert / ServiceOrderJeopardyAlertCreateEvent is a defensible fit. The alert goes to ex.domain.service on the non-mandatory path (only cmd.resource./cmd.service.activation. prefixes are mandatory), so the outbox row is marked sent while nothing is bound. Retry is bounded, uses the same externalId (Service Activation dedups on it, cannot double-deactivate), row-locked in the use case. Mutations: attempts bound and staleness re-check are caught; removing the FOR UPDATE in the repository is NOT caught by any test (follow-up). Non-blocking findings are in gap-025-service-ordering-activation-followups-followups-followups. CI was still pending at review time."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 1 blocker fixed: evt.service.order.jeopardy.alert.created is declared in docs/interfaces/service-ordering.json and pinned by TestContractDocumentsTheCommandEventAndRoutes (mutation: renaming the key fails it). lock_timeout in 000009 up/down pinned by TestMigration000009_SetsALockTimeout (removing it fails). TestFindCompensation_ForUpdateWaitsForTheTransactionHoldingTheRow fails with the FOR UPDATE removed and passes -count=5 (bounded waits). service-ordering tests per package pass with -race, coverage 100%, golangci-lint 0, vet, modules-standalone clean. CI: all 40 real jobs pass; only the CI summary aggregate job was still queued at review time. Follow-up file keeps the lost-result-event decision and the Assurance task tightening."
   }
 }
