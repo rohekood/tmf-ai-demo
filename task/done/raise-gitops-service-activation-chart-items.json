@@ -1,7 +1,7 @@
 {
   "title": "Raise the Service Activation chart items on the tmf-gitops board",
   "description": "releases/charts/service-activation and the tmf-platform umbrella wiring (service-activation.enabled, default false) landed in gap-025-service-activation-chart. Deploying it is configuration in the tmf-gitops repository, which this board must not edit (and which is on hold). This task tracks getting those items onto the tmf-gitops board as a PR there, not a change here.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -62,11 +62,17 @@
       "rationale": "tmf-gitops already has enable-service-activation covering these items (duplicating would be wrong). The chart and service match the items apart from the corrections above. The open question whether the mock NMS should be refused in production is already item 2 of gap-025-service-activation-chart-followups, and cutting the first service-activation-v* tag is a release action under docs/RELEASING.md, recorded as an item in the follow-up; no tmf-ai-demo code or chart gap found. enable-service-activation still says tmf-ai-demo has no service-activation CI workflow, but .github/workflows/service-activation-ci.yml has a build-and-push job; only the tag is missing (git tag -l 'service-activation*' is empty). That gitops wording is a separate item in the follow-up."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/raise-gitops-service-activation-chart-items",
     "pr_number": 1211,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1211",
     "pushed_at": "2027-01-01T21:26:15Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:27:08Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1211",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only; verified: items verbatim with only the MOVED prefix; follow-up carries items 1-4 verbatim unticked and corrections as separate items 5-9; decisions append-only; only this task's two files change; tmf-gitops origin/main 11f95f6 has only task/enable-service-activation.json (PR #31), no service-activation rabbitmq/images/values/netpol, ex.domain.service only created by open PR #33, service-activation-secrets named in enable-service-activation, db-init.sql only CREATE DATABASE (no role), chart nms HTTP adapter off by default (nms.url empty), service-activation-ci.yml has build-and-push and no service-activation* tag exists, gap-025-service-activation-chart-followups item 2 (mock NMS in production) is open. No duplicate gitops task/PR. The erase.go/ERASURE_RUNBOOK claim is not made in these decisions so was not applicable. CI not awaited (board-only). No non-blocking findings."
   }
 }
