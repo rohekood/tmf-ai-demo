@@ -13,12 +13,12 @@
       "done": true
     },
     {
-      "step": "Prioritise real-product-inventory-api-auth-followups-2: its BFF fail-closed token source item is security-relevant (a nil token source silently sends the call unauthenticated); do that item before the flaky-test and e2e items, and consider splitting it into its own task",
+      "step": "Not needed: real-product-inventory-api-auth-followups-2 and real-product-inventory-api-auth-followups-2-followups are already closed in task/done/ (all items done, BFF fail-closed token source done in bearer.go); nothing to prioritise (see the existing decision)",
       "done": true
     },
     {
       "step": "Reword checklist item 2 (Prioritise real-product-inventory-api-auth-followups-2) to \"not needed: already closed in real-product-inventory-api-auth-followups-2 and real-product-inventory-api-auth-followups-2-followups (BFF fail-closed token source done in bearer.go)\" instead of ticking it as a prioritisation that was never performed; keep the existing decision",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -54,5 +54,5 @@
     ],
     "notes": "Tests -race -p 1 pass, coverage 100%, golangci-lint/vet/standalone modules clean, board validated. Mutation (FromEnv moved after DB open) fails the refusal tests. Seam restored via t.Cleanup; tests not parallel. Item 2 claim verified (both tasks closed in done/, all items done). 3 non-blocking findings tracked in real-product-inventory-api-auth-followups-followups-followups. | pr-decision override: accept not confirmed solely because item 2 was ticked without its deliverable; reword needed (added checklist item)."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
