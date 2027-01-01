@@ -1,0 +1,60 @@
+{
+  "title": "Follow-ups from amqpconn-dial-tests-flake review",
+  "description": "Non-blocking findings from the review of PR #982 (task amqpconn-dial-tests-flake).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/qualification",
+  "depends_on": [
+    "amqpconn-dial-tests-flake"
+  ],
+  "checklist": [
+    {
+      "step": "Roll the AMQP-handshake readiness poll out to the other broker test suites: about 20 services start tcrabbit.Run behind a sync.Once and dial immediately (e.g. services/order-management/cmd/server/main_test.go, services/pricing, services/appointment, services/party-management, services/customer-management, services/self-service/bff). Prefer one shared helper (e.g. pkg/testutil or pkg/rabbitmq test helper). NOTE: a helper under pkg/ is a shared area (sharedAreas), so it needs its own non-parallel PR; per-service copies stay in their own area. MOVED: not done in this task (it touches many in-flight services and possibly pkg/); delivered as the follow-up task amqp-broker-readiness-rollout, which lists every file.",
+      "done": true
+    },
+    {
+      "step": "services/qualification/internal/infrastructure/amqpconn/amqpconn_test.go: the require message 'cannot start rabbitmq (no container runtime?)' is now misleading when awaitBroker times out (the container started, the AMQP handshake never succeeded); split the message or wrap the error so the failure points at broker readiness.",
+      "done": true
+    },
+    {
+      "step": "services/qualification/cmd/server/main_test.go and services/qualification/cmd/mock-gis/main_test.go also use tcrabbit; apply the same readiness poll there (or the shared helper from the first item).",
+      "done": true
+    },
+    {
+      "step": "The original CI failure log for the flake (seen on PR #961) could not be found, so the root cause is inferred, not observed. If the flake recurs after this fix, capture the failing log text in the task before changing anything else. MOVED: this is a conditional diagnostic (nothing to capture until a flake recurs); carried as the last checklist item of the task amqp-broker-readiness-rollout, which covers every broker suite.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T00:51:54Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 (roll-out to other services) is not implemented here; it is ticked with its deliverable being the new task amqp-broker-readiness-rollout, whose checklist names every file importing testcontainers-go/modules/rabbitmq outside services/qualification. Qualification's three suites use a per-package copy of awaitBroker. Item 4 stays unticked.",
+      "rationale": "Rolling out touches ~30 services in flight in parallel and possibly pkg/ (sharedAreas), which needs its own non-parallel PR; scope for this task is services/qualification. Rejected: leaving item 1 unticked (would block closing the task for work tracked elsewhere) and adding a pkg/ helper now (shared area). Rejected: a shared helper between cmd/server and cmd/mock-gis, as _test.go code cannot be imported across packages. Item 4 is not ticked because no failing log was captured; the root cause is still inferred. The review estimated about 20 services; the import grep finds 27 service areas."
+    },
+    {
+      "timestamp": "2027-01-01T01:19:52Z",
+      "recorded_by": "pr-reviewer",
+      "decision": "Accepted ticking item 1 (amended text says MOVED, new task amqp-broker-readiness-rollout lists every file, checked against a grep of modules/rabbitmq imports: complete). Item 4 (conditional: capture the log if the flake recurs) is ticked as MOVED to a final item of amqp-broker-readiness-rollout so this task can close.",
+      "rationale": "Board rule: a move is acceptable only when the item text says so and the receiving task carries it in full. Both hold."
+    }
+  ],
+  "git": {
+    "branch": "task/amqpconn-dial-tests-flake-followups",
+    "pr_number": 1017,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1017",
+    "pushed_at": "2027-01-01T00:52:16Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T01:19:52Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1017",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Qualification tests -race -p 1 (touched packages -count=3), coverage gate 100%, golangci-lint, go vet, check-modules-standalone, CI summary all pass. awaitBroker uses amqp.Dial (real handshake) with a 1 minute bounded deadline in all three copies. Non-blocking findings tracked in amqpconn-dial-tests-flake-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T01:43:19Z",
+    "verdict": "merge",
+    "notes": "Re-ran qualification tests -race -p 1 (amqpconn, cmd/mock-gis, cmd/server, rest), coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone, validate-task-board clean; CI green incl. CI summary. Skimmed diff: awaitBroker uses amqp.Dial with 1 min deadline in all three suites, start-up errors split. MOVED ticks: item texts state the move; amqp-broker-readiness-rollout lists all 44 non-qualification files from the modules/rabbitmq grep (diffed: identical) plus the carried log-capture item."
+  }
+}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -39,6 +40,28 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
+// brokerReadyTimeout bounds how long the shared broker may take to accept its first AMQP
+// handshake after the container reports started.
+const brokerReadyTimeout = time.Minute
+
+// awaitBroker polls a real AMQP handshake until it succeeds or the deadline passes. The
+// container's log-based wait strategy can report ready before the AMQP listener completes a
+// handshake on a loaded CI runner, and the shared start-up result is cached, so one early
+// failed dial would fail every test that uses the broker.
+func awaitBroker(url string, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for {
+		conn, e := amqp.Dial(url)
+		if e == nil {
+			return conn.Close()
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("broker not accepting AMQP connections after %s: %w", timeout, e)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
 // brokerURL lazily starts one RabbitMQ. Without a container runtime the tests
 // that need it fail (they are not skipped).
 func brokerURL(t *testing.T) string {
@@ -56,6 +79,11 @@ func brokerURL(t *testing.T) string {
 			return
 		}
 		rmqURL, rmqErr = c.AmqpURL(ctx)
+		if rmqErr == nil {
+			if e := awaitBroker(rmqURL, brokerReadyTimeout); e != nil {
+				rmqErr = fmt.Errorf("rabbitmq container started but the broker is not ready: %w", e)
+			}
+		}
 	})
 	if rmqErr != nil {
 		t.Fatalf("cannot start rabbitmq: %v", rmqErr)
