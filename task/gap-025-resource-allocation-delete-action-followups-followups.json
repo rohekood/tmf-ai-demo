@@ -32,5 +32,11 @@
       "rationale": "Rejected reading state after 000008's down file, which re-adds the constraint NOT VALID itself. Not run locally: containers fail with the podman keyring quota error; CI Go (resource-allocation) is the test record."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-resource-allocation-delete-action-followups-followups",
+    "pr_number": 1235,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1235",
+    "pushed_at": "2027-01-01T21:40:57Z"
+  }
 }
