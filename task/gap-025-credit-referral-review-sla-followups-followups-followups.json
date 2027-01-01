@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-credit-referral-review-sla-followups-followups review",
   "description": "Non-blocking findings from the review of gap-025-credit-referral-review-sla-followups-followups (PR #1016, https://github.com/rohekood/tmf-ai-demo/pull/1016).",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/pocv, docs",
   "depends_on": [
@@ -15,6 +15,14 @@
     {
       "step": "newExpiryRef in services/pocv/internal/usecase/review_sla.go discards the crypto/rand.Read error; return it (or log it) so a failing entropy source cannot produce an all-zero ref that is guessable.",
       "done": true
+    },
+    {
+      "step": "Release note for the no-op down of migration 000014 (MIGRATIONS.md s.4: a deliberate no-op down is stated in the release notes; precedent services/party-management/docs/RELEASE_NOTES.md). Create services/pocv/docs/RELEASE_NOTES.md (newest first) with an entry for 000014: the up removes ref-less credit-review-expiry-requested marks and their -resent/-stuck entries from HELD sagas, the down is a deliberate no-op, there is nothing to restore (rollback means restore from backup); the monitor re-queues the expiry with a ref on its next tick.",
+      "done": false
+    },
+    {
+      "step": "Document the mixed-version window in services/pocv/docs/ARCHITECTURE.md (and docs/design/04_order_capture_saga.md s.7 if it fits one line): a pod older than PR #1016 still running after 000014 can write a ref-less mark again; the new code classifies its answer as CREDIT_REVIEW_REJECTED (saga still FAILED); state whether the operator re-runs the migration statement after the rollout or the rollout must finish old pods first.",
+      "done": false
     }
   ],
   "decisions": [
@@ -40,15 +48,19 @@
   "review": {
     "reviewed_at": "2027-01-01T03:58:24Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1033",
-    "verdict": "accepted",
+    "verdict": "needs_work",
     "comments": [
       {
         "summary": "Non-blocking: migration 000014 has a deliberate no-op down (SELECT 1); docs/architecture/MIGRATIONS.md s.4 asks that a deliberate no-op down is stated in the release notes, and the PR adds none. Add the note."
       },
       {
         "summary": "Non-blocking: mixed-version window not documented: a pod older than PR #1016 still running after 000014 could write a ref-less mark again, which the new code would classify as an operator rejection (CREDIT_REVIEW_REJECTED, saga still FAILED)."
+      },
+      {
+        "summary": "pr-decision override: MIGRATIONS.md s.4 says a deliberate no-op down is stated in the release notes; this repo keeps them per service (services/party-management/docs/RELEASE_NOTES.md, the precedent named in s.4) and the PR adds none for pocv. The no-op is introduced by this PR, so the note belongs here, not in a follow-up. Also add the mixed-version window doc line (docs are already in this PR). Both added to the checklist."
       }
     ],
-    "notes": "Tests (pocv all packages, -race -p 1), coverage gate 100%, golangci-lint, go vet, gofmt, check-modules-standalone pass. Mutations (drop HELD filter, drop non-empty-ref guard, ignore rand error) each fail a test. Migration is an UPDATE of history (audit trigger fires as U with OLD/NEW, correct), SET LOCAL lock_timeout, idempotent, HELD-only, ref'd marks untouched. CI was still running at review time."
-  }
+    "notes": "Tests (pocv all packages, -race -p 1), coverage gate 100%, golangci-lint, go vet, gofmt, check-modules-standalone pass. Mutations (drop HELD filter, drop non-empty-ref guard, ignore rand error) each fail a test. Migration is an UPDATE of history (audit trigger fires as U with OLD/NEW, correct), SET LOCAL lock_timeout, idempotent, HELD-only, ref'd marks untouched. CI was still running at review time. pr-decision override 2027-01-01: the two non-blocking findings are moved into this task's checklist; the -followups task file created by this PR was removed as a duplicate."
+  },
+  "stage": "needs_work"
 }
