@@ -9,10 +9,20 @@
 `promotion-fix-tmf-number-in-analysis` corrects (that file is a shared area, so it is not edited here).
 
 Sources relied on: the published TMF671 **v4.1.0** OpenAPI (swagger,
-`TMF671_Promotion_Management_API_v4.1.0_swagger.json`) from
-`github.com/tmforum-apis/TMF671_Promotion`, checked against the v4.0.0 file in the same repository (resources `Promotion`, `PromotionPattern`,
-`PromotionAction`, `PromotionCriteriaGroup`, `PromotionCriteria`, `TimePeriod`, `EntityRef`; paths
-`/promotion`, `/promotion/{id}`, `/hub`; the **four** hub event types of v4.1.0: PromotionCreate, PromotionDelete, PromotionAttributeValueChange, PromotionStateChange; v4.0.0 also had PromotionInformationRequired, v4.1.0 dropped it). Differences of v4.1.0 from v4.0.0 that matter here: no InformationRequired event, and the `Promotion` resource no longer lists `required: [name]` (`Promotion_Create` still does). The `actionType` description is unchanged. The text of the TMF671 user guide
+`TMF671_Promotion_Management_API_v4.1.0_swagger.json`) from `github.com/tmforum-apis/TMF671_Promotion`,
+checked against the v4.0.0 file in the same repository.
+
+- Resources: `Promotion`, `PromotionPattern`, `PromotionAction`, `PromotionCriteriaGroup`,
+  `PromotionCriteria`, `TimePeriod`, `EntityRef`.
+- Paths: `/promotion`, `/promotion/{id}`, `/hub`.
+- Hub event types in v4.1.0 (four): PromotionCreate, PromotionDelete, PromotionAttributeValueChange,
+  PromotionStateChange.
+- v4.0.0 vs v4.1.0 differences that matter here:
+  - v4.0.0 also had the PromotionInformationRequired event; v4.1.0 dropped it.
+  - The `Promotion` resource no longer lists `required: [name]` in v4.1.0 (`Promotion_Create` still does).
+  - The `actionType` description is unchanged.
+
+The text of the TMF671 user guide
 was not fetched; only what the OpenAPI descriptions state is cited.
 
 ## 1. Why

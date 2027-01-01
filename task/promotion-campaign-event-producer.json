@@ -21,7 +21,7 @@
       "done": false
     },
     {
-      "step": "Outbox relay to tmf.events at-least-once with X-Correlation-ID, never an Authorization token; PROMOTION_REPUBLISH_ON_START (default off) queues one updated per release promotion. Test: the republished event carries the stored lastUpdate as updatedAt (no bump, so updatedAt still equals lastUpdate), and does not change lastUpdate",
+      "step": "Outbox relay to tmf.events at-least-once with X-Correlation-ID, never an Authorization token; PROMOTION_REPUBLISH_ON_START (default off) queues one updated per release promotion. Test: the republished event carries the stored lastUpdate as updatedAt (no bump, so updatedAt still equals lastUpdate), and does not change lastUpdate. Tombstone case: Pricing's newerThan is strict (source_updated_at < EXCLUDED.source_updated_at), so a republished updated whose updatedAt equals or is older than a stored delete tombstone is ignored and cannot resurrect the campaign; the test covers a deleted promotion (no updated is queued for it) and a tombstone at the same or a later timestamp than the republished updatedAt",
       "done": false
     },
     {
