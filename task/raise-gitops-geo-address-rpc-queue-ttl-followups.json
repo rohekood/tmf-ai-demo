@@ -1,0 +1,53 @@
+{
+  "title": "Follow-ups from raise-gitops-geo-address-rpc-queue-ttl review",
+  "description": "Follow-up of raise-gitops-geo-address-rpc-queue-ttl. Carries that task's five items verbatim: they are tracked on the tmf-gitops board by enable-geo-address, but no geo-address manifests are on tmf-gitops main yet (no clusters/dev/release/rabbitmq/geo-address) and enable-geo-address waits on a geo-address-v* release image that tmf-ai-demo does not publish. The last items are corrections of the carried ones. Secret and GEO_ADDRESS_ID_KEY items are in raise-gitops-geo-address-id-key-secret, not here. See services/geo-address/docs/ARCHITECTURE.md (RPC queue backlog and migration).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "raise-gitops-geo-address-rpc-queue-ttl"
+  ],
+  "checklist": [
+    {
+      "step": "Queue q.geo.address.rpc: arguments x-dead-letter-exchange q.geo.address.rpc.dlx and x-message-ttl 15000; queue q.geo.address.rpc.dlq: argument x-max-length 1000",
+      "done": false
+    },
+    {
+      "step": "geo-address HelmRelease values: env.extra RABBITMQ_PASSIVE_DECLARE=true, and the queues with the arguments exist before the new image rolls out (queues with the arguments first, then the image)",
+      "done": false
+    },
+    {
+      "step": "Migration of an already provisioned queue, in order: scale geo-address to zero, delete both queues, let the operator recreate them from the Queue objects, start geo-address (queries in the gap are lost; qualification times out as it does while the service is down)",
+      "done": false
+    },
+    {
+      "step": "Run scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout>: nothing may be reported for geo-address",
+      "done": false
+    },
+    {
+      "step": "Link the GitOps PR here and close this task when it is merged",
+      "done": false
+    },
+    {
+      "step": "Correction to items 1 and 2: in tmf-gitops the Queue, Exchange and Binding objects live in clusters/dev/release/rabbitmq/geo-address/ (listed in clusters/dev/release/rabbitmq/kustomization.yaml) and the values block in clusters/dev/release/apps/tmf-platform.yaml; both come from tmf-gitops task enable-geo-address, so link its merged PR instead of opening a second gitops task",
+      "done": false
+    },
+    {
+      "step": "Correction to item 3: geo-address is not deployed in dev today, so its queues do not exist there and are created with the arguments from the start; confirm on the broker that q.geo.address.rpc and q.geo.address.rpc.dlq do not exist before the first reconcile (if they do, apply item 3), and keep item 3 for any environment where the queues were provisioned without the arguments",
+      "done": false
+    },
+    {
+      "step": "Correction to item 4: run scripts/check-rabbitmq-gitops-sync.sh from tmf-ai-demo against the tmf-gitops checkout after enable-geo-address is merged, and record that nothing is reported for geo-address (the consumer's ex.domain.market binding for query.gis.geography.check mirrored as a Binding if definitions.json has it)",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:33:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Carried the five items verbatim and added the corrections as separate items.",
+      "rationale": "Follow-up wording rule: a moved item is never reworded. The corrections (dev manifests live in enable-geo-address under clusters/dev/release/rabbitmq/geo-address; dev queues do not exist yet so the delete-and-recreate migration is moot there; the sync script is run after that task merges) stay separate so the original scope stays intact. Rejected: rewording the items, and a second gitops task (enable-geo-address folds this task)."
+    }
+  ]
+}
