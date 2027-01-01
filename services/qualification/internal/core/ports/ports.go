@@ -13,7 +13,7 @@ type CheckEligibilityUseCase interface {
 // Secondary Ports (Driven Adapters)
 
 type GISClient interface {
-	CheckPolygon(ctx context.Context, addr domain.Address) (bool, error)
+	CheckPolygon(ctx context.Context, addr domain.Address) (domain.GISResult, error)
 }
 
 type InventoryClient interface {

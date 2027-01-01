@@ -25,6 +25,7 @@ const (
 	EligibilityNotAvailable = "NOT_AVAILABLE"
 
 	ConstraintOutsideServiceArea = "Address outside service area"
+	ConstraintInvalidAddress     = "Address not recognised: check street, number, zip and city"
 	ConstraintNoFreePorts        = "No free ports at this address"
 	ConstraintPricingUnavailable = "Pricing unavailable"
 
@@ -32,6 +33,17 @@ const (
 	// address qualifies but no offer is QUALIFIED (all failed pricing, or none exist).
 	ReasonNoOrderableOffer = "No offering could be ordered at this address"
 )
+
+// GISReasonInvalidAddress is the reason geo-address gives (giscontract) when an address is not a
+// valid, known address; any other reason, or none, means the address is outside the footprint.
+const GISReasonInvalidAddress = "INVALID_ADDRESS"
+
+// GISResult is the answer of the GIS geography check: whether the address is in the footprint
+// and, when it is not, why (Reason is empty for a provider that gives none, e.g. mock-gis).
+type GISResult struct {
+	InFootprint bool
+	Reason      string
+}
 
 // QualifiedOffer is a catalog offering evaluated for an address. Despite the
 // name it also carries NOT_AVAILABLE offers, with Constraints explaining why.

@@ -17,7 +17,9 @@ import (
 
 type fakeGIS struct{}
 
-func (fakeGIS) CheckPolygon(context.Context, domain.Address) (bool, error) { return true, nil }
+func (fakeGIS) CheckPolygon(context.Context, domain.Address) (domain.GISResult, error) {
+	return domain.GISResult{InFootprint: true}, nil
+}
 
 type fakeInventory struct{}
 

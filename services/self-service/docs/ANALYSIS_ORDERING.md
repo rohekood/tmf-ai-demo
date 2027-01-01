@@ -74,7 +74,7 @@ The customer enters a service address. The UI sends a qualification request to t
 ### 1.4 Postconditions
 
 - **Success**: `QualificationSession` created with 24-hour TTL. UI receives `sessionId` + list of `QualifiedOffers` each with `offeringId`, `offeringName`, `price {amount, currency, taxIncluded}`, and `eligibility`.
-- **Unqualified**: Address outside service area or no capacity. UI shows reason.
+- **Unqualified**: Address outside service area, address not recognised (GIS reason `INVALID_ADDRESS`, for example a missing street), or no capacity. UI shows the reason.
 - **Error**: Dependency failure. UI shows retry prompt.
 
 ### 1.5 Business Rules
@@ -197,7 +197,7 @@ Response 200:
   "unavailabilityReason": "string"  // not set by the BFF: the reason is in each offer's constraints
 }
 // qualifiedOffers lists every catalog offer. Offers that cannot be ordered carry
-// "eligibility": "NOT_AVAILABLE" and human-readable "constraints" (outside service area, no
+// "eligibility": "NOT_AVAILABLE" and human-readable "constraints" (outside service area, address not recognised (GIS reason INVALID_ADDRESS, TMF673 validation), no
 // free ports, pricing unavailable); an "Unqualified" session still lists them.
 ```
 

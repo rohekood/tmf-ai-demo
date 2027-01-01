@@ -44,7 +44,10 @@ func NewCachedGISClient(next ports.GISClient, rdb *redis.Client, logger *slog.Lo
 	}
 }
 
-func (c *CachedGISClient) CheckPolygon(ctx context.Context, addr domain.Address) (bool, error) {
+// Cached values: "1" (in the footprint), "0" (outside, no reason) or "0:<REASON>" (outside, with
+// the provider's reason). Entries written before the reason existed are "0" and read back
+// without a reason until they expire (at most gisCacheTTL).
+func (c *CachedGISClient) CheckPolygon(ctx context.Context, addr domain.Address) (domain.GISResult, error) {
 	key := c.cacheKey(addr)
 
 	// Try Cache
@@ -53,28 +56,45 @@ func (c *CachedGISClient) CheckPolygon(ctx context.Context, addr domain.Address)
 		// Hit
 		// The address is personal data: log the city only.
 		c.logger.Info("GIS Cache Hit", "city", addr.City, "val", val)
-		return val == "1", nil
+		return decodeGISResult(val), nil
 	}
 	if err != redis.Nil {
 		c.logger.Warn("Redis read failed", "error", err)
 	}
 
 	// Miss -> Call Source
-	exists, err := c.next.CheckPolygon(ctx, addr)
+	res, err := c.next.CheckPolygon(ctx, addr)
 	if err != nil {
-		return false, err
+		return domain.GISResult{}, err
 	}
 
 	// Set Cache
-	strVal := "0"
-	if exists {
-		strVal = "1"
-	}
-	if err := c.redis.Set(ctx, key, strVal, c.ttl).Err(); err != nil {
+	if err := c.redis.Set(ctx, key, encodeGISResult(res), c.ttl).Err(); err != nil {
 		c.logger.Warn("Redis write failed", "error", err)
 	}
 
-	return exists, nil
+	return res, nil
+}
+
+func encodeGISResult(r domain.GISResult) string {
+	switch {
+	case r.InFootprint:
+		return "1"
+	case r.Reason != "":
+		return "0:" + r.Reason
+	}
+	return "0"
+}
+
+func decodeGISResult(v string) domain.GISResult {
+	if v == "1" {
+		return domain.GISResult{InFootprint: true}
+	}
+	reason, _ := strings.CutPrefix(v, "0:")
+	if reason == v {
+		reason = ""
+	}
+	return domain.GISResult{Reason: reason}
 }
 
 // cacheKey is the prefix plus the hex SHA-256 of the normalized address, so no personal data

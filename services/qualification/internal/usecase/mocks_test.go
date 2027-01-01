@@ -15,9 +15,9 @@ type MockGISClient struct {
 	mock.Mock
 }
 
-func (m *MockGISClient) CheckPolygon(ctx context.Context, addr domain.Address) (bool, error) {
+func (m *MockGISClient) CheckPolygon(ctx context.Context, addr domain.Address) (domain.GISResult, error) {
 	args := m.Called(ctx, addr)
-	return args.Bool(0), args.Error(1)
+	return args.Get(0).(domain.GISResult), args.Error(1)
 }
 
 type MockInventoryClient struct {

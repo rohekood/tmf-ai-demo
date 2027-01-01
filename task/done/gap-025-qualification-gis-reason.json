@@ -1,0 +1,87 @@
+{
+  "title": "Qualification: carry the GIS reason (INVALID_ADDRESS vs OUT_OF_FOOTPRINT) into the constraint",
+  "description": "geo-address answers query.gis.geography.check with inFootprint=false plus a reason (INVALID_ADDRESS or OUT_OF_FOOTPRINT), but services/qualification (rpc.GISClient returns a bool) drops it: both show as the constraint 'Address outside service area' (verified through the BFF with a missing street). Let the GIS client return the reason, and map INVALID_ADDRESS to its own constraint and message in the qualification result and the demo-ui QualifyPage, with mock-gis (no reason) still mapping to outside service area. Touches qualification ports/usecase/domain/session, the HTTP API shape and demo-ui.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/qualification, services/self-service",
+  "depends_on": [
+    "gap-025-geo-address-followups"
+  ],
+  "checklist": [
+    {
+      "step": "GISClient returns the reason; qualification maps INVALID_ADDRESS to a distinct constraint, other/empty reason to 'Address outside service area'; tests first",
+      "done": true
+    },
+    {
+      "step": "BFF/demo-ui show the distinct message; UI tests",
+      "done": true
+    },
+    {
+      "step": "docs (qualification ARCHITECTURE constraint table, ANALYSIS_ORDERING) updated; harness:run-checks, 100% coverage on touched modules, compose smoke through the BFF with a missing street and with city Nowhere",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T08:20:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Carrying the reason is split off; until then it is documented as dropped.",
+      "rationale": "It crosses qualification's port, use case, API and the UI (several modules at 100% coverage) and is not a geo-address change; rejected: folding the reason into the existing constraint text (still a contract change)."
+    },
+    {
+      "timestamp": "2027-01-01T21:47:00Z",
+      "recorded_by": "task-worker",
+      "decision": "GISClient.CheckPolygon returns domain.GISResult{InFootprint, Reason}; reason INVALID_ADDRESS maps to constraint and session reason 'Address not recognised: check street, number, zip and city'; OUT_OF_FOOTPRINT, unknown or empty reason keep 'Address outside service area'.",
+      "rationale": "TMF673 (Geographic Address Validation) separates an address that fails validation from a valid one, and TMF679 (Product Offering Qualification) carries the reason an item is not qualified (alteration/eligibilityUnavailabilityReason), so the customer can act on an invalid address but not on a footprint miss. Unknown reasons fall back to outside service area (as geo-address itself does). Rejected: a bool plus a second return value (churns every mock the same) and a typed-reason enum (forward-incompatible with new geo-address reasons)."
+    },
+    {
+      "timestamp": "2027-01-01T21:47:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The GIS cache keeps its key version and stores '1', '0' or '0:<REASON>'; an old '0' entry reads back without a reason for at most 1 h.",
+      "rationale": "Bumping gisKeyVersion would force a doc/purge-command change for a one-hour window of the old message; the old image reading '0:<REASON>' would treat it as not-in-footprint (val == '1' false), so rollback is safe."
+    },
+    {
+      "timestamp": "2027-01-01T21:47:00Z",
+      "recorded_by": "task-worker",
+      "decision": "No demo-ui or BFF code change: both pass the qualification constraint text through verbatim, so the UI shows the new message; added a QualifyPage test for it. mock-gis is unchanged (answers no reason, so it maps to outside service area). services/geo-address/docs/ARCHITECTURE.md line ~404 still says the reason is dropped; left as instructed (geo-address untouched).",
+      "rationale": "OfferingCard and QualifyPage render constraints and unavailabilityReason as text, so a UI mapping would duplicate the backend's wording."
+    },
+    {
+      "timestamp": "2027-01-01T21:47:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Third checklist item left unticked: docs were updated and rpc, usecase and domain packages measured 100.0% locally, but the compose smoke and the container-backed packages (postgres, cmd/server, cmd/mock-gis) could not run here (podman 'create keyring ... Disk quota exceeded').",
+      "rationale": "Not claiming what did not run; CI 'Go (services/qualification)' is the record, the smoke with a missing street and city Nowhere is still to be done."
+    },
+    {
+      "timestamp": "2027-01-01T22:12:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Ran the compose smoke (item 3) with the real geo-address service and ticked item 3: a missing street shows 'Address not recognised: check street, number, zip and city', city Nowhere shows 'Address outside service area', a valid address is QUALIFIED.",
+      "rationale": "Stack: docker compose project gap025smoke, profile dev-auth with the repo's own token-issuer (AUTH_ISSUER_MODE=local, AUTH_ISSUER_URL=http://token-issuer:9000/, per services/self-service/docs/LOCAL_TOKEN_ISSUER.md) and the self-service-dev UI; services: qualification, geo-address (not mock-gis), bff, product-catalog-management, catalog-seed, pricing, resource-allocation (answers qualification's capacity query; without it every check ended status Error after 10 s), resource-inventory, valkey, postgres, rabbitmq, credit-check. Logged in through the UI's 'Log in as customer' dev login (real issuer token, no bypass). Evidence under /tmp/claude-1000/s/137115921679/scratchpad/gap-025-qualification-gis-reason/: 02-missing-street.png and 03-city-nowhere.png (UI), bff-curl.log (BFF POST /api/qualification/check then GET session: constraints 'Address not recognised: ...' vs 'Address outside service area'; valid address Qualified), log-geo-address.txt (0 errors; 'geography checked' reason OUT_OF_FOOTPRINT / empty), log-qualification.txt, log-bff.txt, shoot.mjs/shoot.log. Findings: geo-address answers reason OUT_OF_FOOTPRINT for Nowhere and INVALID_ADDRESS for the blank street, as the review required. Browser console: only two 504s on GET /api/me/products and /api/me/customer, because customer-management and product-inventory were deliberately not started (unrelated to qualification); no JS errors. Logs: the only qualification ERROR lines after the full stack was up are one 'session not found' per check (the BFF's first poll of the session before it is stored, existing behaviour, not part of this change); earlier error lines in the log come from the first minutes before resource-allocation was started. BFF log errors are 'resolve party' RPC timeouts (customer-management not started). Not run: the valid-address UI screenshot (04-valid-address.png does not show results, the form was left in an unexpected state), the BFF curl covers that case. Environment: the devcontainer cannot reach 127.0.0.1-published ports, so a compose override outside the repo published 8088 and 9000 on all interfaces and a throwaway node proxy forwarded localhost to host.containers.internal; both were removed. Torn down with 'down -v' for project gap025smoke; no tmf-* containers remain."
+    },
+    {
+      "timestamp": "2027-01-01T22:12:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Correction to the 2027-01-01T21:47:00Z decision: the TMF679 field that carries the reason an offering is not qualified is 'eligibilityUnavailabilityReason' (ProductOfferingQualificationItem / EligibilityUnavailabilityReason), not 'alteration/eligibilityUnavailabilityReason'.",
+      "rationale": "The earlier entry is append-only and left unedited; this records the right name (follow-up item 3 of the review). The conclusion is unchanged: TMF679 separates why an item is unavailable from the qualification result, which is what the new constraint text carries."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-qualification-gis-reason",
+    "pr_number": 1241,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1241",
+    "pushed_at": "2027-01-01T21:46:46Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T22:12:55Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1241",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework 1: only the task JSON changed since the full run (tests, 100% coverage, checks). Compose smoke evidence checked: 02-missing-street.png shows 'Address not recognised: check street, number, zip and city', 03-city-nowhere.png shows 'Address outside service area'; BFF curl log shows the same constraints and a Qualified valid address; geo-address log has no errors. The 504s and resolve-party timeouts come from customer-management and product-inventory, deliberately not started, and the decision explains it; item 3 wording does not require those services. TMF679 correction appended as a new decision. Follow-up task still holds the three non-blocking items."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T22:23:08Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -race -p 1 ./... in services/qualification (all ok, containers via host override), coverage gate 100.0%, golangci-lint 0 issues, yarn lint clean, QualifyPage tests 21 pass, board validator clean. Read smoke screenshots 02-missing-street (Address not recognised...) and 03-city-nowhere (Address outside service area) and bff-curl.log. Skimmed diff: GISResult mapping (INVALID_ADDRESS only; other/empty falls back), cache format 1/0/0:REASON (old image reads 0:X as not in footprint, rollback safe), decisions append-only with TMF679 correction as new entry, follow-up task well formed."
+  }
+}

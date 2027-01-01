@@ -89,7 +89,24 @@ func TestGISClient(t *testing.T) {
 
 		avail, err := client.CheckPolygon(ctx, domain.Address{})
 		assert.NoError(t, err)
-		assert.True(t, avail)
+		assert.Equal(t, domain.GISResult{InFootprint: true}, avail)
+	})
+
+	t.Run("Outside the footprint carries the reason", func(t *testing.T) {
+		respBytes := []byte(`{"inFootprint": false, "reason": "INVALID_ADDRESS"}`)
+		mockReq.On("Request", ctx, "query.gis.geography.check", mock.Anything).Return(respBytes, nil).Once()
+
+		res, err := client.CheckPolygon(ctx, domain.Address{})
+		assert.NoError(t, err)
+		assert.Equal(t, domain.GISResult{Reason: "INVALID_ADDRESS"}, res)
+	})
+
+	t.Run("Outside without a reason (mock-gis)", func(t *testing.T) {
+		mockReq.On("Request", ctx, "query.gis.geography.check", mock.Anything).Return([]byte(`{"inFootprint": false}`), nil).Once()
+
+		res, err := client.CheckPolygon(ctx, domain.Address{})
+		assert.NoError(t, err)
+		assert.Equal(t, domain.GISResult{}, res)
 	})
 
 	t.Run("Error", func(t *testing.T) {

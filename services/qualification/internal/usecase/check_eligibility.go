@@ -67,7 +67,7 @@ func (uc *CheckEligibility) Execute(ctx context.Context, cmd domain.CheckEligibi
 
 	// Results containers
 	var (
-		inPolygon     bool
+		gisResult     domain.GISResult
 		freePorts     int
 		catalogOffers []domain.EligibleCategory
 		mu            sync.Mutex // Protects catalogOffers if appended concurrently (though here we just assign)
@@ -78,7 +78,7 @@ func (uc *CheckEligibility) Execute(ctx context.Context, cmd domain.CheckEligibi
 	// Query GIS
 	g.Go(func() error {
 		var err error
-		inPolygon, err = uc.gisClient.CheckPolygon(groupCtx, cmd.Address)
+		gisResult, err = uc.gisClient.CheckPolygon(groupCtx, cmd.Address)
 		if err != nil {
 			logger.Error("GIS Check failed", "error", err)
 			return err
@@ -146,7 +146,7 @@ func (uc *CheckEligibility) Execute(ctx context.Context, cmd domain.CheckEligibi
 	var reason string
 	var constraint string // human-readable per-offer reason
 
-	if inPolygon {
+	if gisResult.InFootprint {
 		if freePorts > 0 {
 			isQualified = true
 			eligible = catalogOffers
@@ -154,6 +154,11 @@ func (uc *CheckEligibility) Execute(ctx context.Context, cmd domain.CheckEligibi
 			reason = "No network capacity available"
 			constraint = domain.ConstraintNoFreePorts
 		}
+	} else if gisResult.Reason == domain.GISReasonInvalidAddress {
+		// TMF673 address validation: an address that does not validate is reported as such,
+		// not as a footprint miss (a TMF679 unavailability reason the customer can act on).
+		reason = domain.ConstraintInvalidAddress
+		constraint = domain.ConstraintInvalidAddress
 	} else {
 		reason = "Address outside service area"
 		constraint = domain.ConstraintOutsideServiceArea
