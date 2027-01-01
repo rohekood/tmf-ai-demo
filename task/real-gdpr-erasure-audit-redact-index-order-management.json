@@ -1,0 +1,24 @@
+{
+  "title": "order-management: index the audit redaction lookup",
+  "description": "Parent task real-gdpr-erasure-audit-redact-scan-cost added to the erasure kit the opt-in indexed lookup of audit.redact_subject: audit.redact_subject scans all of audit.logged_actions in the erase transaction (measured 4 to 6 s over 1 000 000 audit rows, linear in the table, under the per-customer advisory lock). The kit now renders, as new migrations, the expression indexes (erasure.AuditRedactIndexMigrations: one CREATE INDEX CONCURRENTLY file each) and the function re-rendered with AuditRedactConfig.IndexedLookup true (13 to 24 ms). This task adopts them in order-management (services/order-management/internal/infrastructure/postgres/migrations). Read docs/architecture/MIGRATIONS.md s.3 (CONCURRENTLY files) first.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/order-management",
+  "depends_on": [
+    "real-gdpr-erasure-audit-redact-scan-cost"
+  ],
+  "checklist": [
+    {
+      "step": "Reuse the service's AuditRedactConfig (same Tables, AppRole and PseudonymiseActor as its current audit redact migration). Add one new migration pair per entry of erasure.AuditRedactIndexMigrations(cfg), in the order returned, each .up.sql and .down.sql being exactly the rendered Up and Down (single statement, no transaction, no lock_timeout), then one further pair whose up re-renders audit.redact_subject with IndexedLookup true (down restores the previous rendering). Next free versions on main; no edit to an applied file",
+      "done": false
+    },
+    {
+      "step": "The service's migration test asserts the files equal the kit's rendering (as its existing audit redact test does), applies them on a real Postgres from the previous version with audit rows in place, checks the indexes are valid and that an erase redacts the same rows as before",
+      "done": false
+    },
+    {
+      "step": "Run the service's erase tests and coverage gate; note in the service docs/ARCHITECTURE.md the indexes and that rolling back past the function migration needs nothing (the older function works with the indexes)",
+      "done": false
+    }
+  ]
+}

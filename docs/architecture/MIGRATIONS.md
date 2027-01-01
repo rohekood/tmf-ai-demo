@@ -101,6 +101,16 @@ as a checklist for a migration PR:
   `erasure.AuditRedactMigration`, whose template also issues `GRANT USAGE ON SCHEMA` and
   `GRANT EXECUTE ON FUNCTION`) only changes the catalog and takes no table lock, so it is exempt from
   `lock_timeout`; a file that also touches a table, trigger, constraint or index is not.
+* **`CREATE INDEX CONCURRENTLY` files**: the file holds that one statement (comments allowed) and
+  nothing else, because the statement cannot run in a transaction and a second statement (including
+  `SET LOCAL lock_timeout`) would make the file one. It is exempt from `lock_timeout`: it takes only
+  `SHARE UPDATE EXCLUSIVE`, which blocks no read or write, and it waits for older transactions
+  instead of queueing writers behind itself. A build that fails leaves an `INVALID` index that
+  `IF NOT EXISTS` would skip: drop it by hand (`DROP INDEX CONCURRENTLY`) and rerun. The erasure
+  kit's lookup indexes on `audit.logged_actions` are of this kind
+  (`erasure.AuditRedactIndexMigrations`: one file per index, then a later file re-renders
+  `audit.redact_subject` with `IndexedLookup: true`; measured
+  on 1 000 000 audit rows: one erase call 4 to 6 s scanning, 13 to 24 ms indexed).
 * **Outbox and events**: the schema of `outbox_events` rows and of events is a contract with other
   services; an event payload change follows the same expand/contract steps (add fields, never
   repurpose one).
@@ -140,7 +150,7 @@ maintenance window agreed with the owner, and a note in the PR that rollback mea
 2. Next free version on the current `main`, `.up.sql` and `.down.sql` both present.
 3. Safe for the previous release of the code (s.3); destructive steps are in a later release.
 4. `-- LOSSY:` comment on a data-dropping down file; operator step documented.
-5. Audit trigger on new tables; `lock_timeout` on DDL that locks (exempt: files that only run `CREATE OR REPLACE FUNCTION` plus `GRANT` on schemas or functions; anything touching a table, trigger, constraint or index needs it).
+5. Audit trigger on new tables; `lock_timeout` on DDL that locks (exempt: files that only run `CREATE OR REPLACE FUNCTION` plus `GRANT` on schemas or functions, and single-statement `CREATE`/`DROP INDEX CONCURRENTLY` files (s.3); anything touching a table, trigger, constraint or index needs it).
 6. The service's migration test applies the files on a real Postgres from scratch (the existing
    `migrate_test.go` of each service) and, for a data-changing migration, from the previous version
    with rows in place.

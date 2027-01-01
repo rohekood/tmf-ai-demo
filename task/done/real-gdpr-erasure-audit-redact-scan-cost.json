@@ -1,0 +1,80 @@
+{
+  "title": "audit.redact_subject scans the whole audit table on every erase",
+  "description": "Found while doing real-gdpr-erasure-credit-check-followups (item 5). audit.redact_subject (pkg/erasure template audit_redact.up.sql.tmpl, a shared area) finds the subject's rows with a sequential scan of audit.logged_actions and a jsonb lookup per row: measured on PostgreSQL 15 in a container, one call that matches nothing takes 2.9 s over 600 000 audit rows, linear in the table, and the erase runs it inside the erase transaction, under the per-customer advisory lock, for every customer deleted and in every service. credit-check's migration 000007 (applied, not editable) did two unindexed scans plus a rewrite of every audit copy of an upper-case id: 51 s for 600 000 audit rows (300 000 rewritten twice), all inside one transaction.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "pkg/, services",
+  "depends_on": [
+    "real-gdpr-erasure-credit-check-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Decide how redact_subject finds the rows without scanning the table: an expression index per service on the id keys of the whitelist ((original_data ->> 'customer_id'), (new_data ->> 'customer_id')) created by a new migration (MIGRATIONS.md: CREATE INDEX CONCURRENTLY cannot run in a migration transaction, so decide between a plain index with lock_timeout on the small audit tables and an out-of-band step), or a GIN index on the jsonb columns; measure on at least 1 000 000 audit rows [DONE: expression btree indexes, one file each, CREATE INDEX CONCURRENTLY; measured on 1 000 000 audit rows: one erase call 4.4 to 5.9 s scanning, 13 to 24 ms indexed; index build 12 s]",
+      "done": true
+    },
+    {
+      "step": "Render the chosen index from the kit (AuditRedactMigration) so every service gets the same, and add a query-plan test that the redact statement uses it [DONE: erasure.AuditRedactIndexMigrations and AuditRedactConfig.IndexedLookup, new migrations a service adopts (follow-up tasks real-gdpr-erasure-audit-redact-index-<service>); existing templates render byte-identical; pgtest TestAuditRedactSubjectFindsItsRowsThroughTheIndexes checks the plan and that the function makes no sequential scan]",
+      "done": true
+    },
+    {
+      "step": "Decide whether the user_name match of PseudonymiseActor needs its own index (audit.logged_actions.user_name) and record the write-amplification cost of the indexes on the audit trigger [DONE: user_name is indexed when PseudonymiseActor is on (the OR would otherwise force the scan); cost recorded in decisions]",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T16:19:01Z",
+      "recorded_by": "task-worker",
+      "decision": "Index choice: one btree expression index per distinct id key and data column, (original_data ->> key) and (new_data ->> key), not a GIN index on the jsonb columns.",
+      "rationale": "Measured on PostgreSQL 15 with 1 000 000 audit rows (230 MB table): the erase call took 4.4 to 5.9 s scanning and 13 to 24 ms with the indexes (7 indexes, 82 MB, build 12 s). A jsonb_path_ops GIN would index every value of every row, so its write and size cost is much higher for a lookup on two known keys; rejected. Partial indexes (WHERE expr IS NOT NULL) rejected: on key id nearly every row has a value, and the saving does not justify a planner-implication risk I could not prove. The key set is customer_id (always: tables nobody listed) plus every id key of a listed table."
+    },
+    {
+      "timestamp": "2027-01-01T16:19:01Z",
+      "recorded_by": "task-worker",
+      "decision": "The index files are CREATE INDEX CONCURRENTLY IF NOT EXISTS, one statement per file, rendered by erasure.AuditRedactIndexMigrations; no SET LOCAL lock_timeout, and MIGRATIONS.md s.3 and s.5 item 5 now say so.",
+      "rationale": "MIGRATIONS.md s.3 asks for CONCURRENTLY in a file of its own. golang-migrate sends the file as one multi-statement query if it holds two statements, which is a transaction and fails for CONCURRENTLY, and SET LOCAL outside a transaction does nothing. CONCURRENTLY takes only SHARE UPDATE EXCLUSIVE and blocks no read or write, so lock_timeout is not needed. Rejected: a plain CREATE INDEX with lock_timeout (blocks audit inserts, i.e. every write of the service, for the whole build) and an out-of-band operator step (drift between environments, and a fresh database would have no index)."
+    },
+    {
+      "timestamp": "2027-01-01T16:19:01Z",
+      "recorded_by": "task-worker",
+      "decision": "New migrations that services adopt later, not a change to the existing templates: AuditRedactConfig.IndexedLookup (default false) re-renders audit.redact_subject, and the default rendering is byte-identical to before (the template output is unchanged when the option is off).",
+      "rationale": "Open erasure PRs (#1091 rating, #1107 pocv, #1110 customer-engagement, #1099 service-ordering) assert their migration equals the kit's rendering, and merged services assert theirs: changing the default would fail them all. Each service adds N index files and then one file with the function re-rendered with IndexedLookup true (the function is correct without the indexes, only slow, so order does not break a rollout). Follow-up tasks real-gdpr-erasure-audit-redact-index-<service> were created for the 15 services on main and the 4 with open PRs."
+    },
+    {
+      "timestamp": "2027-01-01T16:19:01Z",
+      "recorded_by": "task-worker",
+      "decision": "The indexed function keeps the exact per-table id_keys EXISTS filter and ANDs the index-friendly OR of equality tests in front of it; the test runs both renderings on the same fixtures and compares every audit row.",
+      "rationale": "The OR covers the keys of every table, so it is a superset candidate filter: a row of one table that has another table's key equal to the subject is a candidate but is removed by the exact filter, so the result equals the scanning function (pgtest TestIndexedRedactSubjectEqualsTheScanningOne, including the id-key-not-of-this-table row and the user_name cases)."
+    },
+    {
+      "timestamp": "2027-01-01T16:19:01Z",
+      "recorded_by": "task-worker",
+      "decision": "user_name gets its own index (audit_redact_user_name) only when PseudonymiseActor is on.",
+      "rationale": "Without the option redact_subject never looks at user_name, so an index there is pure write cost. With it the lookup is an OR with a user_name equality, and one un-indexed arm forces the sequential scan back, so the index is required. Write-amplification cost measured on the audit insert (300 000 rows bulk, 7 indexes: 3.5 s without, 11 to 14 s with, i.e. about 25 to 35 us per audit row; the default no-actor, customer_id-only service has 2 indexes, and the table grew 36 percent in size: 82 MB of indexes for 230 MB). Audit rows are append-only apart from the erase, so the indexes add no update cost."
+    },
+    {
+      "timestamp": "2027-01-01T16:19:01Z",
+      "recorded_by": "task-worker",
+      "decision": "The query-plan test EXPLAINs AuditRedactProbeSQL, built by the same Go code as the function's candidate WHERE, asserts a BitmapOr of the expression indexes and no Seq Scan, and then runs audit.redact_subject and asserts through pg_stat_all_tables that its sequential scan counter did not move while an index scan counter did (Eventually, as the statistics flush a moment after the session idles).",
+      "rationale": "EXPLAIN of the query inside a plpgsql function is not reachable, so the probe shares its predicate with the template (a unit test asserts the function text contains the probe's predicate) and the statistics check covers the real function. Ran locally on PostgreSQL 15: passes."
+    }
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-audit-redact-scan-cost",
+    "pr_number": 1153,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1153",
+    "pushed_at": "2027-01-01T16:19:31Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T19:01:25Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1153",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "CI green at c994a38f. Index files follow MIGRATIONS.md CONCURRENTLY rules (single statement, no lock_timeout), down files DROP INDEX CONCURRENTLY IF EXISTS, candidate predicate is a superset of the WHERE clause's per-table id_keys EXISTS (and user_name when PseudonymiseActor), plan test asserts BitmapOr and no Seq Scan; mutation of the user_name arm fails the tests. 19 follow-up service tasks are new files only, no other checklist edited."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T19:03:02Z",
+    "verdict": "merge",
+    "notes": "Read full diff: index files single-statement CONCURRENTLY, no lock_timeout, down files DROP INDEX CONCURRENTLY IF EXISTS; candidate filter uses the index expressions (all id keys plus customer_id, user_name with actor) and is a superset of the per-table id_keys EXISTS, ANDed with it so results are unchanged; plan test (BitmapOr, no Seq Scan, idx_scan) and equivalence test (scanning vs indexed render end in same rows) are meaningful. 19 follow-up tasks plus followups file are new files only; diff since c994a38f is task JSON only. Ran golangci-lint on pkg (0 issues), check-external-doc-citations (253 ok), check-modules-standalone (ok), validate-task-board. Tests not re-run locally; CI green at c994a38f is the record."
+  }
+}

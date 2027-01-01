@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-audit-redact-scan-cost review",
+  "description": "Non-blocking findings from the review of PR #1153 (https://github.com/rohekood/tmf-ai-demo/pull/1153), parent task real-gdpr-erasure-audit-redact-scan-cost.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "pkg/, services",
+  "depends_on": [
+    "real-gdpr-erasure-audit-redact-scan-cost"
+  ],
+  "checklist": [
+    {
+      "step": "pkg/erasure/pgtest TestAuditRedactSubjectFindsItsRowsThroughTheIndexes uses a fixed time.Sleep(2s) before reading the stats baseline; replace it with polling pg_stat until the counters are stable (or pg_stat_force_next_flush where available) so it is not timing dependent",
+      "done": false
+    },
+    {
+      "step": "A failed CREATE INDEX CONCURRENTLY leaves an INVALID index that IF NOT EXISTS skips and only MIGRATIONS.md warns about; add a cheap guard (for example a check in the service migration test or a startup/health probe that fails on pg_index.indisvalid = false for audit_redact_% indexes)",
+      "done": false
+    }
+  ]
+}
