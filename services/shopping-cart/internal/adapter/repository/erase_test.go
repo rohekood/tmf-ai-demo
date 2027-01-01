@@ -377,6 +377,18 @@ func TestGuard_LateWritesAfterTheErase(t *testing.T) {
 		}
 	})
 
+	t.Run("a late add that spells the customer id another way is dropped too", func(t *testing.T) {
+		for name, spelling := range map[string]string{
+			"upper case": strings.ToUpper(customer), "braced": "{" + customer + "}", "unhyphenated": strings.ReplaceAll(customer, "-", ""),
+		} {
+			late, lateEvt := personalCart(strings.ToUpper(customer))
+			require.NoError(t, repo.Save(asUser(spelling), late, []domain.OutboxEvent{lateEvt}), name)
+			assert.Zero(t, count(t, db, `SELECT count(*) FROM carts WHERE id = ?`, late.ID), name)
+			assert.Zero(t, count(t, db, `SELECT count(*) FROM outbox_events WHERE id = ?`, lateEvt.ID), name)
+			assert.Zero(t, count(t, db, `SELECT count(*) FROM carts WHERE customer_id::text = ?`, customer), name)
+		}
+	})
+
 	t.Run("a write by the erased customer's id on a cart without a customer is a write of the system", func(t *testing.T) {
 		for name, ctx := range map[string]context.Context{
 			"X-User-ID and user": asUser(customer),

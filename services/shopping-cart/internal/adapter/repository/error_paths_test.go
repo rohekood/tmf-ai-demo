@@ -87,7 +87,7 @@ func TestPostgresRepo_WithUser(t *testing.T) {
 			return tx.Raw("SELECT current_setting('app.current_user')").Scan(&got).Error
 		})
 		require.NoError(t, err)
-		assert.Equal(t, "system", got)
+		assert.Equal(t, "system.shopping-cart", got)
 	})
 
 	t.Run("returns the set_config failure without running fn", func(t *testing.T) {

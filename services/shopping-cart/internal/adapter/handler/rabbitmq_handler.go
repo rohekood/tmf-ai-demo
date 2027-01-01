@@ -68,7 +68,6 @@ func (h *CartHandler) HandleAddItem(ctx context.Context, payload []byte) error {
 
 	slog.InfoContext(ctx, "Adding item to cart",
 		"cartId", cmd.CartID,
-		"customerId", cmd.CustomerID,
 		"offeringId", cmd.OfferingID,
 		"qualificationSessionId", cmd.QualificationSessionID)
 	err := h.manageUC.AddItem(ctx, cmd.CartID, cmd.CustomerID, cmd.OfferingID, cmd.QualificationSessionID, cmd.Quantity)

@@ -56,7 +56,7 @@ func (r *postgresCartRepo) WithUser(ctx context.Context, fn func(tx *gorm.DB) er
 	// The consumer stores the X-User-ID header under the typed rabbitmq.ContextKeyUserID.
 	userID, _ := ctx.Value(rabbitmq.ContextKeyUserID).(string)
 	if userID == "" {
-		userID = "system"
+		userID = systemUser
 	}
 	// A customer's own writes record the customer's id as user_name, and the erase matches it exactly
 	// (PERSONAL_DATA.md 4.8): a uuid actor is recorded in the canonical form (lower case, hyphenated),

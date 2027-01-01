@@ -159,7 +159,7 @@ func TestCharacterisation_CartRoundTripAuditAndOutbox(t *testing.T) {
 	require.NoError(t, db.Raw(`SELECT DISTINCT user_name FROM audit.logged_actions
 		WHERE table_name = 'carts' AND action = 'U' AND new_data->>'id' = ?
 		AND original_data->>'customer_id' IS NOT NULL`, cartID).Scan(&sysUsers).Error)
-	assert.Equal(t, []string{"system"}, sysUsers, "missing user falls back to system")
+	assert.Equal(t, []string{"system.shopping-cart"}, sysUsers, "missing user falls back to the service system user")
 }
 
 func TestCharacterisation_PriceRoundTripAudit(t *testing.T) {
