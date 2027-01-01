@@ -293,17 +293,31 @@ A bill nobody charges is only a document, so each issued bill is charged through
 * **States.** `pending` (waiting, or waiting to retry), `collecting` (claimed by a worker, with a lease
   in `claimed_until`), `charged` (Account Payment took the money; not yet allocated), then the terminal
   `collected` (allocated, the bill is settled), `failed` (see below), `notDue` (nothing was owed when
-  looked at: the bill was already paid or the amount is not positive) and `skipped`. A terminal state is
+  looked at: the bill was already paid or the amount is not positive) and `skipped` (nothing was charged and nothing will be, and it is **not a
+  failure**: a bill that predates collection, or one the customer has not agreed to have charged automatically, see "Consent" below; the
+  reason is in `failureReason`). A terminal state is
   never left: every update names the states it may move from (`state IN (...)`), so a late or
   duplicated writer changes nothing.
 * **Off by default.** `BILL_COLLECTION_ENABLED` (chart `env.collectionEnabled`) is `false` unless set
   to `true`: off, the collection worker does not start, so nothing is charged, while bills still get
   their `pending` collection row (so turning it on later charges the bills that waited). The service
   logs at start whether collection is enabled. The reason is consent: an off-session charge of the
-  card on file (a merchant-initiated transaction) needs the customer's agreement to it, with an
-  agreement text and evidence of acceptance (PSD2/card-scheme rules), and the wording is an owner
-  and legal decision that is still pending (`real-recurring-bill-collection-followups`). It stays off
-  until that exists. A value that is not `true` or `false` stops the service at start.
+  card on file (a merchant-initiated transaction) needs the customer's agreement to it, with evidence of
+  acceptance (PSD2/card-scheme rules). The consent is built (Account Payment's ARCHITECTURE.md section 3c,
+  `real-bill-collection-consent`) and only a consented customer is charged, so switching collection on never
+  charges the backlog or anyone who has not agreed; it stays off by default until the checkout asks for the
+  consent (`real-bill-collection-consent-checkout`) and the owner approves the wording. A value that is not
+  `true` or `false` stops the service at start.
+* **Consent: no consent, no charge (`real-bill-collection-consent`).** The call to Account Payment carries
+  `billIssuedAt` (the bill's date). Account Payment charges only when the customer agreed to recurring charges
+  with the payment method on file **at or before that time** and has not withdrawn it (its ARCHITECTURE.md section
+  3b); otherwise it answers 409 `noConsent`, `consentWithdrawn` or `consentAfterBill` and captures nothing. Billing
+  records that as **`skipped` with that code as `failureReason`** (`CollectionResult.NotCharged`): no charge, visible
+  on the bill's `collection`, never retried (a bill issued before the customer agreed is never charged
+  automatically, and a withdrawal stops the charge of a bill already issued), and not logged as an error. It is
+  decided by Account Payment, where the money moves, so no caller can skip it; Billing only needs the time. Rejected: a
+  new state `notConsented` (a second migration of the state check for the same meaning as `skipped`) and reading the consent in Billing
+  too (two copies of the rule). A later re-queue of a skipped bill is an operator action (`real-recurring-bill-collection-followups`).
 * **The worker.** When enabled, every replica runs a `CollectionWorker` (`BILL_COLLECTION_INTERVAL`, default 15s) that
   calls `Service.CollectDue`: it claims up to 20 due rows with `FOR UPDATE SKIP LOCKED` and a lease
   (2 minutes, longer than a charge takes), so two replicas never take the same row and a worker that dies
@@ -352,10 +366,11 @@ A bill nobody charges is only a document, so each issued bill is charged through
   a timeout, a token failure) is not an answer: the row goes back to `pending` with a doubling backoff
   (30s, cap 1h) and the attempt is counted; after 8 attempts it is `failed` with
   `collectionUnavailable`. The error text is kept on the row for operators and never shown in the API.
-* **The bill's API** gets `collection` `{state, attempts, amount, payment, failureReason, lastUpdate}`.
+* **The bill's API** gets `collection` `{state, attempts, amount, payment, failureReason, lastUpdate}` (`failureReason` also carries the reason of a
+  `skipped` collection: `predatesCollection`, `noConsent`, `consentWithdrawn`, `consentAfterBill`).
 * **Method on file.** There is no stored mandate table. Account Payment takes the payment method of the
   account's latest captured payment (the checkout's), see its ARCHITECTURE.md section 3b and the gateway
-  contract section 2.4. The customer's consent to later charges, retrying a declined bill (dunning),
+  contract section 2.4. The customer's consent to later charges is Account Payment's (section 3c there). Retrying a declined bill (dunning),
   and updating the method are not built (`real-recurring-bill-collection-followups`).
 * **No retry after a decline.** A declined bill is `failed` for good and is not charged again until a
   dunning policy is decided: asking a card again and again has a cost for the customer and the merchant,

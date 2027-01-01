@@ -14,11 +14,15 @@ import (
 
 const collectBill = "22222222-2222-2222-2222-222222222222"
 
+// billIssued is after the checkout (t0), when the customer's consent was given.
+var billIssued = t0.Add(time.Hour)
+
 func collectRequest() domain.CollectRequest {
-	return domain.CollectRequest{CustomerID: "cust-1", BillID: collectBill, Currency: "EUR", AmountMinor: 3630}
+	return domain.CollectRequest{CustomerID: "cust-1", BillID: collectBill, Currency: "EUR", AmountMinor: 3630, BillIssuedAt: billIssued}
 }
 
-// collectFixture is an active account of cust-1 that paid its checkout with method tok-1.
+// collectFixture is an active account of cust-1 that paid its checkout with method tok-1 and agreed,
+// there, to be charged with it for later bills.
 func collectFixture(t *testing.T) (*fakeRepo, *fakeGateway, *useCase, domain.Account) {
 	t.Helper()
 	repo, gw, uc := setup()
@@ -27,6 +31,8 @@ func collectFixture(t *testing.T) (*fakeRepo, *fakeGateway, *useCase, domain.Acc
 	req := request(acc.ID)
 	req.IdempotencyKey, req.PaymentMethodID = "saga-1", "tok-1"
 	_, _, err = uc.CapturePayment(context.Background(), req)
+	require.NoError(t, err)
+	_, _, err = uc.RecordConsent(context.Background(), consentRequest("tok-1"))
 	require.NoError(t, err)
 	gw.calls = 0
 	return repo, gw, uc, acc
@@ -116,8 +122,9 @@ func TestCollectBillRefusals(t *testing.T) {
 	t.Run("invalid request", func(t *testing.T) {
 		_, gw, uc, _ := collectFixture(t)
 		for name, r := range map[string]domain.CollectRequest{
-			"no customer": {BillID: collectBill, Currency: "EUR", AmountMinor: 1},
-			"bad bill":    {CustomerID: "cust-1", BillID: "nope", Currency: "EUR", AmountMinor: 1},
+			"no customer":   {BillID: collectBill, Currency: "EUR", AmountMinor: 1, BillIssuedAt: billIssued},
+			"bad bill":      {CustomerID: "cust-1", BillID: "nope", Currency: "EUR", AmountMinor: 1, BillIssuedAt: billIssued},
+			"no issue time": {CustomerID: "cust-1", BillID: collectBill, Currency: "EUR", AmountMinor: 3630},
 		} {
 			_, _, err := uc.CollectBill(context.Background(), r)
 			assert.ErrorIs(t, err, domain.ErrInvalid, name)
@@ -185,7 +192,7 @@ func TestCollectBillRefusals(t *testing.T) {
 }
 
 func TestCollectBillStorageFailures(t *testing.T) {
-	for _, method := range []string{"ListAccounts", "WithPaymentLock", "GetPaymentByKey", "PaymentMethodOnFile"} {
+	for _, method := range []string{"ListAccounts", "WithPaymentLock", "GetPaymentByKey", "PaymentMethodOnFile", "ConsentsFor"} {
 		t.Run(method, func(t *testing.T) {
 			repo, gw, uc, _ := collectFixture(t)
 			repo.fail[method] = errBoom

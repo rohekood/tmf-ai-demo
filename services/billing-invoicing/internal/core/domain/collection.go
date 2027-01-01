@@ -22,7 +22,8 @@ type Collection struct {
 	Attempts int
 	// PaymentID is Account Payment's payment, once it captured the money.
 	PaymentID string
-	// FailureReason says why the collection failed (State failed), a code: the gateway's decline
+	// FailureReason says why the collection failed (State failed) or was skipped (State skipped: a
+	// consent refusal or predatesCollection), a code: the gateway's decline
 	// reason or one of the Collect* reasons below. LastError is the last transient error, for the
 	// operator's logs; it is never returned by the API.
 	FailureReason string
@@ -57,6 +58,15 @@ const (
 	CollectUnavailable = "collectionUnavailable"
 	// CollectDeclined is the reason when Account Payment declined without saying why.
 	CollectDeclined = "declined"
+	// CollectNoConsent: the customer never agreed to recurring charges with the payment method on file.
+	// Like the next two it is the reason of a skipped collection, not a failure: nothing was charged
+	// and nothing will be, until the customer has agreed.
+	CollectNoConsent = "noConsent"
+	// CollectConsentWithdrawn: the customer agreed and has withdrawn the agreement.
+	CollectConsentWithdrawn = "consentWithdrawn"
+	// CollectConsentAfterBill: the customer agreed only after this bill was issued; a bill issued
+	// before the agreement is never charged automatically.
+	CollectConsentAfterBill = "consentAfterBill"
 	// CollectPredates marks a bill made before collection existed (never charged retroactively).
 	CollectPredates = "predatesCollection"
 )
@@ -121,15 +131,24 @@ type CollectionCharge struct {
 	Currency   string
 	// Amount is in cents.
 	Amount int64
+	// BillIssuedAt is when the bill was issued: Account Payment charges it only under a consent that
+	// was given at or before it.
+	BillIssuedAt time.Time
 }
 
 // CollectionResult is Account Payment's definite answer to a charge: the money was captured
 // (Paid, with the payment) or it was refused (Reason says why: the gateway's decline reason or a
 // Collect* code). Anything that is not definite is an error wrapping ErrCollectionUnavailable.
+//
+// NotCharged is a refusal that is no failure: Account Payment did not ask the gateway because the
+// customer has no standing consent to recurring charges that predates the bill (Reason is one of
+// CollectNoConsent, CollectConsentWithdrawn, CollectConsentAfterBill). The collection is recorded
+// as skipped: visible on the bill, never retried, never charged.
 type CollectionResult struct {
-	Paid      bool
-	PaymentID string
-	Reason    string
+	Paid       bool
+	NotCharged bool
+	PaymentID  string
+	Reason     string
 }
 
 // CollectionKey is the idempotency key under which Account Payment stores the payment of a bill's

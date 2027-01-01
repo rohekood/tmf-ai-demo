@@ -116,6 +116,8 @@ func (h *HTTP) Rank(ctx context.Context, req domain.RankRequest) ([]string, erro
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
+		// Read (a bounded amount of) the error body so the connection goes back to the pool.
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxResponse))
 		return nil, fmt.Errorf("ranker answered HTTP %d", resp.StatusCode)
 	}
 	var out wireResponse

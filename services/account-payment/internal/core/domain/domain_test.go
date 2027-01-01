@@ -246,14 +246,15 @@ func TestRefundedEventBody(t *testing.T) {
 
 func TestCollectRequest(t *testing.T) {
 	const bill = "6f1c1d1e-0000-4000-8000-000000000001"
-	r := CollectRequest{CustomerID: "cust-1", BillID: bill, Currency: "EUR", AmountMinor: 3630}
+	r := CollectRequest{CustomerID: "cust-1", BillID: bill, Currency: "EUR", AmountMinor: 3630, BillIssuedAt: issued}
 	assert.NoError(t, r.Validate())
 	assert.Equal(t, "bill-"+bill, BillKeyFor(bill))
 
 	for name, mut := range map[string]func(*CollectRequest){
-		"no customer": func(r *CollectRequest) { r.CustomerID = " " },
-		"no bill":     func(r *CollectRequest) { r.BillID = "" },
-		"bad bill":    func(r *CollectRequest) { r.BillID = "not-a-uuid" },
+		"no customer":   func(r *CollectRequest) { r.CustomerID = " " },
+		"no bill":       func(r *CollectRequest) { r.BillID = "" },
+		"bad bill":      func(r *CollectRequest) { r.BillID = "not-a-uuid" },
+		"no issue time": func(r *CollectRequest) { r.BillIssuedAt = time.Time{} },
 	} {
 		bad := r
 		mut(&bad)

@@ -10,6 +10,10 @@ const (
 	OutboxStatusPending   = "PENDING"
 	OutboxStatusInFlight  = "IN_FLIGHT"
 	OutboxStatusPublished = "PUBLISHED"
+	// OutboxStatusDead marks a row that must never be relayed: the erase of a customer moved the
+	// still-pending rows written on their behalf here (it equals erasure.TerminalOutboxStatus; a
+	// test guards that). The relay claims PENDING and IN_FLIGHT rows only.
+	OutboxStatusDead = "DEAD"
 )
 
 // RoutingKeyEligibilityChecked is the routing key of the eligibility result event.

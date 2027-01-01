@@ -282,3 +282,35 @@ func TestSearchParties_ByEmail_UsesLowerIndex(t *testing.T) {
 		return nil
 	}))
 }
+
+func TestSearchParties_StatusFilterIsCaseInsensitive(t *testing.T) {
+	db, _ := setupTestDB(t)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
+	ctx := context.Background()
+
+	ind := &domain.Individual{
+		Party: domain.Party{
+			ID: "stat-ind-1", Type: domain.PartyTypeIndividual, Status: string(domain.PartyStatusDeceased),
+			CreatedAt: time.Now(), UpdatedAt: time.Now(),
+		},
+		GivenName: "Dee", FamilyName: "Ceased",
+	}
+	require.NoError(t, repo.CreateIndividual(ctx, ind))
+
+	for _, s := range []string{"deceased", "Deceased", "DECEASED"} {
+		results, err := repo.SearchParties(ctx, map[string]any{"status": s})
+		require.NoError(t, err, s)
+		require.Len(t, results, 1, s)
+		assert.Equal(t, "stat-ind-1", results[0].ID, s)
+	}
+
+	// A non-string criterion is passed through untouched.
+	results, err := repo.SearchParties(ctx, map[string]any{"status": domain.PartyStatusDeceased})
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+
+	// An unknown status is matched as sent: no error, no party.
+	results, err = repo.SearchParties(ctx, map[string]any{"status": "no-such-status"})
+	require.NoError(t, err)
+	assert.Empty(t, results)
+}

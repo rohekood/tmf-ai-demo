@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -55,6 +56,38 @@ func operatorToken() string {
 // brokerURL is the RABBITMQ_URL the tests pass: the test broker, which the consumer connects to;
 // newPublisher is replaced by a recording fake (see runTests), so the relay never publishes to it.
 var brokerURL string
+
+// testBroker is the container behind brokerURL, which isolatedBroker adds virtual hosts to.
+var testBroker *tcrabbit.RabbitMQContainer
+
+var vhostCounter atomic.Int64
+
+// isolatedBroker points brokerURL at a virtual host of its own on the test broker for the rest of
+// the test, so the queues the service declares there start empty and hold only what this test
+// publishes: a message an earlier test or iteration left in the shared queues is out of reach, and
+// nothing this test leaves behind reaches the next. The vhost is deleted on cleanup.
+func isolatedBroker(t *testing.T) {
+	t.Helper()
+	ctx := context.Background()
+	vhost := fmt.Sprintf("t%d-%d", vhostCounter.Add(1), time.Now().UnixNano())
+	for _, cmd := range [][]string{
+		{"rabbitmqctl", "add_vhost", vhost},
+		{"rabbitmqctl", "set_permissions", "-p", vhost, "guest", ".*", ".*", ".*"},
+	} {
+		code, out, err := testBroker.Exec(ctx, cmd)
+		require.NoError(t, err)
+		if code != 0 {
+			b, _ := io.ReadAll(out)
+			require.FailNowf(t, "rabbitmqctl failed", "%v: %s", cmd, b)
+		}
+	}
+	old := brokerURL
+	brokerURL = strings.TrimRight(old, "/") + "/" + vhost // the publisher stand-in accepts the URL the service was given
+	t.Cleanup(func() {
+		brokerURL = old
+		_, _, _ = testBroker.Exec(ctx, []string{"rabbitmqctl", "delete_vhost", vhost})
+	})
+}
 
 // sent is one event the fake publisher received.
 type sent struct {
@@ -121,6 +154,7 @@ func runTests(m *testing.M) int {
 	}
 
 	rmqContainer, err := tcrabbit.Run(ctx, "rabbitmq:3.12-management-alpine")
+	testBroker = rmqContainer
 	defer func() {
 		if rmqContainer != nil {
 			_ = rmqContainer.Terminate(ctx)
@@ -385,6 +419,13 @@ type fakeRating struct {
 	down    bool
 	// refused counts the requests answered 401, calls the charge reads served.
 	refused, calls int
+}
+
+// served returns how many requests were refused and how many charge reads were served.
+func (f *fakeRating) served() (refused, calls int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.refused, f.calls
 }
 
 func (f *fakeRating) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -830,6 +871,7 @@ func TestRun_HoldsBackTheChargesOfAProductTheBrokerSaysEnded(t *testing.T) {
 	rs := httptest.NewServer(rating)
 	defer rs.Close()
 	dbURL := newDatabase(t, "inv_term")
+	isolatedBroker(t)
 	a := startServiceOn(t, rs.URL, dbURL)
 
 	conn, err := amqp.Dial(brokerURL)
@@ -1265,6 +1307,7 @@ func TestRun_TheBillLinksItsPaymentsAndLaterPaymentsSettleIt(t *testing.T) {
 	aps := httptest.NewServer(ap)
 	defer aps.Close()
 	dbURL := newDatabase(t, "inv_alloc")
+	isolatedBroker(t)
 	a := startServiceWith(t, dbURL, map[string]string{"RATING_URL": rs.URL, "ACCOUNT_PAYMENT_URL": aps.URL})
 	publishOrderCompleted(t, dbURL, map[string]string{"o1": "saga-1", "o3": "saga-3"})
 
@@ -1396,6 +1439,7 @@ func TestRun_ARefundNoticeTakesThePaymentOffItsBillWithoutABillRun(t *testing.T)
 	aps := httptest.NewServer(ap)
 	defer aps.Close()
 	dbURL := newDatabase(t, "inv_refund")
+	isolatedBroker(t)
 	a := startServiceWith(t, dbURL, map[string]string{"RATING_URL": rs.URL, "ACCOUNT_PAYMENT_URL": aps.URL})
 	publishOrderCompleted(t, dbURL, map[string]string{"o1": "saga-1"})
 	ap.add("c1", payment("saga-1", "done", 0.01, ""))

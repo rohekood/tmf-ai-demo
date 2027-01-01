@@ -104,3 +104,20 @@ func (m *OutboxEventModel) BeforeCreate(*gorm.DB) error {
 
 // TableName is outbox_events.
 func (*OutboxEventModel) TableName() string { return "outbox_events" }
+
+// ConsentTable is a stored consent to recurring charges (see domain.Consent).
+type ConsentTable struct {
+	ID               string `gorm:"primaryKey;type:uuid"`
+	AccountID        string `gorm:"type:uuid;not null"`
+	PaymentMethodRef string `gorm:"not null"`
+	TextVersion      string `gorm:"not null"`
+	Channel          string `gorm:"not null"`
+	OrderID          string `gorm:"not null"`
+	GivenAt          time.Time
+	WithdrawnAt      *time.Time
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+}
+
+// TableName is the recurring_payment_consents table.
+func (ConsentTable) TableName() string { return "recurring_payment_consents" }

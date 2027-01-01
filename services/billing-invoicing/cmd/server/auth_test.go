@@ -175,7 +175,8 @@ func TestRun_ABillRunReadsRatingWithItsClientCredentialsToken(t *testing.T) {
 	code, run := a.run("c1", "")
 
 	require.Equal(t, http.StatusCreated, code, run)
-	assert.Zero(t, rating.refused)
+	refused, _ := rating.served()
+	assert.Zero(t, refused)
 	calls, scope := testIssuer.Calls()
 	assert.Positive(t, calls, "the token came from the issuer")
 	assert.Equal(t, "charge:read:any", scope)
@@ -204,6 +205,7 @@ func TestRun_ATokenFailureBillsNothing(t *testing.T) {
 	code, _, raw = a.do(http.MethodGet, billPath+"?billingAccount.id=c1", "")
 	require.Equal(t, http.StatusOK, code)
 	assert.JSONEq(t, "[]", string(raw), "nothing was billed")
-	assert.Zero(t, rating.refused, "Rating was never called without a token")
-	assert.Equal(t, 0, rating.calls)
+	refused, calls := rating.served()
+	assert.Zero(t, refused, "Rating was never called without a token")
+	assert.Equal(t, 0, calls)
 }

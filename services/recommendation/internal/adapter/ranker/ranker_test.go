@@ -1,10 +1,13 @@
 package ranker_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -101,3 +104,26 @@ func TestHTTPFailures(t *testing.T) {
 }
 
 func nan() float64 { z := 0.0; return z / z }
+
+func TestHTTPNon200AnswerLeavesTheConnectionReusable(t *testing.T) {
+	var conns atomic.Int32
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = w.Write(bytes.Repeat([]byte("x"), 64<<10)) // larger than what the client reads on its own
+	}))
+	srv.Config.ConnState = func(_ net.Conn, s http.ConnState) {
+		if s == http.StateNew {
+			conns.Add(1)
+		}
+	}
+	srv.Start()
+	defer srv.Close()
+	tr := &http.Transport{}
+	defer tr.CloseIdleConnections()
+	h := ranker.NewHTTP(srv.URL, "", &http.Client{Transport: tr})
+	for range 3 {
+		_, err := h.Rank(context.Background(), req)
+		require.Error(t, err)
+	}
+	assert.EqualValues(t, 1, conns.Load(), "the error body is drained so one connection serves every call")
+}

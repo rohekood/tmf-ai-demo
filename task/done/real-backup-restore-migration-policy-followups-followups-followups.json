@@ -1,0 +1,52 @@
+{
+  "title": "Follow-ups from real-backup-restore-migration-policy-followups-followups review",
+  "description": "Non-blocking findings from the review of task real-backup-restore-migration-policy-followups-followups (PR #980, https://github.com/rohekood/tmf-ai-demo/pull/980).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "docs",
+  "depends_on": [
+    "real-backup-restore-migration-policy-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "range_only reports 'got 6' in the real-Postgres case: the range type's constructor functions (and the multirange's) are counted as functions on top of the type. Harmless for the refusal gate, but the 'N objects' in the refusal message overstates; either note it in the test or accept it explicitly.",
+      "done": true
+    },
+    {
+      "step": "scripts/pg-backup.test.sh: add an exact-count real-Postgres case for a user function that takes and returns a range type (CREATE TYPE r AS RANGE (subtype = int); CREATE FUNCTION g(x r) RETURNS r LANGUAGE sql AS 'SELECT x'; expect 3). Pr-decision mutation (exclusion widened to deptype IN ('i','n')) passed the whole committed suite; with this case it fails (got 1).",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T06:59:11Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed object_count to exclude range/multirange constructor functions (pg_proc rows with an internal pg_depend on a pg_type) instead of only noting the overcount in the test.",
+      "rationale": "An accurate N in the refusal message is cheap and the gate is unchanged (the range type itself and user functions still count; proven by mutation). Rejected: just documenting 'got 6', which keeps the misleading message."
+    },
+    {
+      "timestamp": "2027-01-01T07:58:33Z",
+      "recorded_by": "task-worker",
+      "decision": "New exact-count cases range_fn_takes_and_returns and range_fn_takes_only expect 2, not 3.",
+      "rationale": "Verified on real Postgres: the range type (1) plus the user function (1) = 2; constructors are excluded. The checklist's 3 was an estimate; the mutation (deptype IN ('i','n')) yields 1, so 2 vs 1 still guards the risk. Added the takes-only variant too since it has the same 'n' dependency."
+    }
+  ],
+  "git": {
+    "branch": "task/real-backup-restore-migration-policy-followups-followups-followups",
+    "pr_number": 1045,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1045",
+    "pushed_at": "2027-01-01T07:01:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T08:47:05Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1045",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 re-review at head 7241a973. Count of 2 is correct: on real postgres:16.6 the user function g(x r) has only an 'n' pg_depend row on pg_type r; the range constructors r(int,int), r(int,int,text) and the multirange constructors carry 'i' rows and are excluded; the multirange type (typtype 'm') is not in object_count's typtype list, so it is not counted separately. Count = pg_type r (1) + g (1) = 2, no user function masked. Mutations: deptype IN ('i','n') -> range_fn_takes_and_returns and range_fn_takes_only fail (got 1); dropping the deptype term -> function_only, range_and_function and both new cases fail; dropping only refclassid survives (equivalent in practice, follow-up filed); all reverted. Full scripts/pg-backup.test.sh passes on real Postgres (69 ok). shellcheck v0.10.0 clean on both scripts. CI run 53110044272 all green incl. Scripts and CI summary. Follow-ups: header comment reflow; refclassid term untested."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T09:45:54Z",
+    "verdict": "merge",
+    "notes": "Re-ran full scripts/pg-backup.test.sh against real Postgres (docker): all pass incl. range_exact=1, range_and_function=2, range_fn_takes_and_returns=2, range_fn_takes_only=2. Own mutation (disabling the deptype 'i' exclusion) fails all 4 exact-count cases (got 6/7/7/7); reverted. shellcheck v0.10.0 clean on both scripts. validate-task-board clean. Skimmed diff (pg-backup.sh, test, task files). Unguarded refclassid=pg_type term: pg_proc rows with an 'i' dependency are only range/multirange constructors (ref pg_type); PostgreSQL records no internal pg_proc deps on tables/extensions (extension membership is 'e', already excluded; rowtype/user-function deps are 'n'), so dropping it cannot under-count a user object today; acceptable as the tracked follow-up. CI green on head 82adab6d incl. CI summary (runner queue was slow, no reruns needed)."
+  }
+}

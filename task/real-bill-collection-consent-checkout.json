@@ -1,0 +1,49 @@
+{
+  "title": "Checkout consent to recurring charges (text, tick box, record, withdraw)",
+  "description": "Priority: P1. Second half of the owner decision (2026-12-31) \"Build consent first\": the checkout must show the customer the text that says the saved card will be charged automatically for later bills, the customer must tick it to save a card for later bills, and the bff records the consent through the API built by real-bill-collection-consent (which stores the text version id as proof). The customer can see and withdraw the consent. Until a customer has ticked it, automatic collection (BILL_COLLECTION_ENABLED) charges nothing for them. It is the customer-facing part of item 1 of real-recurring-bill-collection-followups (left open there for the owner/legal wording; this task does the checkout part). Area: services/self-service (ui and bff). The consent wording itself is a question for the owner (see questions): the UI reads the current text and its version id from one place so the owner's wording can be dropped in without changing the backend. It also waits for bff-payment-method-refusal-echo-test-flake (PR #1020, merged), which is in depends_on.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/self-service",
+  "depends_on": [
+    "real-bill-collection-consent",
+    "bff-payment-method-refusal-echo-test-flake"
+  ],
+  "checklist": [
+    {
+      "step": "The recurring-charge consent text is kept in one versioned place (text and version id); the checkout shows the current text next to the card field",
+      "done": false
+    },
+    {
+      "step": "Saving a card for later bills needs the tick: the box is unticked by default, the order can still be placed without it (nothing is then charged automatically and the customer is told bills must be paid another way), and the bff refuses a consent claim that the request does not carry",
+      "done": false
+    },
+    {
+      "step": "The bff records the consent through Account Payment's consent API (payment method ref, text version id, channel web, the order id) after the order is placed, as itself with its own scope, and a failure to record it never charges the customer and is shown, not hidden",
+      "done": false
+    },
+    {
+      "step": "The customer can see the consent they gave (text version, date) and withdraw it from their account page; the bff exposes own-records routes only (another customer's consent is a 404)",
+      "done": false
+    },
+    {
+      "step": "Add the consent entry to docs/architecture/PERSONAL_DATA.md (categories, retention with the payment records, erasure: the method ref is replaced and the proof kept) once PR #1018 has merged, so the shared doc is not edited by two open PRs; the backend's erasure and retention behaviour is described in services/account-payment/docs/ARCHITECTURE.md (real-bill-collection-consent)",
+      "done": false
+    },
+    {
+      "step": "Tests for the bff routes and the UI at 100% coverage of the touched files; smoke test of the checkout with and without the tick and of the withdraw, screenshots looked at",
+      "done": false
+    },
+    {
+      "step": "Docs: services/self-service docs, and the owner's approved wording recorded with its version id",
+      "done": false
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2027-01-01T02:30:51Z",
+      "raised_by": "task-worker",
+      "question": "Approve or edit the consent wording shown at checkout (the legal text of the recurring-charge agreement). Proposed text, version id recurring-charge-v1: \"By ticking this box I agree that [Company name] may charge the card I am paying with now, automatically and without my being present, for the bills of the services I order, when each bill is issued, for as long as I have the services. The amount is shown on each bill, and I can see my bills in My account. I can withdraw this agreement at any time in My account > Payment; from then on nothing is charged automatically and I pay my bills another way. Bills issued before I ticked this box are not charged automatically. [Company name] keeps a record of this agreement, the time and the version of this text as proof.\" Which company name, language versions (Estonian, English) and any SCA/SEPA wording should be used, and must a lawyer approve it?",
+      "context": "The backend stores only a text version id (real-bill-collection-consent), so it does not wait for the wording. This task's text is a placeholder until the owner approves one; a changed text is a new version id, and a consent stays tied to the version the customer saw. Settled from TMF: no TMF API defines the wording, so it is a legal/business matter for the owner (CLAUDE.md: ask only when TMF does not settle it)."
+    }
+  ]
+}
