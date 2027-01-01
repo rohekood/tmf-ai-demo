@@ -1,7 +1,7 @@
 {
   "title": "Raise the Service Ordering assurance queue items on the tmf-gitops board",
   "description": "Service Ordering now consumes evt.troubleticket.resolved from its own queue q.service.ordering.assurance (gap-025-assurance-resume-failed-service-order, scripts/rabbitmq/definitions.json): a fallout ticket resolved with resolutionCode retry places a new service order. Deploying it in the cluster is configuration in the tmf-gitops repository, which this board must not edit (gitops is on hold). This task tracks getting these items onto the tmf-gitops board: it needs a PR on that board (a task file under that repository's task board), not a change here. No Helm chart change is needed.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -42,11 +42,17 @@
       "rationale": "PR #1213 carries the chart items of service-ordering; this follow-up carries only the assurance queue topology, broker permissions and deploy order that this task listed. Rejected: folding both into one follow-up, because each originating task would then have two owners for the same item."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/raise-gitops-service-ordering-assurance-queue",
     "pr_number": 1217,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1217",
     "pushed_at": "2027-01-01T21:32:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:30:08Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1217",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only PR, verdict written without waiting for CI (no code). Items verbatim vs origin/main with only the MOVED prefix; the follow-up carries all three verbatim and unticked, corrections as separate items. Verified on tmf-gitops origin/main b8cd851: no User/Permission objects outside the topology-operator CRDs; no rabbitmq/service-ordering folder; ex.domain.assurance is created only by enable-assurance; enable-service-ordering lists q.service.ordering.assurance, depends on enable-assurance, and item 1 covers the broker user. No overlap with PR #1213 follow-up (it defers the assurance queue to this task). Decisions append-only; only this task's files changed."
   }
 }
