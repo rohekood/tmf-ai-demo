@@ -291,7 +291,7 @@ sequenceDiagram
         `CREDIT_REVIEW_EXPIRED` only when the saga carries the mark and the reason equals that text. An operator's own rejection,
         including `review-held-order.sh <orderId> reject --reason "review expired"`, cannot know the ref and ends the saga
         `CREDIT_REVIEW_REJECTED`, also when it races the monitor's command after the mark was written (TMF622: an operator's
-        rejection and a system expiry are distinct state-change reasons). A mark written before refs existed is matched by the bare text.
+        rejection and a system expiry are distinct state-change reasons). A mark without a ref (written before refs existed) matches nothing; migration `000014` removes such marks from HELD sagas so the monitor re-queues the expiry with a ref.
     *   **Idempotency, two replicas.** Each saga is re-read under `SELECT ... FOR UPDATE` and acted on only if still `HELD` and not
         yet marked; the mark is written in the same transaction as the log or the command. A second replica (or the next tick) waits
         for the lock, finds the mark and does nothing: one reminder, one rejection command, tested against real PostgreSQL with two

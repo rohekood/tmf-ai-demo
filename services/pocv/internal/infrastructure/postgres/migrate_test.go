@@ -450,7 +450,7 @@ func execMigrationFile(t *testing.T, db *sql.DB, name string) error {
 }
 
 // TestMigrate_DownPolicy pins the down-migration policy: reversible downs
-// (000002, 000004, 000005, 000006, 000007, 000008, 000009, 000010, 000011, 000012, 000013) work, and the destructive ones (000001, 000003)
+// (000002, 000004, 000005, 000006, 000007, 000008, 000009, 000010, 000011, 000012, 000013, 000014) work, and the destructive ones (000001, 000003)
 // refuse explicitly instead of failing on data or silently losing it.
 func TestMigrate_DownPolicy(t *testing.T) {
 	url := startPG(t)
@@ -679,6 +679,49 @@ func TestMigrate_DownPolicy(t *testing.T) {
 	}
 	if n := scalar(t, db, heldIdx); n != "1" {
 		t.Error("000013 up must recreate the HELD index")
+	}
+
+	// 000014 drops ref-less expiry marks (and their re-send / stuck entries) from HELD sagas only;
+	// a mark with a ref, a HELD saga without a mark and a non-HELD saga keep their history; idempotent.
+	const refless = `[{"event":"credit-review-held"},{"event":"credit-review-expiry-requested"},{"event":"credit-review-expiry-resent"},{"event":"credit-review-expiry-stuck"},{"event":"other"}]`
+	const withRef = `[{"event":"credit-review-held"},{"event":"credit-review-expiry-requested","ref":"abcd"}]`
+	const emptyRef = `[{"event":"credit-review-expiry-requested","ref":""}]`
+	for id, row := range map[string][2]string{
+		"00000000-0000-0000-0000-0000000000a1": {"HELD", refless},
+		"00000000-0000-0000-0000-0000000000a2": {"HELD", withRef},
+		"00000000-0000-0000-0000-0000000000a3": {"FAILED", refless},
+		"00000000-0000-0000-0000-0000000000a4": {"HELD", emptyRef},
+		"00000000-0000-0000-0000-0000000000a5": {"HELD", `{"not":"an array"}`},
+	} {
+		if _, err := db.Exec(`INSERT INTO saga_instances (id, cart_id, current_step, status, history) VALUES ($1, gen_random_uuid(), 'S', $2, $3::jsonb)`, id, row[0], row[1]); err != nil {
+			t.Fatalf("000014 saga %s: %v", id, err)
+		}
+	}
+	if err := execMigrationFile(t, db, "000014_saga_expiry_mark_refs.down.sql"); err != nil {
+		t.Fatalf("000014 down: %v", err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := execMigrationFile(t, db, "000014_saga_expiry_mark_refs.up.sql"); err != nil {
+			t.Fatalf("000014 up (run %d): %v", i, err)
+		}
+		hist := func(id string) string {
+			return scalar(t, db, "SELECT history::text FROM saga_instances WHERE id = $1", id)
+		}
+		if got := hist("00000000-0000-0000-0000-0000000000a1"); got != `[{"event": "credit-review-held"}, {"event": "other"}]` {
+			t.Errorf("000014 up (run %d) must drop the ref-less mark and its follow-ups from a HELD saga, got %s", i, got)
+		}
+		if got := hist("00000000-0000-0000-0000-0000000000a2"); got != `[{"event": "credit-review-held"}, {"ref": "abcd", "event": "credit-review-expiry-requested"}]` {
+			t.Errorf("000014 up (run %d) must keep a mark with a ref, got %s", i, got)
+		}
+		if got := hist("00000000-0000-0000-0000-0000000000a3"); !strings.Contains(got, "expiry-requested") {
+			t.Errorf("000014 up (run %d) must not touch a non-HELD saga, got %s", i, got)
+		}
+		if got := hist("00000000-0000-0000-0000-0000000000a4"); got != "[]" {
+			t.Errorf("000014 up (run %d) must treat an empty ref as ref-less, got %s", i, got)
+		}
+		if got := hist("00000000-0000-0000-0000-0000000000a5"); got != `{"not": "an array"}` {
+			t.Errorf("000014 up (run %d) must skip a history that is not an array, got %s", i, got)
+		}
 	}
 
 	if err := execMigrationFile(t, db, "000002_add_audit.down.sql"); err != nil {

@@ -295,7 +295,10 @@ func (m *TimeoutMonitor) review(ctx context.Context, id string) (reminded, expir
 			slog.WarnContext(ctx, domain.OperatorReminderLogMessage, attrs...)
 			reminded = 1
 		case reviewExpire:
-			ref := newExpiryRef()
+			ref, rerr := newExpiryRef()
+			if rerr != nil {
+				return rerr
+			}
 			saga.History = appendHistory(saga.History, map[string]any{"at": now, "event": domain.HistoryCreditReviewExpiryRequested, "orderId": *saga.OrderID, "ref": ref})
 			saga.UpdatedAt = now
 			if uerr := m.repo.Update(ctx, saga, []domain.OutboxEvent{expiryCommand(ctx, *saga.OrderID, ref)}); uerr != nil {
@@ -328,11 +331,17 @@ func (m *TimeoutMonitor) review(ctx context.Context, id string) (reminded, expir
 }
 
 // newExpiryRef is the random, unguessable ref of one expiry request (see domain.ExpiryReason).
-func newExpiryRef() string {
+// It fails rather than return a guessable (all-zero) ref when the entropy source fails.
+func newExpiryRef() (string, error) {
 	b := make([]byte, 8)
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
+	if _, err := randRead(b); err != nil {
+		return "", fmt.Errorf("expiry ref: %w", err)
+	}
+	return hex.EncodeToString(b), nil
 }
+
+// randRead is crypto/rand.Read, a seam for the test of its failure.
+var randRead = rand.Read
 
 // expiryRef is the ref stored in the saga's expiry mark ("" when there is no mark or it has no ref).
 func expiryRef(entries []map[string]any) string {

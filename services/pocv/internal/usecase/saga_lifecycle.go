@@ -810,7 +810,7 @@ func (u *sagaUseCase) handleOrderReviewed(ctx context.Context, saga *domain.Saga
 	case orderDecisionRejected:
 		saga.Status = domain.SagaStatusFailed
 		entries := historyEntries(saga.History)
-		if hasHistoryEvent(entries, domain.HistoryCreditReviewExpiryRequested) && reason == domain.ExpiryReason(expiryRef(entries)) {
+		if ref := expiryRef(entries); ref != "" && reason == domain.ExpiryReason(ref) {
 			// The saga monitor rejected the order because nobody reviewed it in time: the mark
 			// and the reason carrying the mark's random ref say so; an operator's free text,
 			// even "review expired", cannot carry the ref.

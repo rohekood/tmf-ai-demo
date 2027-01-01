@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-credit-referral-review-sla-followups-followups review",
   "description": "Non-blocking findings from the review of gap-025-credit-referral-review-sla-followups-followups (PR #1016, https://github.com/rohekood/tmf-ai-demo/pull/1016).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/pocv, docs",
   "depends_on": [
@@ -10,11 +10,26 @@
   "checklist": [
     {
       "step": "Retire the legacy-mark fallback: a credit-review-expiry-requested mark without a ref is still matched by the bare text 'review expired', so an operator who types it on a saga marked before PR #1016 is still classified as an expiry. Once no HELD saga carries a ref-less mark (check the saga table), drop the empty-ref branch of domain.ExpiryReason / expiryRef use in handleOrderReviewed and the 'matched by the bare text' sentences in services/pocv/docs/ARCHITECTURE.md and docs/design/04_order_capture_saga.md s.7.",
-      "done": false
+      "done": true
     },
     {
       "step": "newExpiryRef in services/pocv/internal/usecase/review_sla.go discards the crypto/rand.Read error; return it (or log it) so a failing entropy source cannot produce an all-zero ref that is guessable.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T03:41:09Z",
+      "recorded_by": "task-worker",
+      "decision": "Retire the bare-text fallback now and ship migration 000014 (data-only, idempotent) that removes ref-less expiry marks (and their resent/stuck entries) from HELD sagas; the handler additionally requires a non-empty ref.",
+      "rationale": "The precondition (no HELD saga with a ref-less mark) cannot be checked against production from here, so the migration establishes it at deploy time instead of waiting. The monitor then sees a held saga past its SLA with no mark and re-queues the expiry with a ref. Rejected: backfilling a ref into the old mark (the in-flight command already carries the bare text, so it could never match) and leaving the fallback (keeps the operator-spoofing window). Known edge: an answer to an old bare-text command that is in flight at migration time ends CREDIT_REVIEW_REJECTED instead of CREDIT_REVIEW_EXPIRED; the saga still ends FAILED and the fresh command is then an idempotent no-op. TMF622 only requires operator rejection and system expiry to stay distinct reasons, which holds."
+    },
+    {
+      "timestamp": "2027-01-01T03:41:09Z",
+      "recorded_by": "task-worker",
+      "decision": "newExpiryRef returns the crypto/rand error; the monitor's review transaction fails with it (nothing marked or queued, retried next tick). Seam: package var randRead.",
+      "rationale": "Failing the tick is safer than logging and continuing with a guessable ref; rejected: panic (would take the monitor down)."
     }
   ]
 }

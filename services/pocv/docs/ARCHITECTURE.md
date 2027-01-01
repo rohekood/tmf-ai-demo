@@ -137,7 +137,7 @@ payload for the saga query); nothing is reserved or charged yet.
   reason: "review expired (ref <ref>)"}` (history `credit-review-expiry-requested` with the random `ref`, no user header; a re-send repeats the ref). The saga stays `HELD` until Order Management's
   `evt.order.management.reviewed` answer: a rejection whose `reason` is `review expired (ref <ref>)` with the ref of the mark `credit-review-expiry-requested` ends it
   `FAILED` with history `credit-review-expired` and `reason` `CREDIT_REVIEW_EXPIRED` (an operator's rejection, even with the free text `review expired`, cannot carry the ref and is a plain
-  `CREDIT_REVIEW_REJECTED`, with or without the mark; only a mark written before refs existed is matched by the bare text); a saga still `HELD` an hour after the command gets it again, three times at
+  `CREDIT_REVIEW_REJECTED`, with or without the mark; a mark without a ref, written before refs existed, matches nothing: migration 000014 removes it from HELD sagas so the monitor queues a fresh expiry with a ref); a saga still `HELD` an hour after the command gets it again, three times at
   most, then one ERROR log `Credit referral: expiry rejection unanswered, saga stuck HELD` (recovery: the design doc); any other answer is handled as before, which is how a person's decision that races the expiry is
   settled (Order Management's row lock decides; the loser is `already_applied` or `conflict` and the saga ignores it). Each action is
   marked in the history inside its transaction, so two replicas act once. The time zone data is embedded in the binary
