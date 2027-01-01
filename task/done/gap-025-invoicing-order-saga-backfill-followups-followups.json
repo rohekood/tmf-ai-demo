@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-invoicing-order-saga-backfill-followups review",
   "description": "Non-blocking findings from the review of gap-025-invoicing-order-saga-backfill-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1001).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/billing-invoicing",
   "depends_on": [
@@ -49,17 +49,10 @@
     "pushed_at": "2026-12-31T23:29:27Z"
   },
   "review": {
-    "reviewed_at": "2026-12-31T23:53:30Z",
+    "reviewed_at": "2027-01-01T00:51:42Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1010",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "The checklist item promises 'a burst of concurrent 401s causes one token fetch'. TestRenewing_ABurstOf401sForOneTokenRefreshesOnce (tokenrefresh_test.go) counts fetches inside a sync.Once stub (caching), with no start barrier, so the single fetch is guaranteed by the stub, not shown against the real apiauth.ClientCredentials; nothing in pkg/apiauth or this module tests ClientCredentials under concurrency, and the decision records single-flight as inherited from its mutex. If that lock were dropped the thundering herd would return and no test would fail. Add a test (e.g. cmd/server/main_test.go beside the Renewing/ClientCredentials test): a start channel closed to release all goroutines at once, a real apiauth.ClientCredentials behind Renewing against an httptest issuer counting token requests (expect 2: initial plus one refresh), under -race. Non-blocking, left as a follow-up: stale per-account backfillAt entries are bounded by accounts.",
-        "file": "services/billing-invoicing/internal/adapter/tokenrefresh/tokenrefresh_test.go",
-        "line": null
-      }
-    ],
-    "notes": "pr-decision override of the accept: code and the other checks hold (tests pass, unconditional-Invalidate mutation fails both Renewing tests), but the burst deliverable is proven only against a stub. The first item of follow-up task ...-followups-followups-followups is folded into this task's new checklist item."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1. TestDo_ABurstOf401sForOneTokenCostsTheIssuerOneRefreshWithTheRealClientCredentials uses the real tmf/pkg/apiauth.ClientCredentials; the API stub holds every 401 until all 50 requests carry tok-1, and tok-2 exists only after an Invalidate, which needs a 401, so no goroutine can get token 2 early. Mutations fail it (unconditional Invalidate: issuer saw 45-51; mutex removed from ClientCredentials: 51 issuer requests). -race -count=20 passes. Billing tests, coverage 100%, lint, vet, standalone modules all pass. Non-blocking: see follow-ups for the 5 s bound."
+  }
 }
