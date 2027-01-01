@@ -1,0 +1,26 @@
+{
+  "title": "Follow-ups from gap-025-invoicing-periodic-run review",
+  "description": "Non-blocking findings from the review of PR 1248 (gap-025-invoicing-periodic-run).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/billing-invoicing",
+  "depends_on": [
+    "gap-025-invoicing-periodic-run"
+  ],
+  "checklist": [
+    {
+      "step": "Merge order: umbrella 0.57.0 collides with PR 1147 (and 0.56.1 of #1244 and #1246); whichever merges later rebases onto the next minor and refreshes Chart.lock",
+      "done": false
+    },
+    {
+      "step": "A run that holds back charges only for a permanent reason (productTerminated, taxRateUnknown, malformedCharge) is retried every interval for the rest of the month after the blocking fix; decide a cap or record such a run as done with its held count",
+      "done": false
+    },
+    {
+      "step": "The cycle records no held count: add a held column or log line per account so an operator can see which accounts still have held charges",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

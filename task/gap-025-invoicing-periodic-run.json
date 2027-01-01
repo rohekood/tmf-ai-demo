@@ -54,11 +54,24 @@
       "rationale": "docs/KUBERNETES.md s.6 (minor for new values and templates). PR 1147 also bumps the umbrella to 0.57.0: whichever merges second rebases onto the next minor. Also removed the stale 'maybe a CronJob' comments from the chart values."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-025-invoicing-periodic-run",
     "pr_number": 1248,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1248",
     "pushed_at": "2027-01-01T23:08:13Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T23:23:49Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1248",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "RecordCycleRun is written for every run that did not error, including a run that created bills but held charges back (run.Held non-empty: orderNotRecorded, checkoutPaymentNotFound are transient). The account then has a bill_cycle_runs row and CycleAccounts never returns it again for the period, so the held charges are never billed by the cycle; ARCHITECTURE.md s.4 says 'The next run bills it once the order is recorded' and the migration comment says a run is only recorded when it is done. Do not record (or record only) when Held has a transient reason, and add a failing test first.",
+        "file": "services/billing-invoicing/internal/usecase/cycle.go",
+        "line": 57
+      }
+    ],
+    "notes": "Full billing-invoicing tests pass with -race -p 1 (run locally), coverage gate 100%, golangci-lint 0 issues, gofmt/vet clean, check-helm-charts OK. Mutations (drop ON CONFLICT; force the worker on) both fail tests. TMF678 billingPeriod/BillCycle fit, UTC day boundaries, off by default, lock_timeout, LOSSY down, audit trigger and the Steps(-N) edits (each +1, none weakened) are correct; consent-first collection untouched; decision task well formed. Non-blocking items are in the followups task. The umbrella 0.57.0 collides with #1147, merge-order rebase. CI had only Analyze jobs pending at review time."
   }
 }
