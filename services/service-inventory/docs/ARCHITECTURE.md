@@ -66,8 +66,17 @@ ex.domain.order    evt.order.management.cancelled {sagaId, orderId, customerId, 
   the creation transaction takes the same lock and, after the insert, terminates the services of any
   order found in `cancelled_product_orders`: a service created after its order's cancel is born
   `terminated`, never `active`. The table grows by one row per cancelled order (it also gets the
-  cancels of orders that never had a service, e.g. POCV compensations; it is never pruned: row
-  count equals the cancelled orders, a retention is a follow-up). A service of no product order
+  cancels of orders that never had a service, e.g. POCV compensations). **Retention (decision): it
+  is kept forever, deliberately.** A row is the tombstone that makes a late `completed` event create
+  its services `terminated`, and the event can be late without bound: the dead-letter queue
+  (`q.service.inventory.dlq`) has no expiry and an operator may replay it days or months later, so
+  there is no delivery horizon after which a row is provably unneeded; pruning on an assumed
+  horizon would silently re-create an `active` service for a cancelled order. The cost is one row
+  (an id and a timestamp) per cancelled order, a tiny fraction of the orders themselves, with the
+  same growth and no hot path (looked up by primary key and only on a creation). Rejected: a
+  scheduled prune by age (needs an invented horizon; a wrong one is an active service for a
+  cancelled order) and a TTL column (same). Revisit if the table is ever measured to matter. The same
+  holds for `terminated_service_items`. A service of no product order
   (REST-created service order) is never matched.
 * **Not covered (follow-ups).** The service order `delete` action (decommission, a return) is
   not produced by Service Ordering yet (only `add` exists) and so terminates nothing here; when it

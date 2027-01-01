@@ -294,7 +294,11 @@ Service Ordering, cancels the service order and releases its resources, and noth
 * it does not charge a cancellation fee (the payment itself is refunded by Account Payment, which consumes the event);
 * a product order cancelled while its service order is already completed or failed leaves the service order as it is. **How an
   operator finds that case:** Service Ordering logs at Warn the message `product order cancelled but its service order is final and stays` with the fields `orderId` (the product order),
-  `serviceOrderId` and `state` (the final state);
+  `serviceOrderId` and `state` (the final state). In that race Service Inventory terminates the
+  order's services on the cancel event (`services/service-inventory/docs/ARCHITECTURE.md` s.1) but the
+  resources stay allocated (Resource Inventory `reserved`/`installed`/`inService`, as Service Ordering sends no
+  `cmd.resource.order.cancel` for a completed service order): services `terminated` with their resources still in use, until an
+  operator retires them; the fix is the race item of `gap-025-product-order-cancel-followups`;
 * a cancelled product order keeps its technician appointment until an operator cancels it (follow-up: `gap-025-appointment-order-integration-followups`).
 
 **Authentication (decision).** Like the rest of the service the API validates no token: it must stay reachable only inside the

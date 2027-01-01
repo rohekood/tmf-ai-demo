@@ -117,6 +117,16 @@ ex.domain.service   evt.service.activation.completed {serviceActivation: {extern
   Resource Allocation answers `evt.resource.order.cancelled`, and the existing retirement of s.1
   retires the resources whatever their state, `inService` included (pinned from the cancelled
   event in `cmd/server`). There is no other termination trigger today (no decommission flow).
+  **Known inconsistency (the cancel race).** A product order cancelled after its service order
+  completed (the race of order-management s.1.5: the recorded fulfilment lags the completed event)
+  is not retired here: Service Ordering leaves a completed service order as it is and sends no
+  `cmd.resource.order.cancel`, so no `evt.resource.order.cancelled` arrives, while Service Inventory
+  terminates the order's services on the same cancel. The result is services `terminated` whose
+  resources stay `reserved`/`installed`/`inService` (allocated). An operator finds the case by the
+  Service Ordering Warn log `product order cancelled but its service order is final and stays`
+  and retires the resources by hand. The fix is the race item of
+  `gap-025-product-order-cancel-followups` (Service Ordering releasing a completed order's
+  resources on the cancel); it is not a Resource Inventory change.
 * **Idempotent and order independent.** `service_activations (external_id)` remembers the activations
   seen. In one transaction the activation inserts its marker (`ON CONFLICT DO NOTHING`) and moves the
   `reserved` and `installed` resources with that externalId to `inService`; a redelivery moves
