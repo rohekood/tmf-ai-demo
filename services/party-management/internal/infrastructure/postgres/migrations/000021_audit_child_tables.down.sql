@@ -1,4 +1,7 @@
 SET LOCAL lock_timeout = '5s';
+-- Not LOSSY: this drops the triggers and restores the earlier whitelist, it deletes no audit row. The
+-- audit rows the triggers already wrote stay in audit.logged_actions (an erase still redacts them by
+-- the table names it finds there). The older image keeps working with or without the triggers.
 DO $$
 DECLARE
     t text;

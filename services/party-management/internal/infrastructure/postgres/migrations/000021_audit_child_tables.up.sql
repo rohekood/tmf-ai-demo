@@ -10,6 +10,11 @@ SET LOCAL lock_timeout = '5s';
 -- their rows the same way it redacts the audit rows of parties: the id columns hold the tombstone,
 -- the personal columns are dropped, the actor is pseudonymised. The functions are created before the
 -- triggers, so no audit row exists that the erase could not redact.
+--
+-- MIGRATIONS.md s.1 (the older image keeps working after this up): the triggers only add rows to
+-- audit.logged_actions, they change no column, constraint or statement result of the tables they watch,
+-- and audit.redact_subject keeps its signature (only its whitelist grows), so an image from before this
+-- migration reads and writes as it did.
 -- Audit redaction (PERSONAL_DATA.md 4.8): audit.logged_actions copies every row, so an erase that
 -- leaves the audit copies erases nothing. audit.redact_subject redacts in place and never deletes:
 -- it keeps schema_name, table_name, user_name, action_tstamp_clk, transaction_id and action, sets

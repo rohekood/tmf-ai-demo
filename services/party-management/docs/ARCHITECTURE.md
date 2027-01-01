@@ -240,7 +240,9 @@ numbers, attachment names and references are dropped), so an erase redacts them 
 `parties`. **Not audited, on purpose**: `attachment_contents` (its rows are the file bytes: an audit copy
 would duplicate every file into `audit.logged_actions`; the metadata row in `party_attachments` is
 audited), `outbox_events` and `erased_customers`. A test pins the whitelist against the columns of every
-audited table, so a column added later must be decided.
+audited table, so a column added later must be decided. Compatibility (MIGRATIONS.md s.1): the triggers
+only add audit rows and `audit.redact_subject` keeps its signature, so an older image keeps working after
+the up; the down file is not LOSSY (it drops the triggers, the audit rows already written stay).
 
 **Redelivery after a lost confirmation.** The confirmation of the first delivery is queued in the erase
 transaction (outbox), so it cannot be lost after the commit; a redelivery finds the party gone and

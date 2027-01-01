@@ -1,0 +1,46 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-party-management-followups review",
+  "description": "Non-blocking findings from the review of PR #1083 (https://github.com/rohekood/tmf-ai-demo/pull/1083) of task real-gdpr-erasure-party-management-followups.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/party-management",
+  "depends_on": [
+    "real-gdpr-erasure-party-management-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Add a postgres-level test of the multi-replica sweep: N goroutines each run IsErased then ErasePerson in one transaction (GormTransactionManager.Run) for the same Deleted party and assert exactly one erase, one confirmation in the outbox and N-1 skips (the reviewer ran such a test ad hoc and it passed; only mocked unit tests pin it today)",
+      "done": true
+    },
+    {
+      "step": "Migration 000021 (and ARCHITECTURE.md audit paragraph) should state MIGRATIONS.md s.1 compatibility: an older image keeps working (the triggers only add audit rows, audit.redact_subject keeps its signature) and that the down file is not LOSSY (existing audit rows stay)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T16:07:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Sweep test runs 6 goroutines through GormTransactionManager.Run with IsErased then ErasePerson against one Deleted party; the migration 000021 compatibility text goes in SQL comments (up and down) and the ARCHITECTURE.md audit paragraph, no SQL behaviour change.",
+      "rationale": "Mirrors handlers.go sweep exactly. Rejected editing the migration statements or adding a new migration: the comment-only change needs no lock and the checklist asks only for a statement of compatibility."
+    }
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-party-management-followups-followups",
+    "pr_number": 1140,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1140",
+    "pushed_at": "2027-01-01T16:07:27Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T17:48:10Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1140",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "CI green at 02e6b41a incl. Go (services/party-management) race tests and 100% coverage gate. Multi-replica sweep test mirrors handlers sweep (IsErased then ErasePerson in one tx, 6 goroutines) and asserts 1 erase, N-1 skips, 1 outbox confirmation, 1 ledger row. Migration 000021 changes are comments only (lock_timeout unchanged, no SQL behaviour change); compatibility and not-LOSSY statements are accurate (down drops triggers only). No chart, consumer or PERSONAL_DATA.md change; no other task checklist edited. No visible surface. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T17:48:55Z",
+    "verdict": "merge",
+    "notes": "Read full diff; golangci-lint on services/party-management: 0 issues; validate-task-board clean; diff 02e6b41a..HEAD is task JSON only; no other task file edited. MultiReplicaSweep test: advisory lock in IsErased/ErasePerson serialises replicas; removing the IsErased check makes skipped stay 0 so the N-1 skip assertion fails (mutation by reading). Migration 000021 changes are comments only; ARCHITECTURE.md compatibility/not-LOSSY paragraph accurate. Tests not re-run locally (host container quota); CI green at 02e6b41a is the record."
+  }
+}
