@@ -47,5 +47,11 @@
       "rationale": "Not ticking an item without its evidence."
     }
   ],
-  "stage": "implementing"
+  "stage": "implementing",
+  "git": {
+    "branch": "task/resource-allocation-concurrent-allocate-deadlock",
+    "pr_number": 1109,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1109",
+    "pushed_at": "2027-01-01T14:26:40Z"
+  }
 }
