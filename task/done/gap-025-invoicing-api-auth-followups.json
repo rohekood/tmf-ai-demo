@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-invoicing-api-auth review",
   "description": "Non-blocking findings from the review of PR #835 (https://github.com/rohekood/tmf-ai-demo/pull/835), parent task gap-025-invoicing-api-auth.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/billing-invoicing",
   "depends_on": [
@@ -42,11 +42,17 @@
       "rationale": "Cheap guard against an issuer misconfiguration putting an operator-only scope on a customer credential; it also makes the X-User-ID decision above structurally true. Rejected: leaving it as documentation only."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-invoicing-api-auth-followups",
     "pr_number": 1239,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1239",
     "pushed_at": "2027-01-01T21:43:17Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T22:23:18Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1239",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full billing-invoicing race tests (-p 1), coverage gate 100%, golangci-lint, gofmt, vet all pass locally. Mutation (disable the customer-claim refusal) fails the handler test. PERSONAL_DATA 3.9 correction checked against migrations 000001/5/6/8/11/12 and code (billing_account_id = customer id). X-User-ID decision consistent with 4.9/4.10. Item 1's 'make the erasure task treat rows as customer-keyed' is met only through the corrected 3.9 row (the erasure task cites it as evidence); editing that task's checklist is barred, and the remaining contradiction is tracked in gap-025-invoicing-api-auth-followups-followups. No visible surface, so no smoke run."
   }
 }
