@@ -16,7 +16,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T12:42:05Z",
@@ -24,5 +24,11 @@
       "decision": "Fixed all 63 SC2337 findings (62 in scripts/check-helm-charts.sh, 1 in scripts/pg-backup.test.sh) by rewriting 'grep A | grep -q B' as 'grep -q B < <(grep A)'. Pinned SHELLCHECK_IMAGE to koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149.",
       "rationale": "With pipefail, grep -q exits at first match and the upstream grep can die of SIGPIPE, so the pipeline status is racy; process substitution ignores the producer's status and keeps the same match semantics. Rejected '# shellcheck disable=SC2337': it would hide a real race across 63 sites. scripts/pg-backup.sh has no finding and is untouched. The previous pin was tag-only (no digest); the new one adds the index digest as requested."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ci-shellcheck-sc2337-cleanup",
+    "pr_number": 1084,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1084",
+    "pushed_at": "2027-01-01T12:42:30Z"
+  }
 }
