@@ -1,7 +1,7 @@
 {
   "title": "Enable the shovel plugins in the tmf-gitops RabbitMQ broker",
   "description": "Split from gap-025-order-decomposition-catalog-rules-followups. The compose RabbitMQ image now enables rabbitmq_shovel and rabbitmq_shovel_management so the DLQ replay runbook (services/order-decomposition/docs/ARCHITECTURE.md) primary path works without a manual step; the tmf-gitops broker (clusters/dev/release/rabbitmq) does not. ON HOLD with the other tmf-gitops work (owner paused it 2026-12-24): do not start until gitops work resumes.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "tmf-gitops",
   "depends_on": [
@@ -9,16 +9,31 @@
   ],
   "checklist": [
     {
-      "step": "Enable rabbitmq_shovel and rabbitmq_shovel_management in the gitops broker (enabled_plugins / additionalPlugins of the RabbitmqCluster) in tmf-gitops, with a PR there",
-      "done": false
+      "step": "MOVED to raise-gitops-rabbitmq-shovel-plugins-followups: Enable rabbitmq_shovel and rabbitmq_shovel_management in the gitops broker (enabled_plugins / additionalPlugins of the RabbitmqCluster) in tmf-gitops, with a PR there",
+      "done": true
     },
     {
-      "step": "Verify the plugins load on the dev broker (rabbitmq-plugins list -E) and update the DLQ runbook line in services/order-decomposition/docs/ARCHITECTURE.md that says the gitops broker does not enable them",
-      "done": false
+      "step": "MOVED to raise-gitops-rabbitmq-shovel-plugins-followups: Verify the plugins load on the dev broker (rabbitmq-plugins list -E) and update the DLQ runbook line in services/order-decomposition/docs/ARCHITECTURE.md that says the gitops broker does not enable them",
+      "done": true
     },
     {
-      "step": "tmf-gitops checks pass",
-      "done": false
+      "step": "MOVED to raise-gitops-rabbitmq-shovel-plugins-followups: tmf-gitops checks pass",
+      "done": true
+    }
+  ],
+  "stage": "in_review",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:27:30Z",
+      "recorded_by": "task-worker",
+      "decision": "All three items are handed off as MOVED to raise-gitops-rabbitmq-shovel-plugins-followups (created in this PR, depends on this task, carries them verbatim and unticked).",
+      "rationale": "Nothing is on tmf-gitops main: origin/main has no shovel or plugin configuration and the only open gitops PRs (#33-#40) are unrelated. Ticking here only records the hand-off; the work is done when the follow-up delivers it. Rejected: a new tmf-gitops board PR: the fix is not a gitops manifest at all (see the next decision) and the follow-up task already tracks it."
+    },
+    {
+      "timestamp": "2027-01-01T21:27:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 is technically wrong as worded: the follow-up keeps its text and adds a separate corrected item.",
+      "rationale": "tmf-gitops origin/main has no RabbitmqCluster object and no RabbitMQ Cluster Operator (clusters/dev/release/infra/rabbitmq-topology-operator/kustomization.yaml: \"the external RabbitMQ broker on the NAS ... no RabbitmqCluster object and no RabbitMQ Cluster Operator are needed; the Cluster Operator was removed\"). The gitops repo only reconciles Exchange/Queue/Binding objects against the NAS broker through Secret tmf/rabbitmq-topology-credentials, so there is no enabled_plugins or additionalPlugins field to edit. Plugins are enabled on the broker itself: rabbitmq-plugins enable rabbitmq_shovel rabbitmq_shovel_management (no restart), as services/order-decomposition/docs/ARCHITECTURE.md (DLQ replay, lines 155-161) already says, or by baking them into the broker image as scripts/rabbitmq/Dockerfile does for compose. Item 2 (verify and update the runbook line) depends on that step and item 3 (gitops checks) has no gitops change to check, so both move too."
     }
   ]
 }
