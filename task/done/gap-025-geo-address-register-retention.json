@@ -71,5 +71,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2. Round-1 blocker fixed: SET LOCAL lock_timeout = '5s' is the first statement of 000007 up and down (same pattern as agreement/account-payment migrations); 000008 has only CREATE OR REPLACE FUNCTION, REVOKE/GRANT and DROP FUNCTION, no table-locking DDL. The owner question moved verbatim to task/gap-025-geo-address-retention-default.json (depends_on this task, open, well-formed); this task has no questions and its decision points at the new task. Re-run: geo-address tests per package with -race pass, coverage gate 100%, golangci-lint 0 issues, go vet and check-modules-standalone clean, validate-task-board clean (1051 files). Mutation: dropping the audit trigger WHEN filter fails TestWrites_AreAuditedWithTheContextUserNeverTheDatabaseLogin/touch_address; reverted. CI: all 40 real jobs pass (incl. Go services/geo-address); only the aggregate 'CI summary' job was still queued on a runner at review time. Non-blocking follow-ups are in gap-025-geo-address-register-retention-followups.json. No visible surface (backend retention only), so no smoke run."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T06:01:16Z",
+    "verdict": "merge",
+    "notes": "Re-ran geo-address tests per package with -race (pass), coverage gate 100%, golangci-lint 0 issues, go vet and check-modules-standalone clean, validate-task-board clean. Mutation: removed SKIP LOCKED from the pruner; TestRegisterRevivesAnAddressThePrunerIsAboutToDelete fails (deadline exceeded); reverted. Read the diff: pruner deletes only by last_seen_at cutoff; address_id in address_validations is deliberately not an FK and register ids are place refs by design; Find and Register both bump last_seen_at (day bucket); 000007 backfill uses DEFAULT now() so existing rows start their clock at migration (no mass delete); down restores the original audit trigger and drops column/index; 000008 functions only. CI all jobs and CI summary green on head."
   }
 }
