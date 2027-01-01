@@ -462,3 +462,38 @@ func TestAuditWhitelistCoversTheNonPersonalColumns(t *testing.T) {
 		}
 	}
 }
+
+// The cancelled count is read from the database: it counts the anonymised cancel events of the
+// customer's visits, whichever delivery wrote them, and not another customer's, not the ordinary
+// cancel events (a user's own cancel) and not an event without the flag.
+func TestAnonymise_CountsTheVisitsTheEraseCancelled(t *testing.T) {
+	db := newDB(t)
+	bookFor(t, db, "01", "TECH-001", "cust-1", "po-1", slot)
+	bookFor(t, db, "02", "TECH-001", "cust-1", "po-2", slot.Add(3*time.Hour))
+	bookFor(t, db, "03", "TECH-001", "cust-1", "po-3", slot.Add(6*time.Hour))
+	bookFor(t, db, "04", "TECH-001", "cust-2", "po-4", slot.Add(9*time.Hour))
+	body := func(n string, flag string) string {
+		return `{"appointment":{"id":"` + uid(n) + `","status":"cancelled"},"anonymised":` + flag + `}`
+	}
+	seedOutbox(t, db, "evt.appointment.cancelled", "PUBLISHED", body("01", "true"), "1 hour")
+	seedOutbox(t, db, "evt.appointment.cancelled", "PENDING", body("02", "true"), "1 minute")
+	seedOutbox(t, db, "evt.workorder.cancelled", "PENDING", `{"workOrder":{"appointmentId":"`+uid("01")+`"},"anonymised":true}`, "1 minute")
+	seedOutbox(t, db, "evt.appointment.cancelled", "PENDING", body("03", "false"), "1 minute")
+	seedOutbox(t, db, "evt.appointment.cancelled", "PENDING", body("04", "true"), "1 minute")
+
+	res, err := anonymise(t, db, "cust-1")
+
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, res.Cancelled)
+	assert.EqualValues(t, 3, res.Appointments)
+}
+
+func TestAnonymise_TheCancelledCountFailureIsReturned(t *testing.T) {
+	db := newDB(t)
+	off := failSQL(t, db, "anonymised' = 'true'")
+	defer off()
+
+	_, err := anonymise(t, db, "cust-1")
+
+	assert.ErrorIs(t, err, errInjected)
+}

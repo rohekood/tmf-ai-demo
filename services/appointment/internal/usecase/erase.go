@@ -66,12 +66,17 @@ var ErrLiveVisitAppeared = errors.New("a visit of the customer was booked during
 // is redelivered; both phases are idempotent (a cancelled visit is not live, and CancelDispatch is
 // idempotent by work order id, wfm.md s.3), including the window where the workforce system
 // withdrew a job but its transaction did not commit: the visit is still confirmed and the retry
-// withdraws it again. The cancelled count of the confirmation is the visits cancelled by the
-// delivery that commits the erase. The erase runs as the system user whatever user the message carried.
+// withdraws it again. The cancelled count of the confirmation is read from the database by Anonymise
+// (every visit the erase cancelled, in whichever delivery). Before phase 1 the customer is written to the
+// ledger (markErasing) so no booking is accepted while the erase is in flight, and phase 1 stops
+// with ErrDeliveryBudget rather than start a cancel the delivery cannot finish. The erase runs as the system user whatever user the message carried.
 func (u *EraseCustomer) EraseCustomer(ctx context.Context, customerID string) error {
 	customerID = domain.CanonicalCustomerID(customerID)
 	ctx = context.WithValue(ctx, rabbitmq.ContextKeyUserID, systemUser)
-	cancelled, completed, err := u.cancelLive(ctx, customerID)
+	if err := u.markErasing(ctx, customerID); err != nil {
+		return err
+	}
+	completed, err := u.cancelLive(ctx, customerID)
 	if err != nil {
 		return err
 	}
@@ -92,7 +97,6 @@ func (u *EraseCustomer) EraseCustomer(ctx context.Context, customerID string) er
 		if err != nil {
 			return err
 		}
-		res.Cancelled = cancelled
 		if err := u.store.RecordErased(ctx, customerID); err != nil {
 			return err
 		}
@@ -108,17 +112,46 @@ func (u *EraseCustomer) EraseCustomer(ctx context.Context, customerID string) er
 	})
 }
 
+// markErasing writes the customer to the tombstone ledger in a transaction of its own, before
+// anything is cancelled: Book reads the ledger under the customer's lock, so from here on a booking
+// is refused (customerErased) and the set of live visits can only shrink. Without it a customer who
+// kept booking during the erase made every delivery fail with ErrLiveVisitAppeared until the message
+// reached the dead-letter queue. The ledger row outlives a failed erase on purpose: the customer is
+// being deleted and the redelivery (or a replay of the dead letter) completes the erase; the
+// confirmation is only queued by the delivery that anonymises. RecordErased is idempotent.
+func (u *EraseCustomer) markErasing(ctx context.Context, customerID string) error {
+	return u.tm.Run(ctx, func(ctx context.Context) error {
+		if err := u.store.LockCustomer(ctx, customerID); err != nil {
+			return err
+		}
+		return u.store.RecordErased(ctx, customerID)
+	})
+}
+
+// ErrDeliveryBudget is returned, and the message retried, when phase 1 stopped before cancelling all
+// the visits because the delivery's time ran out: a cancel started with too little time left is cut
+// off by the message timeout after CancelDispatch, rolls back and is redone. Every delivery cancels
+// at least one visit, so the retries make progress.
+var ErrDeliveryBudget = errors.New("the delivery ran out of time before all visits were cancelled")
+
+// cancelMargin is the time one more cancel needs: the workforce timeout (5 s by default) and a
+// second for the transaction. Phase 1 starts no cancel with less left of the delivery's deadline.
+const cancelMargin = 6 * time.Second
+
 // cancelLive cancels the customer's confirmed appointments, each in its own transaction, and returns
-// how many it cancelled and which it left: one whose work order is already completed cannot be
-// cancelled (the installation happened), it stays and is anonymised like the finished ones.
-func (u *EraseCustomer) cancelLive(ctx context.Context, customerID string) (int64, map[string]bool, error) {
+// which it left: one whose work order is already completed cannot be cancelled (the installation
+// happened), it stays and is anonymised like the finished ones. It stops with ErrDeliveryBudget when
+// the deadline of ctx leaves less than cancelMargin for the next cancel.
+func (u *EraseCustomer) cancelLive(ctx context.Context, customerID string) (map[string]bool, error) {
 	ids, err := u.store.LiveAppointmentIDs(ctx, customerID)
 	if err != nil {
-		return 0, nil, err
+		return nil, err
 	}
-	var n int64
 	completed := map[string]bool{}
-	for _, id := range ids {
+	for i, id := range ids {
+		if deadline, ok := ctx.Deadline(); ok && i > 0 && time.Until(deadline) < cancelMargin {
+			return nil, fmt.Errorf("%w: %d visits left", ErrDeliveryBudget, len(ids)-i)
+		}
 		_, err := u.cancel.CancelForErasure(ctx, id)
 		if errors.Is(err, domain.ErrInvalidTransition) {
 			slog.WarnContext(ctx, "appointment of an erased customer is already completed and stays", "appointmentId", id)
@@ -126,9 +159,8 @@ func (u *EraseCustomer) cancelLive(ctx context.Context, customerID string) (int6
 			continue
 		}
 		if err != nil {
-			return 0, nil, err
+			return nil, err
 		}
-		n++
 	}
-	return n, completed, nil
+	return completed, nil
 }

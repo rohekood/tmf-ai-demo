@@ -446,7 +446,7 @@ asserts them with `AssertConsumes`. The chart (`releases/charts/appointment`) se
 `dev`, `development`, `test` or `local`).
 
 **The erase** (`usecase.EraseCustomer`, as the system user `system.appointment`, never the user of the message) has two
-phases. **Phase 1, outside the erase transaction:**
+phases, preceded by a **marker**: the customer is written to the tombstone ledger in a short transaction of its own (under the customer's lock) before anything is cancelled, so `Book` refuses a new booking (`409 customerErased`) from then on and a customer who keeps booking cannot fail the erase over and over (`ErrLiveVisitAppeared` stays as a defence). The ledger row outlives a failed erase on purpose (the customer is being deleted; the redelivery or a replay of the dead letter completes it); the confirmation is only queued by the delivery that anonymises. **Phase 1, outside the erase transaction:**
 
 1. every **confirmed** appointment of the customer is cancelled with `Scheduling.CancelForErasure`: work order
    `cancelled`, slot freed, **`CancelDispatch` through the `Workforce` port** so the provider drops the job it holds with the customer
@@ -461,6 +461,7 @@ phases. **Phase 1, outside the erase transaction:**
    inside one transaction, rolling back the whole erase on every delivery until the DLQ. Done one by one, what is
    cancelled stays cancelled and a redelivery carries on with the rest, so the erase converges; a provider outage
    still fails the message (retried, then dead-lettered: watch the DLQ depth, a gitops alert item).
+   A delivery is bounded: phase 1 always tries one cancel, and starts no further one when the deadline of the message (30 s) leaves less than 6 s (`cancelMargin`: the workforce timeout and a second), returning the retryable `usecase.ErrDeliveryBudget`; the consumer retries in process (`rabbitmq.DefaultMaxRetries`, 3 retries after the first attempt), each with a fresh timeout, so no cancel is cut off and redone and every attempt makes progress. A customer has at most one live visit per order (migration `000006`), so a realistic count is a handful; the bound matters when the provider is slow. If `APPOINTMENT_WFM_TIMEOUT` is raised above 5 s, `cancelMargin` must be raised with it.
 
 **Phase 2, one transaction**, after the customer's advisory lock (so a booking racing it either commits first, or sees
 the ledger). Under the lock the live visits are read again: one booked since phase 1 is not anonymised with its job
@@ -489,7 +490,7 @@ still at the provider, the erase fails with `usecase.ErrLiveVisitAppeared` and t
 **Failure windows.** (a) `CancelDispatch` succeeded but the cancel's commit failed: the visit is still confirmed with
 its job withdrawn; the redelivery cancels again (idempotent by work order id, wfm.md s.3) and completes
 (`TestEraseCustomer_RedeliveryConvergesAfterACommitFailureFollowingTheWorkforceCancel`). (b) A delivery fails after
-some cancels: the `appointments_cancelled` count of the confirmation is the visits the committing delivery cancelled.
+some cancels: the `appointments_cancelled` count of the confirmation is read from the database (`Anonymise` counts the anonymised `evt.appointment.cancelled` rows of the customer's appointments, which only `CancelForErasure` writes), so it counts every visit the erase cancelled whichever delivery did it.
 
 **Late writes.** `Scheduling.Book` checks the ledger inside its transaction (under the same customer lock) and refuses
 a booking for an erased customer with `domain.ErrCustomerErased`: `409` code `customerErased`; nothing is stored or
