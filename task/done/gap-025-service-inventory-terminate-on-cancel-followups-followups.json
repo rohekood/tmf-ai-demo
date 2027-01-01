@@ -44,5 +44,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2: retention-task edit reverted (git diff origin/main...HEAD on it is empty); gitops wait split into open task ...-followups-followups-followups depending on raise-gitops-service-inventory-chart-items (well-formed, validates). Both checklist items delivered (MOVED reword of parent step; PERSONAL_DATA.md s.3 note, claim verified earlier). Decisions append-only. validate_tasks.py: no violations. No code changed; coverage/smoke not applicable. CI was still pending at review time."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T12:37:27Z",
+    "verdict": "merge",
+    "notes": "Re-checked diff stat (5 docs/task files); real-data-retention-policy.json untouched; parent step reworded MOVED with decision on this task; PERSONAL_DATA.md s.3 note matches service-inventory ARCHITECTURE.md s.1 (kept forever, covers both tables); merge-tree with PR #1065 branch clean; new follow-up task well-formed with existing depends_on; decisions append-only; validate_tasks.py no violations. No code, coverage/smoke not applicable."
   }
 }
