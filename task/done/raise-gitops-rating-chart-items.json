@@ -1,7 +1,7 @@
 {
   "title": "Raise the Rating deployment items on the tmf-gitops board",
   "description": "services/rating and releases/charts/rating exist (gap-025-rating-chart) and the umbrella has rating.enabled: false. Deploying it is configuration in the tmf-gitops repository, which this board must not edit (and whose work is on hold). This task tracks getting these items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here. Rating cannot start without them, and Billing and Invoicing (raise-gitops-billing-invoicing-chart-items) cannot run until Rating is deployed. At the time of writing tmf-gitops has no rabbitmq/rating folder, so scripts/check-rabbitmq-gitops-sync.sh reports nothing about Rating (its reverse pass only covers services gitops already deploys); once the folder exists it must report nothing for Rating.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -60,18 +60,11 @@
       "rationale": "tmf-gitops already has enable-rating and rating-dlq-alert covering these items (duplicating would be wrong), and the rating chart and service match what the items say. enable-rating still says no rating-v* tag exists (written 2026-12-31), but tag rating-v1.0.0 now exists in tmf-ai-demo with a rating-ci.yml build-and-push job, so that is a gitops-side wording to refresh, recorded in the follow-up, not a tmf-ai-demo gap."
     }
   ],
-  "stage": "in_review",
   "review": {
-    "reviewed_at": "2027-01-01T21:21:22Z",
+    "reviewed_at": "2027-01-01T21:23:18Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1201",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Follow-up items 2 and 4 are not verbatim: the dev-cluster correction is appended inside the carried item text. Carry each original exactly as in the parent (minus the MOVED prefix) and put each correction in a separate new unticked item (Secret rating-secrets and gitops-created role; dev netpol rules in tmf.yaml, rating-v1.0.0 now exists). Also update the follow-up description and its decision, which say the corrections are in the items / appended in parentheses.",
-        "file": "task/raise-gitops-rating-chart-items-followups.json",
-        "line": 29
-      }
-    ],
-    "notes": "Parent items verbatim with MOVED prefix, decisions append-only, gitops claims verified on tmf-gitops origin/main (no rating folder/images/values; enable-rating and rating-dlq-alert exist via PR #31; scripts/db-init.sql only CREATE DATABASE tmf_rating_db, no role; rating-v1.0.0 tag and rating-ci.yml build-and-push exist). Reviewer added a non-blocking follow-up item for the stale no-rating-tag wording in gitops enable-rating."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1. All six parent items are verbatim with only the MOVED prefix; follow-up items 1-6 are verbatim from origin/main's parent, unticked; the dev-cluster corrections (rating-secrets and gitops-created role, dev netpol in tmf.yaml) and the stale enable-rating tag wording are separate unticked items 7-9. Decisions on the parent are append-only. Gitops claims re-verified on tmf-gitops origin/main (no rating folder, images or values; only enable-rating and rating-dlq-alert task files). Diff is only these two task files. Board-only, so no CI wait."
   }
 }
