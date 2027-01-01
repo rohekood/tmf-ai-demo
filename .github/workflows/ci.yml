@@ -295,6 +295,7 @@ jobs:
           scripts/coverage-gate.test.sh
           scripts/coverage-gate.test.selftest.sh
           scripts/check-dockerfile-go-version.test.sh
+          scripts/check-dependabot-coverage.test.sh
           scripts/ci-changed-modules.test.sh
           scripts/ci-plan.test.sh
           scripts/ci-summary.test.sh
