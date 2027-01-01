@@ -78,5 +78,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework 1: only the task JSON changed since the full run (tests, 100% coverage, checks). Compose smoke evidence checked: 02-missing-street.png shows 'Address not recognised: check street, number, zip and city', 03-city-nowhere.png shows 'Address outside service area'; BFF curl log shows the same constraints and a Qualified valid address; geo-address log has no errors. The 504s and resolve-party timeouts come from customer-management and product-inventory, deliberately not started, and the decision explains it; item 3 wording does not require those services. TMF679 correction appended as a new decision. Follow-up task still holds the three non-blocking items."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T22:23:08Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -race -p 1 ./... in services/qualification (all ok, containers via host override), coverage gate 100.0%, golangci-lint 0 issues, yarn lint clean, QualifyPage tests 21 pass, board validator clean. Read smoke screenshots 02-missing-street (Address not recognised...) and 03-city-nowhere (Address outside service area) and bff-curl.log. Skimmed diff: GISResult mapping (INVALID_ADDRESS only; other/empty falls back), cache format 1/0/0:REASON (old image reads 0:X as not in footprint, rollback safe), decisions append-only with TMF679 correction as new entry, follow-up task well formed."
   }
 }
