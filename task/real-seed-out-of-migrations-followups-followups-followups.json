@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from real-seed-out-of-migrations-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #1074 (https://github.com/rohekood/tmf-ai-demo/pull/1074), parent task real-seed-out-of-migrations-followups-followups.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "scripts, services/service-catalog",
+  "depends_on": [
+    "real-seed-out-of-migrations-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "The four service-catalog main_test.go files now have a ~170-char comment line (the 'unproven mitigation' sentence was appended to the existing comment line); rewrap it to the file's comment width",
+      "done": false
+    },
+    {
+      "step": "shellcheck was not runnable in this review environment (no podman/shellcheck); run it on scripts/seed/seed-reference-data.sh where available (comment-only change, low risk)",
+      "done": false
+    }
+  ]
+}

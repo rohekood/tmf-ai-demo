@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-seed-out-of-migrations-followups review",
   "description": "Non-blocking findings from the review of PR #991 (https://github.com/rohekood/tmf-ai-demo/pull/991), parent task real-seed-out-of-migrations-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "scripts, services/service-catalog",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T12:33:15Z",
@@ -31,5 +30,12 @@
     "pr_number": 1074,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1074",
     "pushed_at": "2027-01-01T12:33:43Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T12:36:41Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1074",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Both items are conditional/alternative ('if it recurs, move...; if it never recurs, record that the mitigation is unproven'; 'integration check, or a note'), so comments deliver them. service-catalog tests -race, coverage gate 100%, golangci-lint, vet, gofmt, seed-reference-data.test.sh all pass. shellcheck unavailable (no podman/shellcheck locally); change to the .sh is comments only. No visible surface."
   }
 }
