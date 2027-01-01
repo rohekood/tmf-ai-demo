@@ -1,0 +1,42 @@
+{
+  "title": "Follow-ups for network policy enablement in tmf-gitops (Prometheus scrape ingress, OTLP egress, PDB/autoscaling)",
+  "description": "Follow-up of raise-gitops-netpol-enablement-items, which hands these items off (MOVED). The tmf-gitops repo already enforces namespace-wide NetworkPolicies (dev-network-policies, PR #23 merged) and keeps the charts' own networkPolicy values off, so these items apply to clusters/dev/release/infra/network-policies/tmf.yaml, not chart values. Item 1 (Prometheus ingress to /metrics) is already carried by the tmf-gitops task monitoring-stack-prometheus-operator (its network-policies checklist item); this task only tracks it on this board, and nothing is to be duplicated on the gitops board. Item 2 (OTLP) needs an allow for egress 4317 in the gitops policy file together with the endpoint variable. Item 3: the ingress-nginx label question is moot (ingress-nginx removed, Envoy Gateway admitted by namespace label kubernetes.io/metadata.name=envoy-gateway-system), the topology operator is outside the tmf policies (confirmed from gitops main), only the optional PDB/autoscaling part remains, for when replicas are raised. Item 1 (chart networkPolicy.enabled plus egress ipBlocks, moved from raise-gitops-netpol-enablement-items) needs an owner decision: the gitops owner decided (dev-network-policies, PR #23) that chart networkPolicy stays off because the namespace-wide policies cover it, so this item closes either by an owner decision to keep the chart policies off or by enabling them. The last item (link the gitops PR and close) follows whichever way item 1 closes.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "raise-gitops-netpol-enablement-items"
+  ],
+  "checklist": [
+    {
+      "step": "Open a PR on the tmf-gitops board adding a task for: networkPolicy.enabled plus egress.rabbitmq/postgres/redis ipBlocks (192.168.10.254/32 for RabbitMQ and Redis, Postgres host from the per-service secrets) in clusters/dev/release/apps/tmf-platform.yaml",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: allow Prometheus ingress to customer-management and party-management /metrics via networkPolicy.ingress.from if scraped",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: set OTEL_EXPORTER_OTLP_ENDPOINT and the matching networkPolicy.egress.extra (4317) only together",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: confirm the ingress-nginx namespace label, note the RabbitMQ topology operator reaching 15672 is outside these policies, and optionally enable PDB/autoscaling once replicas are raised",
+      "done": false
+    },
+    {
+      "step": "Verify the real RabbitMQ/Postgres/Redis hosts in the SOPS Secrets match the 192.168.10.254/32 egress pins (tracked in tmf-gitops dev-network-policies-followups) and record the result",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    },
+    {
+      "step": "Fix the numbering in this task's description: it refers to items as 1 (Prometheus), 2 (OTLP), 3 (ingress-nginx) but the checklist order is networkPolicy.enabled (1), Prometheus (2), OTLP (3), ingress-nginx/PDB (4), host pin (5), link and close (6)",
+      "done": false
+    }
+  ],
+  "decisions": [],
+  "questions": []
+}

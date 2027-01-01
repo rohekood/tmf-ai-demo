@@ -1,0 +1,101 @@
+{
+  "title": "Raise the network policy enablement items on the tmf-gitops board",
+  "description": "The charts now ship opt-in NetworkPolicy, PDB and HPA (gap-030-chart-resources-hpa-pdb-netpol). Turning them on is deployment config that lives in the tmf-gitops repository, which this board must not edit. This task tracks getting those items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-030-chart-resources-hpa-pdb-netpol"
+  ],
+  "checklist": [
+    {
+      "step": "MOVED to raise-gitops-netpol-enablement-items-followups: Open a PR on the tmf-gitops board adding a task for: networkPolicy.enabled plus egress.rabbitmq/postgres/redis ipBlocks (192.168.10.254/32 for RabbitMQ and Redis, Postgres host from the per-service secrets) in clusters/dev/release/apps/tmf-platform.yaml",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-netpol-enablement-items-followups: Same tmf-gitops task: allow Prometheus ingress to customer-management and party-management /metrics via networkPolicy.ingress.from if scraped",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-netpol-enablement-items-followups: Same tmf-gitops task: set OTEL_EXPORTER_OTLP_ENDPOINT and the matching networkPolicy.egress.extra (4317) only together",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-netpol-enablement-items-followups: Same tmf-gitops task: confirm the ingress-nginx namespace label, note the RabbitMQ topology operator reaching 15672 is outside these policies, and optionally enable PDB/autoscaling once replicas are raised",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-netpol-enablement-items-followups: Link the tmf-gitops PR here and close this task when it is merged",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:06:00Z",
+      "recorded_by": "task-worker",
+      "decision": "No new tmf-gitops task or PR raised; item 1 and item 5 ticked, items 2-4 handed off as MOVED to raise-gitops-netpol-enablement-items-followups (created in this PR, unticked, full scope).",
+      "rationale": "Checked tmf-gitops origin/main (3bcb3d6), its task/ board and open PRs (#33-#39) on 2027-01-01. The gitops board already has dev-network-policies (done, PR #23 merged 2026-12-31), dev-network-policies-followups (open; PR #36 adds the erasure-journal backup policy and, in its decision, leaves Prometheus scraping to monitoring-stack-prometheus-operator) and monitoring-stack-prometheus-operator (open; its description names this task and its checklist already has the Prometheus ingress to tmf /metrics item). A new gitops task would duplicate them; PR #36 was not edited."
+    },
+    {
+      "timestamp": "2027-01-01T21:06:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 ticked: its deliverable is on gitops main, but as namespace-wide gitops-owned policies rather than the chart values the item names.",
+      "rationale": "tmf-gitops dev-network-policies (PR #23, merged) added clusters/dev/release/infra/network-policies/tmf.yaml: default-deny both ways, DNS, and egress pinned to 192.168.10.254/32 for RabbitMQ 5672/5671, Postgres 5432 and Redis 6379 (qualification only). It decided to keep the charts' optional networkPolicy.enabled off, because the chart's default ingress peer (ingress-nginx namespace) does not know the Gateway or the NAS and a second set would duplicate. I read the chart templates (releases/charts/party-management/templates/networkpolicy.yaml, values networkPolicy.*) to confirm: the chart policy would select the same pods and add the same egress, so turning it on adds nothing. Not verified from the repo: the real RabbitMQ/Postgres hosts in the SOPS Secrets; that check stays open in tmf-gitops dev-network-policies-followups item 1. Rejected: flipping networkPolicy.enabled in tmf-platform.yaml (duplicate policies, wrong ingress peer)."
+    },
+    {
+      "timestamp": "2027-01-01T21:06:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 (Prometheus ingress to customer-management and party-management /metrics) handed off as MOVED, unticked in the follow-up.",
+      "rationale": "Nothing scrapes yet: no Prometheus in the cluster, and tmf-gitops PR #36's decision states no scrape allowance was added. Under the gitops default-deny, the /metrics ports of customer-management and party-management are blocked for any scraper. tmf-gitops monitoring-stack-prometheus-operator already carries 'namespace tmf allows ingress from the Prometheus pods to the /metrics port of the pods that are scraped' and names this task; the follow-up points at it rather than duplicating it. The chart networkPolicy.ingress.from value is irrelevant while the chart policy is off."
+    },
+    {
+      "timestamp": "2027-01-01T21:06:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3 (OTEL_EXPORTER_OTLP_ENDPOINT only together with networkPolicy.egress.extra 4317) handed off as MOVED, unticked in the follow-up.",
+      "rationale": "No OTLP collector exists in the cluster and no OTEL variable is set in tmf-platform.yaml (grep of clusters/ on gitops main). Under gitops default-deny, an OTLP endpoint would need an egress allow in network-policies/tmf.yaml, not the chart's egress.extra (chart policy is off). It is a guard for a future change, with no gitops task that could deliver it now, and no collector decision exists. The follow-up rewords nothing in the item but notes that the allow belongs in the gitops policy file. Rejected: a new gitops task for a collector that does not exist."
+    },
+    {
+      "timestamp": "2027-01-01T21:06:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 4 (ingress-nginx namespace label, RabbitMQ topology operator note, optional PDB/autoscaling) handed off as MOVED, unticked in the follow-up, with what is already established recorded in its description.",
+      "rationale": "Established from gitops main: ingress-nginx was removed (README, paused 2026-12-24); the Gateway proxies are admitted by the namespace label kubernetes.io/metadata.name=envoy-gateway-system plus their pod labels, so no ingress-nginx label applies. The topology operator runs from rabbitmq-topology-operator manifests in its own namespace and reaches the NAS management API 15672 using Secret tmf/rabbitmq-topology-credentials; the tmf policies do not select it, so it is outside them. No replica count or autoscaling is set in tmf-platform.yaml (single replicas), so PDB/autoscaling stays optional and not yet applicable. Because the optional PDB/autoscaling part is not done, the item is not claimed complete."
+    },
+    {
+      "timestamp": "2027-01-01T21:06:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 5 ticked: the tmf-gitops work is linked and merged.",
+      "rationale": "The gitops task for this item is dev-network-policies, PR https://github.com/rohekood/tmf-gitops/pull/23 (merged 2026-12-31T13:03:27Z), with open follow-ups in dev-network-policies-followups (PR #36) and monitoring-stack-prometheus-operator. The remaining scope of items 2-4 moves to raise-gitops-netpol-enablement-items-followups; this task only raises items, so closing it is right."
+    },
+    {
+      "timestamp": "2027-01-01T21:08:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 (gitops task for networkPolicy.enabled plus egress ipBlocks) handed off as MOVED to raise-gitops-netpol-enablement-items-followups, unticked there, original text kept; the earlier decision that ticked it is superseded by this entry.",
+      "rationale": "Review round 1: the deliverable (a tmf-gitops board PR for chart networkPolicy.enabled) is not in this change and will not be made as worded. The tmf-gitops dev-network-policies decision (PR #23, merged 2026-12-31) keeps the charts' networkPolicy off and enforces namespace-wide policies (clusters/dev/release/infra/network-policies/tmf.yaml); a chart policy would select the same pods and duplicate it. Per docs/TASK_BOARD_CONVENTIONS.md no item is ticked without its deliverable, so it is handed off like items 2-4 (same MOVED tick practice as #1169-#1171). The follow-up item closes either by an owner decision to keep chart policies off or by enabling them. Rejected: raising a gitops task anyway (duplicates the namespace policy, wrong ingress peer); dropping the item."
+    },
+    {
+      "timestamp": "2027-01-01T21:08:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 5 (link the tmf-gitops PR and close when merged) handed off as MOVED to raise-gitops-netpol-enablement-items-followups, unticked there, original text kept; the earlier decision that ticked it is superseded.",
+      "rationale": "It depends on item 1, whose gitops PR does not exist: PR #23 is the pre-existing namespace-policy work, not a PR raised for item 1, so its wording is not met independently. Rejected: keeping it ticked on the strength of PR #23."
+    }
+  ],
+  "questions": [],
+  "git": {
+    "branch": "task/raise-gitops-netpol-enablement-items",
+    "pr_number": 1177,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1177",
+    "pushed_at": "2027-01-01T21:09:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:08:50Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1177",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after round 1. Board-only. All 5 items verbatim with the MOVED prefix vs origin/main; ticked per current MOVED practice (#1169-#1171). Decisions append-only (first 6 identical to the needs_work commit; 2 appended). Follow-up carries items 1-5 in full, unticked, plus the host-pin item. Only these two task files changed; no other task checklist edited. Non-blocking: follow-up description numbers its items inconsistently with its checklist (tracked as a follow-up checklist item). Item 1 closure relies on an owner decision (see follow-up description)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:09:31Z",
+    "verdict": "merge",
+    "notes": "Board-only; no code, so tests/coverage/smoke not applicable. Verified programmatically: all 5 items verbatim vs origin/main with only the MOVED prefix; follow-up carries the 5 items in full, unticked, plus host-pin, link and numbering items; decisions append-only (first 6 identical to cf32319f, 2 appended); diff is exactly the two task files (plus the move from task/); validate-task-board passes (1199 files). Gitops origin/main checked: dev-network-policies PR #23 merged (699af5b), decision keeps chart networkPolicy off, tmf.yaml pins 192.168.10.254, dev-network-policies-followups and monitoring-stack-prometheus-operator exist and the latter names this task."
+  }
+}
