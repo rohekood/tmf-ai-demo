@@ -1,0 +1,46 @@
+{
+  "title": "Follow-ups from e2e-order-state-completed-after-saga-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #1022 (https://github.com/rohekood/tmf-ai-demo/pull/1022) for task e2e-order-state-completed-after-saga-followups-followups-followups.",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "tests/e2e",
+  "depends_on": [
+    "e2e-order-state-completed-after-saga-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "scripts/check-e2e-module-inputs.sh: a // inside a /* */ block comment (e.g. /* see http://x */ s.buildService(\"b\", ...)) makes the awk pass cut the line at the //, dropping a real call after the comment on the same line, so the guard can wrongly pass (verified in a scratch dir). Contrived, gofmt keeps calls on their own line; strip /* */ comments before the // pass (or in awk) and add a test",
+      "done": true
+    },
+    {
+      "step": "scripts/check-e2e-module-inputs.sh: Go raw strings (backticks) are not tracked by the quote-aware awk pass, so a raw string holding // or a lone \" mis-strips (e.g. x := `http://x \"` ; buildService(...) gives 'no buildService calls found'). Fails loud (false FAIL), not a silent pass; track backticks (across lines) or document the limit with a test",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T07:58:54Z",
+      "recorded_by": "task-worker",
+      "decision": "Replaced the per-line awk // stripper with an awk state machine over the whole file (block comments, raw strings across lines, interpreted strings, rune literals); the trailing sed block-comment pass is removed. Tests added to scripts/ci-changed-modules.test.sh.",
+      "rationale": "Go tooling not relied on: CI runs this script in a plain shell step without a Go-parse dependency, and awk keeps it dependency-free. Rejected: a sed pre-pass for /* */ (cannot see strings) and documenting the raw-string limit (fails loud but blocks valid code)."
+    }
+  ],
+  "git": {
+    "branch": "task/e2e-order-state-completed-after-saga-followups-followups-followups-followups",
+    "pr_number": 1053,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1053",
+    "pushed_at": "2027-01-01T07:59:12Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T08:19:58Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1053",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "State machine verified on tricky Go under mawk and gawk; real tree verdict unchanged; self-tests, shellcheck pass; 2 own mutations killed. 2 non-blocking follow-ups tracked in the -followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T09:00:20Z",
+    "verdict": "merge",
+    "notes": "Re-ran scripts/ci-changed-modules.test.sh (all cases passed), check-e2e-module-inputs.sh on the real tree (ok, 9 services), shellcheck v0.10.0 via stdin (clean), validate-task-board (clean); skimmed the whole diff. Own experiment: a scratch input with a call after a string holding /* and a trailing // comment was caught. Reviewer follow-up (block-comment state not reset per file) judged acceptable as a follow-up: only reachable with invalid Go that fails the e2e build, it is not a regression (the old sed pass had the same cross-file behaviour), and it fails loud when no call is found. Confirmed with scratch dirs that an unterminated /* in the first file hides later calls. CI was still queued (no jobs started, ~40 min) at decision time; orchestrator must re-check CI before merging."
+  }
+}
