@@ -1,7 +1,7 @@
 {
   "title": "Release pipeline (CI workflow and ghcr image) for the remaining 22 services",
   "description": "Only 8 services (customer-management, party-management, pocv, product-catalog-management, qualification, self-service, shopping-cart) have a CI workflow and release images (<svc>-v* tags -> ghcr.io/rohekood/<svc>). The other 22 Go services under services/ (account-payment, agreement, appointment, assurance, billing-invoicing, credit-check, customer-engagement, geo-address, order-decomposition, order-management, pricing, product-configurator, product-inventory, quote, rating, recommendation, resource-allocation, resource-inventory, service-activation, service-catalog, service-inventory, service-ordering) have none, so no image exists and every tmf-gitops enablement of their charts is blocked. Add one <svc>-ci.yml per service on .github/workflows/_service-ci-template.yml, modelled on shopping-cart-ci.yml, and list them in docs/RELEASING.md. Folds in gap-002-order-management-ci, gap-025-appointment-ci and the 'Add CI workflows for services without one' item of real-release-pipeline-self-service-images-followups. Tests stay in ci.yml (it discovers modules itself). .github/workflows/ is a humanMergePaths path.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M5",
   "area": ".github/workflows, docs",
   "depends_on": [],
@@ -19,7 +19,7 @@
       "done": true
     },
     {
-      "step": "gap-002-order-management-ci and gap-025-appointment-ci closed with a decision pointing here; decision added on real-release-pipeline-self-service-images-followups",
+      "step": "gap-002-order-management-ci and gap-025-appointment-ci: workflow-file item ticked, 'runs green' item left open and depending on release-pipeline-remaining-services-followups; decision added on real-release-pipeline-self-service-images-followups",
       "done": true
     },
     {
@@ -51,8 +51,13 @@
   "review": {
     "reviewed_at": "2026-12-31T23:58:58Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1011",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "All 22 workflows identical to shopping-cart-ci.yml except name/paths/image/title; actionlint and YAML clean; 3 Dockerfiles build from root context; merge does not trigger releases (path filters). Non-blocking findings in release-pipeline-remaining-services-followups."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "pr-decision (2026-12-31): gap-002-order-management-ci and gap-025-appointment-ci were closed with 'runs green on the PR' ticked although the new workflows never ran on PR #1011 (task/gap-002-order-management-ci.json checklist[0], task/gap-025-appointment-ci.json checklist[0]). A decision cannot stand in for a deliverable. Fixed on the branch: both reopened, file item ticked, run-green item split out unticked and depends_on the followups task."
+      }
+    ],
+    "notes": "All 22 workflows identical to shopping-cart-ci.yml except name/paths/image/title; actionlint and YAML clean; 3 Dockerfiles build from root context; merge does not trigger releases (path filters). Non-blocking findings in release-pipeline-remaining-services-followups. OVERRIDE by pr-decision: the accept held for the 22 workflows (re-checked: diffs vs shopping-cart-ci.yml only name/paths/image/title, permissions contents+packages write as existing, only ghcr.io/rohekood, actionlint clean, modules standalone ok, merge triggers no builds), but ticking 'runs green on the PR' on the two absorbed tasks was a false claim. The docs/RELEASING.md placement item stays in the followups task."
+  },
+  "stage": "needs_work"
 }

@@ -1,0 +1,34 @@
+{
+  "title": "CI workflow for services/appointment",
+  "description": "Split from gap-025-appointment-chart-followups. No CI workflow builds and publishes ghcr.io/rohekood/appointment, so the appointment chart cannot be enabled with a real image. Add .github/workflows/appointment-ci.yml on _service-ci-template.yml, the way shopping-cart-ci.yml does. This touches .github/workflows/, a humanMergePaths entry, so a human must merge the PR. Follows the shape of gap-002-order-management-ci.",
+  "status": "open",
+  "milestone": "M5",
+  "area": ".github/workflows",
+  "depends_on": [
+    "gap-025-appointment-chart",
+    "release-pipeline-remaining-services-followups"
+  ],
+  "checklist": [
+    {
+      "step": "appointment-ci.yml on _service-ci-template.yml modelled on shopping-cart-ci.yml (paths filter), delivered by release-pipeline-remaining-services; actionlint clean",
+      "done": true
+    },
+    {
+      "step": "After the first real merge to main that touches pkg/ or services/appointment, the appointment workflow ran green, cut appointment-v1.0.0 and pushed ghcr.io/rohekood/appointment:<tag> (verified in release-pipeline-remaining-services-followups)",
+      "done": false
+    },
+    {
+      "step": "harness:validate-task-board passes",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T23:32:06Z",
+      "recorded_by": "task-worker",
+      "decision": "Workflow file delivered by release-pipeline-remaining-services; 'runs green' left open",
+      "rationale": "appointment-ci.yml was added with the other 21 services in release-pipeline-remaining-services. The workflows never ran on PR #1011 (path filters and task/ branch), so 'runs green' is not demonstrated and stays unticked until the first real merge; pr-decision reopened this task for that reason (board rule: never tick an item without its deliverable)."
+    }
+  ]
+}

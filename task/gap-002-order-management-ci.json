@@ -1,0 +1,34 @@
+{
+  "title": "CI workflow for services/order-management",
+  "description": "Split from gap-002-order-management-step-followups. services/order-management has no per-service CI workflow, unlike pocv-ci.yml and shopping-cart-ci.yml built on _service-ci-template.yml. Add .github/workflows/order-management-ci.yml the same way. This touches .github/workflows/, a humanMergePaths entry, so a human must merge the PR.",
+  "status": "open",
+  "milestone": "M2",
+  "area": ".github/workflows",
+  "depends_on": [
+    "gap-002-order-management-step",
+    "release-pipeline-remaining-services-followups"
+  ],
+  "checklist": [
+    {
+      "step": "order-management-ci.yml on _service-ci-template.yml modelled on shopping-cart-ci.yml (paths filter), delivered by release-pipeline-remaining-services; actionlint clean",
+      "done": true
+    },
+    {
+      "step": "After the first real merge to main that touches pkg/ or services/order-management, the order-management workflow ran green, cut order-management-v1.0.0 and pushed ghcr.io/rohekood/order-management:<tag> (verified in release-pipeline-remaining-services-followups)",
+      "done": false
+    },
+    {
+      "step": "harness:validate-task-board passes",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T23:32:06Z",
+      "recorded_by": "task-worker",
+      "decision": "Workflow file delivered by release-pipeline-remaining-services; 'runs green' left open",
+      "rationale": "order-management-ci.yml was added with the other 21 services in release-pipeline-remaining-services. The workflows never ran on PR #1011 (path filters and task/ branch), so 'runs green' is not demonstrated and stays unticked until the first real merge; pr-decision reopened this task for that reason (board rule: never tick an item without its deliverable)."
+    }
+  ]
+}
