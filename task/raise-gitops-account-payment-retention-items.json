@@ -1,7 +1,7 @@
 {
   "title": "Raise tmf-gitops items for account-payment retention settings (financial year end, time zone, months, interval)",
   "description": "The account-payment chart 0.8.0 exposes env.retentionMonths, env.retentionInterval, env.financialYearEnd and env.financialYearTimezone (ACCOUNT_PAYMENT_RETENTION_MONTHS, _RETENTION_INTERVAL, _FINANCIAL_YEAR_END, _FINANCIAL_YEAR_TIMEZONE). The deployment values are tmf-gitops work (on hold; gitops PRs are opened for the owner to merge) and this board must not edit tmf-gitops. The ERASURE_REF_KEY secret and the erasure queue are covered by raise-gitops-account-payment-erasure-items.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "tmf-gitops",
   "depends_on": [
@@ -16,5 +16,18 @@
       "step": "When billing-invoicing gets an invoice retention job (real-gdpr-erasure-account-payment-shared-followups), set its financial-year values to the same value",
       "done": false
     }
-  ]
+  ],
+  "stage": "in_review",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T20:51:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Raised the retention values as a new tmf-gitops board task, enable-account-payment-retention (tmf-gitops PR #38, https://github.com/rohekood/tmf-gitops/pull/38, board-only, owner merges). Both checklist items stay unticked until that task is on tmf-gitops main and its manifests are done.",
+      "rationale": "Checked tmf-gitops origin/main and open PRs on 2027-01-01: task/enable-account-payment.json exists but sets no retention or financial-year values (it covers topology, secret, image, network policy), so no task covered them; a duplicate was avoided by depending the new task on enable-account-payment. The financial year end is an open owner question (real-account-payment-financial-year-end-owner), so the new task does not invent it and waits for that answer; retentionMonths stays 84 (owner: 7 years from the end of the financial year). Both items ask for manifest values, not for a board task, so they cannot be ticked from the raise alone. The erasure items (ERASURE_REF_KEY, erasure queue) stay with raise-gitops-account-payment-erasure-items. Rejected: adding the values to enable-account-payment (another board's task, more churn on a humanMergePath PR) and ticking on PR #38, which is unmerged."
+    }
+  ],
+  "git": {
+    "branch": "task/raise-gitops-account-payment-retention-items",
+    "pushed_at": "2027-01-01T20:51:28Z"
+  }
 }
