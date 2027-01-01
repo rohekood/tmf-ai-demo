@@ -41,5 +41,11 @@
       "rationale": "Verified on tmf-gitops origin/main (ad359f5): task/enable-order-management.json lists the q.order.management bindings for cmd.order.management.hold and .review (RabbitMQ step) and the README step documenting how an operator runs scripts/review-held-order.sh (RABBITMQ_MGMT_URL and management credentials or a port-forward). Instructions say to link an existing task instead of duplicating; a second gitops task would duplicate it. No open tmf-gitops PR carries the manifests yet, so the link-and-close item cannot be ticked."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/raise-gitops-credit-referral-review",
+    "pr_number": 1134,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1134",
+    "pushed_at": "2027-01-01T16:05:37Z"
+  }
 }
