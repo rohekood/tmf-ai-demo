@@ -37,5 +37,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Comment/doc-only diff verified: non-comment Go lines unchanged, gofmt/go vet/golangci-lint clean on both packages. Payloads match order-management usecase/order.go (held, reviewed, cancelled all publish customerId) and docs/interfaces/order-management.json. Both checklist items met. CI was pending at review time; no executable code changed. One non-blocking finding (comment line wrap) filed as gap-025-order-management-customer-id-on-order-events-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:42:56Z",
+    "verdict": "merge",
+    "notes": "Verified diff vs merge-base changes only Go comments and one doc line (no non-comment Go lines). gofmt, go vet, golangci-lint clean on services/order-management and services/pocv; board validator clean. Held/reviewed/cancelled payloads in order-management usecase/order.go all publish customerId, matching the documented payloads. Decisions append-only, both checklist items met as worded, timestamps ordered, follow-up task well formed. CI not awaited (no executable change)."
   }
 }
