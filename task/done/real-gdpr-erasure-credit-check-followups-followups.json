@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-gdpr-erasure-credit-check-followups review",
   "description": "Non-blocking findings from the review of PR 1041 (task real-gdpr-erasure-credit-check-followups).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/credit-check",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T13:20:00Z",
@@ -47,5 +46,12 @@
     "pr_number": 1097,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1097",
     "pushed_at": "2027-01-01T13:24:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T13:22:44Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1097",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs only. Exemption verified in a throwaway postgres:16: an open transaction holding a row insert that fires a trigger calling f() did not block CREATE OR REPLACE FUNCTION + GRANT EXECUTE under lock_timeout 2s (0.6 s). customer-management ignores outcome for completion (MissingServices checks keys only). check-external-doc-citations ok (253), JSON valid, pkg/erasure and customer-management privacy tests pass."
   }
 }
