@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from pkg-rabbitmq-orphan-ack-test-flake-followups-followups review",
   "description": "Non-blocking findings from the review of PR #1103 (https://github.com/rohekood/tmf-ai-demo/pull/1103), parent task pkg-rabbitmq-orphan-ack-test-flake-followups-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "TestConsumer_CloseFromItsOwnHandlerWaitsTheWholeGraceThenReturns (pkg/rabbitmq/consumer_shutdown_integration_test.go) asserts d < grace+1s; on a heavily loaded host the time.Since after Close (channel close round trip) could exceed that. Loosen the upper bound (e.g. grace+5s, still far below waitFor) or assert only that it returned",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "in_review",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T19:10:58Z",
+      "recorded_by": "task-worker",
+      "decision": "Upper bound loosened from grace+1s to grace+3s.",
+      "rationale": "A hang is still caught by the waitFor (5s) select timeout, and early return by the GreaterOrEqual grace assertion; grace+5s was rejected because it would exceed the select timeout and never be the binding assertion."
     }
   ]
 }

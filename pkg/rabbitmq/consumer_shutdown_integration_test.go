@@ -182,7 +182,7 @@ func TestConsumer_CloseFromItsOwnHandlerWaitsTheWholeGraceThenReturns(t *testing
 	select {
 	case d := <-took:
 		assert.GreaterOrEqual(t, d, grace, "Close inside the handler waits for itself for the whole grace")
-		assert.Less(t, d, grace+time.Second, "the wait is bounded, not a deadlock")
+		assert.Less(t, d, grace+3*time.Second, "the wait is bounded, not a deadlock")
 	case <-time.After(waitFor):
 		t.Fatal("Close called from the consumer's own handler never returned")
 	}
