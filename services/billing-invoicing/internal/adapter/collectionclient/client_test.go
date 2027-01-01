@@ -26,7 +26,8 @@ type tokens struct {
 
 func (s *tokens) Token(context.Context) (string, error) { return s.token, s.err }
 
-var charge = domain.CollectionCharge{CustomerID: "cust-1", BillID: "b-1", Currency: "EUR", Amount: 3630}
+var charge = domain.CollectionCharge{CustomerID: "cust-1", BillID: "b-1", Currency: "EUR", Amount: 3630,
+	BillIssuedAt: time.Date(2026, 12, 10, 8, 0, 0, 0, time.FixedZone("EET", 2*3600))}
 
 func serve(t *testing.T, status int, body string, seen *http.Request, seenBody *string) *collectionclient.Client {
 	t.Helper()
@@ -56,8 +57,8 @@ func TestCollect_AskForTheBillWithTheServicesTokenAndNoPaymentMethod(t *testing.
 	assert.Equal(t, collectionclient.Path, req.URL.Path)
 	assert.Equal(t, "Bearer service-token", req.Header.Get("Authorization"))
 	assert.Equal(t, "corr-1", req.Header.Get(rabbitmq.HeaderCorrelationID))
-	assert.JSONEq(t, `{"customerId":"cust-1","bill":{"id":"b-1"},"amount":{"unit":"EUR","value":36.30}}`, body,
-		"customer, bill and amount: never a payment method")
+	assert.JSONEq(t, `{"customerId":"cust-1","bill":{"id":"b-1"},"billIssuedAt":"2026-12-10T06:00:00Z","amount":{"unit":"EUR","value":36.30}}`, body,
+		"customer, bill, the time it was issued and amount: never a payment method")
 }
 
 func TestCollect_TheAnswersOfAccountPayment(t *testing.T) {
@@ -75,6 +76,9 @@ func TestCollect_TheAnswersOfAccountPayment(t *testing.T) {
 		"no payment method":   {409, `{"code":"noPaymentMethod"}`, domain.CollectionResult{Reason: domain.CollectNoPaymentMethod}},
 		"no account":          {422, `{"code":"unknownAccount"}`, domain.CollectionResult{Reason: domain.CollectNoBillingAccount}},
 		"account not active":  {422, `{"code":"accountNotActive"}`, domain.CollectionResult{Reason: domain.CollectAccountNotActive}},
+		"no consent":          {409, `{"code":"noConsent"}`, domain.CollectionResult{NotCharged: true, Reason: domain.CollectNoConsent}},
+		"consent withdrawn":   {409, `{"code":"consentWithdrawn"}`, domain.CollectionResult{NotCharged: true, Reason: domain.CollectConsentWithdrawn}},
+		"consent after bill":  {409, `{"code":"consentAfterBill"}`, domain.CollectionResult{NotCharged: true, Reason: domain.CollectConsentAfterBill}},
 		"key reused":          {422, `{"code":"idempotencyKeyReused"}`, domain.CollectionResult{Reason: domain.CollectRejected}},
 		"bad request":         {400, `{"code":"badRequest"}`, domain.CollectionResult{Reason: domain.CollectRejected}},
 	} {

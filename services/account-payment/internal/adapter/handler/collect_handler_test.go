@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -19,7 +20,7 @@ import (
 
 const (
 	collectBillID = "22222222-2222-2222-2222-222222222222"
-	collectBody   = `{"customerId":"cust-1","bill":{"id":"` + collectBillID + `"},"amount":{"unit":"EUR","value":"36.30"}}`
+	collectBody   = `{"customerId":"cust-1","bill":{"id":"` + collectBillID + `"},"billIssuedAt":"2026-12-10T08:00:00+02:00","amount":{"unit":"EUR","value":"36.30"}}`
 )
 
 type collectFixture struct {
@@ -82,7 +83,8 @@ func TestCollectChargesTheBill(t *testing.T) {
 	rec := f.do(t, f.service(), http.MethodPost, collectBody)
 
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
-	assert.Equal(t, domain.CollectRequest{CustomerID: "cust-1", BillID: collectBillID, Currency: "EUR", AmountMinor: 3630}, f.stub.gotCollect)
+	assert.Equal(t, domain.CollectRequest{CustomerID: "cust-1", BillID: collectBillID, Currency: "EUR", AmountMinor: 3630,
+		BillIssuedAt: time.Date(2026, 12, 10, 6, 0, 0, 0, time.UTC)}, f.stub.gotCollect)
 	assert.Equal(t, "billing-invoicing", audituser.FromContext(f.stub.gotCollectCtx, "fallback"))
 	assert.Equal(t, PaymentPath+"/p1", rec.Header().Get("Location"))
 	assert.Empty(t, rec.Header().Get(ReplayedHeader))
@@ -107,19 +109,23 @@ func TestCollectRefusals(t *testing.T) {
 		status int
 		code   string
 	}{
-		"not json":      {"{not json", nil, 400, "badRequest"},
-		"unknown field": {`{"customerId":"c","bill":{"id":"b"},"amount":{"unit":"EUR","value":"1"},"x":1}`, nil, 400, "badRequest"},
-		"no customer":   {`{"bill":{"id":"b"},"amount":{"unit":"EUR","value":"1"}}`, nil, 400, "badRequest"},
-		"no bill":       {`{"customerId":"c","amount":{"unit":"EUR","value":"1"}}`, nil, 400, "badRequest"},
-		"no amount":     {`{"customerId":"c","bill":{"id":"b"}}`, nil, 400, "badRequest"},
-		"bad amount":    {`{"customerId":"c","bill":{"id":"b"},"amount":{"unit":"EUR","value":"0"}}`, nil, 400, "badRequest"},
-		"invalid":       {collectBody, domain.ErrInvalid, 400, "badRequest"},
-		"no account":    {collectBody, domain.ErrUnknownAccount, 422, "unknownAccount"},
-		"not active":    {collectBody, domain.ErrAccountNotActive, 422, "accountNotActive"},
-		"key reused":    {collectBody, domain.ErrKeyReused, 422, "idempotencyKeyReused"},
-		"no method":     {collectBody, domain.ErrNoPaymentMethod, 409, "noPaymentMethod"},
-		"timed out":     {collectBody, context.DeadlineExceeded, 503, "unavailable"},
-		"gateway/db":    {collectBody, errors.New("payment gateway: down"), 500, "internalError"},
+		"not json":       {"{not json", nil, 400, "badRequest"},
+		"unknown field":  {`{"customerId":"c","bill":{"id":"b"},"billIssuedAt":"2026-12-10T08:00:00Z","amount":{"unit":"EUR","value":"1"},"x":1}`, nil, 400, "badRequest"},
+		"no customer":    {`{"bill":{"id":"b"},"billIssuedAt":"2026-12-10T08:00:00Z","amount":{"unit":"EUR","value":"1"}}`, nil, 400, "badRequest"},
+		"no bill":        {`{"customerId":"c","billIssuedAt":"2026-12-10T08:00:00Z","amount":{"unit":"EUR","value":"1"}}`, nil, 400, "badRequest"},
+		"no amount":      {`{"customerId":"c","bill":{"id":"b"},"billIssuedAt":"2026-12-10T08:00:00Z"}`, nil, 400, "badRequest"},
+		"no issue time":  {`{"customerId":"c","bill":{"id":"b"},"amount":{"unit":"EUR","value":"1"}}`, nil, 400, "badRequest"},
+		"no consent":     {collectBody, domain.ErrNoConsent, 409, "noConsent"},
+		"withdrawn":      {collectBody, domain.ErrConsentWithdrawn, 409, "consentWithdrawn"},
+		"after the bill": {collectBody, domain.ErrConsentAfterBill, 409, "consentAfterBill"},
+		"bad amount":     {`{"customerId":"c","bill":{"id":"b"},"billIssuedAt":"2026-12-10T08:00:00Z","amount":{"unit":"EUR","value":"0"}}`, nil, 400, "badRequest"},
+		"invalid":        {collectBody, domain.ErrInvalid, 400, "badRequest"},
+		"no account":     {collectBody, domain.ErrUnknownAccount, 422, "unknownAccount"},
+		"not active":     {collectBody, domain.ErrAccountNotActive, 422, "accountNotActive"},
+		"key reused":     {collectBody, domain.ErrKeyReused, 422, "idempotencyKeyReused"},
+		"no method":      {collectBody, domain.ErrNoPaymentMethod, 409, "noPaymentMethod"},
+		"timed out":      {collectBody, context.DeadlineExceeded, 503, "unavailable"},
+		"gateway/db":     {collectBody, errors.New("payment gateway: down"), 500, "internalError"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newCollectFixture(t)

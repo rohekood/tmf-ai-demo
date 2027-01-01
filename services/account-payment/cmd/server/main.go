@@ -304,11 +304,12 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	defer func() { _ = sup.Close() }()
 
 	// One HTTP server: the TMF666 and TMF676 APIs under /tmf-api/ (open, but for the operator's refund
-	// route, which needs a token with payment:refund:any), the probes everywhere else
+	// route, which needs a token with payment:refund:any, the bill collection and the consent routes, which
+	// need their own scopes), the probes everywhere else
 	// (/healthz is liveness, /readyz and /health report the database and the supervisor's current
 	// broker connection).
 	root := http.NewServeMux()
-	root.Handle("/tmf-api/", handler.NewRestHandler(uc, handler.WithOperatorRefund(authn), handler.WithBillCollection(authn)).Handler())
+	root.Handle("/tmf-api/", handler.NewRestHandler(uc, handler.WithOperatorRefund(authn), handler.WithBillCollection(authn), handler.WithRecurringConsent(authn)).Handler())
 	root.Handle("/", health.New(sqlDB.PingContext, sup.Conn).WithConsumers(sup.ConsumersHealthy).Handler())
 	server, err := listenProbes(":"+port, root)
 	if err != nil {

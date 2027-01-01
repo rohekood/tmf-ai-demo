@@ -387,6 +387,13 @@ type fakeRating struct {
 	refused, calls int
 }
 
+// served returns how many requests were refused and how many charge reads were served.
+func (f *fakeRating) served() (refused, calls int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.refused, f.calls
+}
+
 func (f *fakeRating) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

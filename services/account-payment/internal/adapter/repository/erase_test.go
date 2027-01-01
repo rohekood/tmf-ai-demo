@@ -77,6 +77,7 @@ type seeded struct {
 	customer string
 	account  domain.Account
 	payments []domain.Payment
+	consent  domain.Consent
 }
 
 func seed(t *testing.T, db *gorm.DB, customer string) seeded {
@@ -95,6 +96,9 @@ func seed(t *testing.T, db *gorm.DB, customer string) seeded {
 		require.NoError(t, err)
 		s.payments = append(s.payments, p)
 	}
+	s.consent, _, err = repo.SaveConsent(ctx, domain.NewConsent(uuid.NewString(), acc.ID, domain.ConsentRequest{
+		PaymentMethodRef: "tok_ada_" + customer, TextVersion: "recurring-charge-v1", Channel: domain.ChannelWeb, OrderID: "order-ada"}, t0))
+	require.NoError(t, err)
 	headers := `{"X-User-ID":"` + customer + `"}`
 	for _, row := range []struct {
 		status  repository.OutboxEventStatus
@@ -127,6 +131,13 @@ type storedPayment struct {
 	PaymentMethodID, Name, Description, RequestHash, Status, GatewayReference string
 	AmountMinor                                                               int64
 	PaymentDate                                                               time.Time
+}
+
+func readConsent(t *testing.T, db *gorm.DB, id string) repository.ConsentTable {
+	t.Helper()
+	var c repository.ConsentTable
+	require.NoError(t, db.First(&c, "id = ?", id).Error)
+	return c
 }
 
 func readPayment(t *testing.T, db *gorm.DB, id string) storedPayment {
@@ -183,6 +194,25 @@ func TestEraseCustomerAnonymisesTheRecordsAndKeepsTheMoney(t *testing.T) {
 	}
 	assert.NotEqual(t, before.RequestHash, readPayment(t, db, s.payments[1].ID).RequestHash)
 
+	// The consent stays as the proof of the agreement, without the token.
+	kept := readConsent(t, db, s.consent.ID)
+	assert.Equal(t, "erased:"+s.consent.ID, kept.PaymentMethodRef)
+	assert.Equal(t, "recurring-charge-v1", kept.TextVersion)
+	assert.Equal(t, "order-ada", kept.OrderID)
+	assert.Equal(t, domain.ChannelWeb, kept.Channel)
+	assert.True(t, s.consent.GivenAt.Equal(kept.GivenAt))
+	assert.Equal(t, "tok_ada_"+other.customer, readConsent(t, db, other.consent.ID).PaymentMethodRef, "another customer's consent is untouched")
+	var consentLeak int64
+	require.NoError(t, db.Raw(`SELECT count(*) FROM audit.logged_actions WHERE table_name = 'recurring_payment_consents'
+		AND coalesce(new_data, original_data)->>'id' = ? AND (original_data::text ~ 'tok_ada' OR new_data::text ~ 'tok_ada' OR user_name = ?)`,
+		s.consent.ID, customer).Scan(&consentLeak).Error)
+	assert.Zero(t, consentLeak, "the audit copies of the consent hold no token and no customer actor")
+	var consentAudit int64
+	require.NoError(t, db.Raw(`SELECT count(*) FROM audit.logged_actions WHERE table_name = 'recurring_payment_consents'
+		AND coalesce(new_data, original_data)->>'id' = ? AND coalesce(new_data, original_data)->>'redacted' = 'true'
+		AND coalesce(new_data, original_data)->>'text_version' = 'recurring-charge-v1'`, s.consent.ID).Scan(&consentAudit).Error)
+	assert.Positive(t, consentAudit, "what the consent proves stays in the audit trail")
+
 	// Another customer is untouched.
 	assert.Equal(t, otherAccount, readAccount(t, db, other.account.ID))
 	assert.Equal(t, otherPayment, readPayment(t, db, other.payments[0].ID))
@@ -228,6 +258,7 @@ func TestEraseCustomerAnonymisesTheRecordsAndKeepsTheMoney(t *testing.T) {
 	assert.Equal(t, erasure.OutcomeErased, got[0].Outcome)
 	assert.EqualValues(t, 1, got[0].Counts["billing_accounts"])
 	assert.EqualValues(t, 2, got[0].Counts["payments"])
+	assert.EqualValues(t, 1, got[0].Counts["recurring_payment_consents"])
 	assert.Positive(t, got[0].Counts["audit.logged_actions"])
 	assert.EqualValues(t, 3, got[0].Counts["outbox_events"])
 	var raw, status string
@@ -349,6 +380,44 @@ func TestACreateRacingTheEraseNeverLeavesAnAccountOfTheCustomer(t *testing.T) {
 	}
 }
 
+func TestEraseKeepsEveryConsentOfAnAccountWithSeveralMethods(t *testing.T) {
+	db := setupDB(t)
+	customer := "cust-" + uuid.NewString()
+	s := seed(t, db, customer)
+	repo := repository.NewRepository(db, repository.WithErasureKeys(testKeys(t)))
+	ctx := context.Background()
+	save := func(ref, order string) domain.Consent {
+		c, _, err := repo.SaveConsent(ctx, domain.NewConsent(uuid.NewString(), s.account.ID, domain.ConsentRequest{
+			PaymentMethodRef: ref, TextVersion: "recurring-charge-v1", Channel: domain.ChannelWeb, OrderID: order}, t0))
+		require.NoError(t, err)
+		return c
+	}
+	// Two cards, one text version, no order: standing side by side until the tokens are replaced.
+	first, second := save("tok_first_"+customer, ""), save("tok_second_"+customer, "")
+	third := save("tok_first_"+customer, "") // the first card again: the same consent, not a new row
+	require.Equal(t, first.ID, third.ID)
+	withdrawn := save("tok_third_"+customer, "")
+	ok, err := repo.WithdrawConsent(ctx, withdrawn.ID, t0)
+	require.NoError(t, err)
+	require.True(t, ok)
+	withdrawnAgain := save("tok_third_"+customer, "") // a withdrawn card may be agreed again
+	require.NotEqual(t, withdrawn.ID, withdrawnAgain.ID)
+
+	require.NoError(t, newEraser(t, db).EraseCustomer(ctx, customer))
+
+	ids := []string{s.consent.ID, first.ID, second.ID, withdrawn.ID, withdrawnAgain.ID}
+	seen := map[string]bool{}
+	for _, id := range ids {
+		got := readConsent(t, db, id)
+		assert.Equal(t, "erased:"+id, got.PaymentMethodRef, "each proof row stays, without its token")
+		assert.Equal(t, "recurring-charge-v1", got.TextVersion)
+		seen[got.PaymentMethodRef] = true
+	}
+	assert.Len(t, seen, len(ids))
+	require.NoError(t, newEraser(t, db).EraseCustomer(ctx, customer), "erasing again changes nothing")
+	assert.Equal(t, "erased:"+first.ID, readConsent(t, db, first.ID).PaymentMethodRef)
+}
+
 func TestEraseRollsBackEverythingWhenAStatementFails(t *testing.T) {
 	for name, fail := range map[string]func(*testing.T, *gorm.DB){
 		"identity":       func(t *testing.T, db *gorm.DB) { failWhen(t, db, "raw", "set_config") },
@@ -357,10 +426,13 @@ func TestEraseRollsBackEverythingWhenAStatementFails(t *testing.T) {
 		"outbox payload": func(t *testing.T, db *gorm.DB) { failWhen(t, db, "raw", `'{"redacted": true}'`) },
 		"account lookup": func(t *testing.T, db *gorm.DB) { failRow(t, db, "lower(customer_id)") },
 		"payments":       func(t *testing.T, db *gorm.DB) { failWhen(t, db, "raw", "UPDATE payments SET payment_method_id") },
-		"accounts":       func(t *testing.T, db *gorm.DB) { failWhen(t, db, "raw", "UPDATE billing_accounts SET customer_id") },
-		"audit":          func(t *testing.T, db *gorm.DB) { failRow(t, db, "audit.redact_subject") },
-		"ledger":         func(t *testing.T, db *gorm.DB) { failWhen(t, db, "raw", "INSERT INTO erased_customers") },
-		"confirmation":   func(t *testing.T, db *gorm.DB) { failWhen(t, db, "create", "outbox_events") },
+		"consents": func(t *testing.T, db *gorm.DB) {
+			failWhen(t, db, "raw", "UPDATE recurring_payment_consents SET payment_method_ref")
+		},
+		"accounts":     func(t *testing.T, db *gorm.DB) { failWhen(t, db, "raw", "UPDATE billing_accounts SET customer_id") },
+		"audit":        func(t *testing.T, db *gorm.DB) { failRow(t, db, "audit.redact_subject") },
+		"ledger":       func(t *testing.T, db *gorm.DB) { failWhen(t, db, "raw", "INSERT INTO erased_customers") },
+		"confirmation": func(t *testing.T, db *gorm.DB) { failWhen(t, db, "create", "outbox_events") },
 	} {
 		t.Run(name, func(t *testing.T) {
 			db := setupDB(t)
@@ -373,6 +445,7 @@ func TestEraseRollsBackEverythingWhenAStatementFails(t *testing.T) {
 			require.ErrorIs(t, err, errInjected)
 			assert.Equal(t, customer, readAccount(t, db, s.account.ID).CustomerID, "nothing is half erased")
 			assert.NotEqual(t, "erased", readPayment(t, db, s.payments[0].ID).PaymentMethodID)
+			assert.NotEqual(t, "erased", readConsent(t, db, s.consent.ID).PaymentMethodRef)
 			var ledger bool
 			require.NoError(t, db.Raw(erasure.LedgerCheckSQL, testKeys(t).CustomerRef(customer)).Scan(&ledger).Error)
 			assert.False(t, ledger)
@@ -449,6 +522,9 @@ func TestPurgeErasedDeletesOnlyWhatTheLegalPeriodNoLongerCovers(t *testing.T) {
 	assert.GreaterOrEqual(t, res.Accounts, int64(1))
 
 	assert.False(t, exists(t, db, "billing_accounts", allOld.account.ID))
+	assert.False(t, exists(t, db, "recurring_payment_consents", allOld.consent.ID), "the consent goes with its account")
+	assert.True(t, exists(t, db, "recurring_payment_consents", mixed.consent.ID), "the account is kept for a payment, and so is the proof")
+	assert.True(t, exists(t, db, "recurring_payment_consents", live.consent.ID))
 	for _, p := range allOld.payments {
 		assert.False(t, exists(t, db, "payments", p.ID))
 	}
@@ -499,20 +575,27 @@ func TestTheMigrationsAreTheKitsTemplates(t *testing.T) {
 	lossy := read("000008_erased_customers.down.sql")
 	assert.True(t, strings.HasPrefix(lossy, "-- LOSSY:"), "a down file that drops data says so (MIGRATIONS.md s.4)")
 	assert.Equal(t, down, lossy[strings.Index(lossy, "\n")+1:])
-	auditUp, auditDown, err := erasure.AuditRedactMigration(auditRedactConfig())
+	auditUp9, auditDown, err := erasure.AuditRedactMigration(auditRedactConfigV9())
 	require.NoError(t, err)
-	assert.Equal(t, auditUp, read("000009_audit_redact_subject.up.sql"))
+	assert.Equal(t, auditUp9, read("000009_audit_redact_subject.up.sql"))
 	assert.Equal(t, auditDown, read("000009_audit_redact_subject.down.sql"))
+	auditUp, _, err := erasure.AuditRedactMigration(auditRedactConfig())
+	require.NoError(t, err)
+	assert.Equal(t, auditUp, read("000012_audit_redact_consents.up.sql"), "the consents table joins the whitelist in its own migration")
+	assert.Equal(t, auditUp9, read("000012_audit_redact_consents.down.sql"), "rolling back restores the earlier whitelist")
 	assert.Contains(t, auditUp, "PseudonymiseActor is on", "the customer's own writes carry the customer id as the actor")
 	for _, f := range []string{"000010_billing_account_erased_at.up.sql", "000010_billing_account_erased_at.down.sql"} {
 		assert.Contains(t, read(f), "SET LOCAL lock_timeout", "DDL on a live table fails fast (MIGRATIONS.md s.3)")
 	}
 	assert.True(t, strings.HasPrefix(read("000010_billing_account_erased_at.down.sql"), "-- LOSSY:"))
+	for _, f := range []string{"000011_recurring_payment_consents.up.sql", "000011_recurring_payment_consents.down.sql"} {
+		assert.Contains(t, read(f), "SET LOCAL lock_timeout", "DDL on a live schema fails fast (MIGRATIONS.md s.3)")
+	}
+	assert.True(t, strings.HasPrefix(read("000011_recurring_payment_consents.down.sql"), "-- LOSSY:"))
 }
 
-// auditRedactConfig is what this service decides about the audit redaction: what a redacted row keeps.
-// A payment's audit rows are found by the account id (the table has no customer id).
-func auditRedactConfig() erasure.AuditRedactConfig {
+// auditRedactConfigV9 is the whitelist migration 000009 was rendered from (before the consents table).
+func auditRedactConfigV9() erasure.AuditRedactConfig {
 	return erasure.AuditRedactConfig{
 		AppRole: "CURRENT_USER", PseudonymiseActor: true,
 		Tables: []erasure.AuditTable{
@@ -523,11 +606,20 @@ func auditRedactConfig() erasure.AuditRedactConfig {
 	}
 }
 
+// auditRedactConfig is what this service decides about the audit redaction: what a redacted row keeps.
+// A payment's and a consent's audit rows are found by the account id (the tables have no customer id).
+func auditRedactConfig() erasure.AuditRedactConfig {
+	cfg := auditRedactConfigV9()
+	cfg.Tables = append(cfg.Tables, erasure.AuditTable{Name: "recurring_payment_consents", IDKeys: []string{"account_id"},
+		Keep: []string{"id", "text_version", "channel", "order_id", "given_at", "withdrawn_at", "created_at", "updated_at"}})
+	return cfg
+}
+
 // The whitelists keep every column except the personal ones: a column added later must be decided
 // here, not leak into a redacted audit row by default.
 func TestAuditWhitelistCoversTheNonPersonalColumns(t *testing.T) {
 	db := setupDB(t)
-	up, err := os.ReadFile(filepath.Join(migrationsDir, "000009_audit_redact_subject.up.sql"))
+	up, err := os.ReadFile(filepath.Join(migrationsDir, "000012_audit_redact_consents.up.sql"))
 	require.NoError(t, err)
 	start := strings.Index(string(up), "$cfg$") + len("$cfg$")
 	end := strings.Index(string(up)[start:], "$cfg$") + start
@@ -537,8 +629,9 @@ func TestAuditWhitelistCoversTheNonPersonalColumns(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(up[start:end], &cfg))
 	dropped := map[string]map[string]bool{
-		"billing_accounts": {"name": true, "description": true},
-		"payments":         {"name": true, "description": true, "payment_method_id": true, "request_hash": true},
+		"billing_accounts":           {"name": true, "description": true},
+		"payments":                   {"name": true, "description": true, "payment_method_id": true, "request_hash": true},
+		"recurring_payment_consents": {"payment_method_ref": true},
 	}
 	for table, personal := range dropped {
 		var cols []string
@@ -548,7 +641,7 @@ func TestAuditWhitelistCoversTheNonPersonalColumns(t *testing.T) {
 			kept[k] = true
 		}
 		for _, c := range cols {
-			if c == "customer_id" || (table == "payments" && c == "account_id") {
+			if c == "customer_id" || (table != "billing_accounts" && c == "account_id") {
 				assert.True(t, kept[c], "the id key is kept, as the tombstone")
 				continue
 			}

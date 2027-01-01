@@ -453,6 +453,9 @@ type CollectRequest struct {
 	Currency string
 	// AmountMinor is the amount due in the minor unit of Currency.
 	AmountMinor int64
+	// BillIssuedAt is when the bill was issued: the customer's consent must have been given at or
+	// before it (ConsentFor), so a bill issued before the customer agreed is never charged.
+	BillIssuedAt time.Time
 }
 
 // Validate refuses a collection that no gateway should see.
@@ -462,6 +465,9 @@ func (r CollectRequest) Validate() error {
 	}
 	if !isUUID(r.BillID) {
 		return invalid("the customer bill reference must be a UUID")
+	}
+	if r.BillIssuedAt.IsZero() {
+		return invalid("the time the bill was issued is required")
 	}
 	return nil
 }
