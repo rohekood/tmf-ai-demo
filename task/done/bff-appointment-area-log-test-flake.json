@@ -1,0 +1,56 @@
+{
+  "title": "Fix the flaky TestAppointment_NeverLogsTheCallersArea in the bff",
+  "description": "CI on PR #1016 (which does not touch the bff) failed once on TestAppointment_NeverLogsTheCallersArea (services/self-service/bff/internal/transport/http/me_appointment_handlers_test.go); a rerun passed. The failing log (run 53068668747, attempt 1) shows the assertion fired on the postcode probe \"99999\" matching a digit run inside the slog JSON 'time' field (\"...49.029999957Z\"), not on any caller data. Same class as the payment-method flake fixed in PR #1020 (random or clock-derived text in the captured log matching the forbidden string). The random correlation_id (uuid) can match in the same way. The fix must keep the privacy assertion as strong: the whole log line, minus only the generated time and correlation_id attributes, is still searched for the caller's area.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/self-service/bff",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Root cause shown from the CI log: run 53068668747 attempt 1 failed with the logs containing \"99999\" in the time field of a 'bad request' record.",
+      "done": true
+    },
+    {
+      "step": "Fix in me_appointment_handlers_test.go: capture the logs with the generated time and correlation_id attributes removed, and keep searching every other byte of every record for both \"secret\" and \"99999\" (no probe dropped, no field of caller data exempted).",
+      "done": true
+    },
+    {
+      "step": "Proof: go test -race -count=200 -run TestAppointment_NeverLogsTheCallersArea passes, and a mutation that logs the area in the handler still makes the test fail (then reverted).",
+      "done": true
+    },
+    {
+      "step": "bff tests (split by package, -race -p 1 -count=1), COVERAGE_MODULES=services/self-service/bff scripts/coverage-gate.sh go at 100%, golangci-lint, gofmt, go vet, scripts/check-modules-standalone.sh and the task board validation pass.",
+      "done": true
+    },
+    {
+      "step": "Narrow captureLogsWithoutGeneratedFields in me_appointment_handlers_test.go so it is as strong as the original captureLogs for caller data: in ReplaceAttr drop the attribute keyed time only when its value is slog.KindTime (the record's own timestamp), and drop correlation_id only when its value parses as a uuid (uuid.Parse); a top-level attribute keyed time or correlation_id carrying any other value (e.g. slog.Error(..., \"time\", \"Tallinn-secret-city\")) must stay in the captured log. Proof: that mutation in the handler makes TestAppointment_NeverLogsTheCallersArea fail (then reverted), -race -count=200 still passes.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T02:34:53Z",
+      "recorded_by": "task-worker",
+      "decision": "Test-only fix: a local capture helper drops the generated time and correlation_id attributes; the probes \"secret\" and \"99999\" are still searched in everything else.",
+      "rationale": "The failing match was the nanosecond timestamp, and a uuid can match the same way. Rejected: changing the probe to the longer \"99999-secret\" (weaker, would miss a postcode logged alone), and editing shared captureLogs (other tests read correlation_id). Production code is not at fault."
+    }
+  ],
+  "git": {
+    "branch": "task/bff-appointment-area-log-test-flake",
+    "pr_number": 1027,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1027",
+    "pushed_at": "2027-01-01T02:35:08Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T04:01:22Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1027",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2: the helper now drops top-level time only when slog.KindTime and correlation_id only when uuid.Parse accepts it; everything else (other values under those keys, nested groups, msg, level, error) stays searched. Mutations (time=area string, correlation_id=postcode, group named time carrying the probe) all fail the test. -race -count=200 passes; bff tests by package, coverage 100%, lint, vet, standalone modules, CI summary pass. One non-blocking item remains tracked in bff-appointment-area-log-test-flake-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T04:50:33Z",
+    "verdict": "merge",
+    "notes": "Head 89ced9fa. Re-ran myself: mutations (handler logs \"time\",<area> and \"correlation_id\",<postcode>) each fail TestAppointment_NeverLogsTheCallersArea, reverted; -race -count=200 of that test passes; bff tests per package pass under -race -p 1 (rabbitmq package failed once, passed on immediate re-run: known race tracked by bff-rabbitmq-debug-consumer-test-race); coverage gate 100%; golangci-lint 0 issues; go vet clean; check-modules-standalone ok; validate-task-board clean; CI incl. CI summary green. CI log of run 53068668747 was a different, green PR run so the original failure could not be re-read."
+  }
+}
