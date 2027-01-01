@@ -58,6 +58,8 @@ var (
 	// listenProbes binds the HTTP server; tests wrap it to learn the port the kernel assigned to
 	// a test port, instead of probing for a free port and racing other processes for it.
 	listenProbes = health.Listen
+	// openDB opens the database pool; tests wrap it to prove what runs before the connection.
+	openDB = gormpool.Open
 	// newPublisher builds the publisher of the erasure confirmations.
 	newPublisher = func(url string) (rabbitmq.Publisher, error) {
 		return rabbitmq.NewNamedPublisher(url, publisherConnection)
@@ -106,7 +108,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 
 	// 2. Database connection
-	db, err := gormpool.Open(gormPostgres.Open(dbURL), getEnv)
+	db, err := openDB(gormPostgres.Open(dbURL), getEnv)
 	if err != nil {
 		return fmt.Errorf("failed to connect to database: %w", err)
 	}
