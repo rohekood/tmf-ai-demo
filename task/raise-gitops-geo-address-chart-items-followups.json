@@ -1,0 +1,83 @@
+{
+  "title": "Follow-ups from raise-gitops-geo-address-chart-items: deliver the geo-address items on tmf-gitops",
+  "description": "Follow-up of raise-gitops-geo-address-chart-items. The items are on the tmf-gitops board as enable-geo-address (tmf-gitops PR #31, merged), but none of the manifests is on tmf-gitops main yet, so the parent hands every item off as MOVED to this task. The first seven items are the original items carried verbatim and unticked; the corrections where the original drifted (Secret name, queue arguments, RABBITMQ_PASSIVE_DECLARE, strict default true by owner decision, dev network policy, PR link) are separate items (a) to (f) after them. Tick an item only when its wording is met on tmf-gitops main. Related and not duplicated here: raise-gitops-geo-address-id-key-secret, raise-gitops-geo-address-rpc-queue-ttl, raise-gitops-geo-address-strict-default. Secrets go through SOPS in rainoko/enercon-gitops.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "raise-gitops-geo-address-chart-items"
+  ],
+  "checklist": [
+    {
+      "step": "Database tmf_geo_address_db and its role (as in scripts/db-init.sql); the service migrates its schema at start. The chart reads GEO_ADDRESS_DB_URL from tmf-secrets",
+      "done": false
+    },
+    {
+      "step": "Secret keys in tmf-secrets: GEO_ADDRESS_DB_URL (postgres://<role>:<password>@<host>:5432/tmf_geo_address_db, sslmode as the others) and GEO_ADDRESS_ID_KEY (a random secret of at least 16 bytes, never the public compose development literal; every replica reads the same value); RABBITMQ_URL already exists",
+      "done": false
+    },
+    {
+      "step": "RabbitMQ topology from scripts/rabbitmq/definitions.json: queue q.geo.address.rpc (durable, x-dead-letter-exchange q.geo.address.rpc.dlx), the exchange q.geo.address.rpc.dlx and the queue q.geo.address.rpc.dlq with its binding. The consumer binds ex.domain.market query.gis.geography.check itself, so no binding is needed for that. The user in RABBITMQ_URL needs configure/read/write on q.geo.address.rpc, write on the dlx and direct reply-to for the replies. Then run scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout>: nothing may be reported for geo-address",
+      "done": false
+    },
+    {
+      "step": "Values in clusters/dev/release/apps/tmf-platform.yaml: geo-address.enabled=true, geo-address.env.idKey.secretKey=GEO_ADDRESS_ID_KEY (the umbrella refuses to render without it) and mock-gis.enabled=false (the umbrella refuses both; remove the mock-gis release items); APP_ENV=production needs geo-address.env.gisAllowStandin=true while the stand-in GIS is the only provider. Its APIs are unauthenticated: expose them through no ingress or gateway mapping",
+      "done": false
+    },
+    {
+      "step": "Gazetteer: load the street coverage with scripts/seed/seed-gazetteer.sh against tmf_geo_address_db (operator step; without entries every served city gets ZONE_A / GPON, or is out of the footprint with geo-address.env.gazetteerStrict=true)",
+      "done": false
+    },
+    {
+      "step": "Enable networkPolicy for geo-address with the other charts (see raise-gitops-netpol-enablement-items): pin egress to Postgres and RabbitMQ; no ingress peer is needed (qualification asks over RabbitMQ)",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    },
+    {
+      "step": "Correction (a): the geo-address Secret is geo-address-secrets (keys GEO_ADDRESS_DB_URL, GEO_ADDRESS_ID_KEY, RABBITMQ_URL), SOPS-encrypted in rainoko/enercon-gitops (never kubectl create) and replacing tmf-secrets for geo-address; set geo-address.env.secretName=geo-address-secrets",
+      "done": false
+    },
+    {
+      "step": "Correction (b): RabbitMQ queue arguments must match scripts/rabbitmq/definitions.json exactly: q.geo.address.rpc has x-message-ttl 15000 and q.geo.address.rpc.dlq has x-max-length 1000 (see raise-gitops-geo-address-rpc-queue-ttl); declare them as Queue objects under clusters/dev/release/rabbitmq/geo-address/",
+      "done": false
+    },
+    {
+      "step": "Correction (c): set RABBITMQ_PASSIVE_DECLARE=true under geo-address.env.extra in clusters/dev/release/apps/tmf-platform.yaml (queues exist before the image rolls out); mock-gis stays disabled (off by umbrella default; dev has no mock-gis values to remove)",
+      "done": false
+    },
+    {
+      "step": "Correction (d): GEO_GAZETTEER_STRICT defaults to true (owner decision; see raise-gitops-geo-address-strict-default): without gazetteer entries every address is out of the footprint, not ZONE_A / GPON; gazetteerStrict=false is only a documented test opt-in",
+      "done": false
+    },
+    {
+      "step": "Correction (e): dev network policy: add geo-address to the allow-rabbitmq-egress and allow-postgres-egress podSelector lists of clusters/dev/release/infra/network-policies/tmf.yaml (dev keeps the chart networkPolicy values off, see raise-gitops-netpol-enablement-items); no ingress peer is needed",
+      "done": false
+    },
+    {
+      "step": "Correction (f): link the tmf-gitops enable-geo-address PR (the PR that delivers the geo-address manifests) here and close this task when it is merged to tmf-gitops main",
+      "done": false
+    },
+    {
+      "step": "Review note (non-blocking): the first decision of this task says the seven items carry corrected wording, and its timestamp (21:25:03Z) precedes the second decision (21:22:37Z). The second decision supersedes the first (originals are verbatim, corrections (a) to (f) are separate items); keep that in mind when reading the decisions, and record any later decision with a timestamp after both",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:25:03Z",
+      "recorded_by": "task-worker",
+      "decision": "Carries the seven items MOVED from raise-gitops-geo-address-chart-items, with corrected wording where noted in the parent decisions.",
+      "rationale": "Required by docs/TASK_BOARD_CONVENTIONS.md (MOVED): the receiving task carries the items unticked with full scope."
+    },
+    {
+      "timestamp": "2027-01-01T21:22:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Reworked the carried items: the seven originals are verbatim and unticked, and each correction is its own new item (a) to (f).",
+      "rationale": "Review of PR 1200 required originals carried exactly (docs/TASK_BOARD_CONVENTIONS.md, MOVED) with corrections as separate items; rejected rewording the originals in place because it hides the drift from the receiving board."
+    }
+  ]
+}
