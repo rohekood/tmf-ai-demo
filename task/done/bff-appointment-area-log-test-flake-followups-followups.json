@@ -44,10 +44,15 @@
     "pushed_at": "2027-01-01T21:40:22Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T22:33:00Z",
+    "reviewed_at": "2027-01-01T22:32:15Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1232",
     "verdict": "accepted",
     "comments": [],
     "notes": "Item 1: rabbitmq package -race -count=3 passed 4 times (12 iterations); full bff tests and coverage gate 100% passed; golangci-lint 0 issues; gofmt and vet clean. Mutation: reverting the pre-delete still passes at -count=3 because PR #1102 cleanup already removes the exchanges, so the new guard is defence in depth (tracked in follow-up). Item 2 not reproducible, moved to follow-up."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T22:39:39Z",
+    "verdict": "merge",
+    "notes": "Re-ran with TESTCONTAINERS_HOST_OVERRIDE: go test -race -p 1 -count=2 ./internal/transport/rabbitmq passed (38s); coverage gate bff 100%; golangci-lint 0 issues; board validator run. Read the diff: 6-line pre-delete in declareEventExchanges only. Item 1 as worded (documented command stable at -count>1) is delivered; the guard is not proven by a failing test (PR #1102 cleanup already covers it) and a follow-up item tracks that. Item 2 moved verbatim to the follow-up task, unticked there. Decisions append-only. Bookkeeping fix: review.reviewed_at was hand-set to 22:33:00Z, corrected to the review commit author time 22:32:15Z."
   }
 }
