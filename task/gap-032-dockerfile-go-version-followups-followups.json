@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from the 2026-12-24 revalidation of gap-032-dockerfile-go-version-followups",
   "description": "Revalidation of closed tasks on main 340dba7f (2026-12-24): gap-032-dockerfile-go-version-followups replaced Dependabot's blanket 'ignore: golang' with ignoring only semver-minor/semver-major, so Go patch releases are proposed for the Go Dockerfiles (its decision names the 7 Go docker entries of that time). Services added later (credit-check, pricing, service-catalog) got Dockerfiles with ARG GO_VERSION=1.26.7 but no Dependabot entry: .github/dependabot.yml lists docker directories only for customer-management (line 70), demo-ui/bff (84), demo-ui/ui (98), party-management (103), pocv (117), product-catalog-management (131), qualification (145) and shopping-cart (159), and gomod directories only for the same Go modules plus pkg and tests/e2e (lines 10-50). So nothing proposes Go patch or dependency updates for services/credit-check, services/pricing and services/service-catalog. gap-023-pricing-service recorded the missing pricing entry as a human-merge item but no open task tracks it. .github/ is a humanMergePaths path: the PR needs a human merge.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M3",
   "area": ".github/dependabot.yml",
   "depends_on": [
@@ -19,6 +19,10 @@
     {
       "step": "Check that every directory holding a Dockerfile with ARG GO_VERSION (scripts/check-dockerfile-go-version.sh lists them) and every module in go.work has a Dependabot entry; record any deliberate exclusion as a decision",
       "done": true
+    },
+    {
+      "step": "group updates (e.g. one gomod group and one docker group per schedule, or an all-Go-modules group) and cap open-pull-requests-limit so the first run opens a bounded number of PRs",
+      "done": false
     }
   ],
   "decisions": [
@@ -38,8 +42,15 @@
   "review": {
     "reviewed_at": "2027-01-01T12:35:06Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1071",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Dependabot YAML valid (version 2, 65 entries, no duplicate ecosystem+directory, all weekly). Every go.work module and every Dockerfile dir with GO_VERSION has an entry; golang ignore block identical on all docker Go entries; check-dockerfile-go-version.sh OK (30 Dockerfiles) and its test passes; board validates. Non-blocking: queue-flood risk (no groups/limits) and no drift check, tracked in gap-032-dockerfile-go-version-followups-followups-followups."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "pr-decision: .github/dependabot.yml (44 new entries, 65 total): every gomod/docker entry has default open-pull-requests-limit 5 and no groups (only the npm entry at line 179 has groups), so the first run can open up to ~220 PRs. With CI already backed up 30-60 min per run this swamps the queue the moment the PR merges, so it must be fixed here, not deferred. Add groups (gomod and docker) and cap open-pull-requests-limit.",
+        "file": ".github/dependabot.yml",
+        "line": 1
+      }
+    ],
+    "notes": "Dependabot YAML valid (version 2, 65 entries, no duplicate ecosystem+directory, all weekly). Every go.work module and every Dockerfile dir with GO_VERSION has an entry; golang ignore block identical on all docker Go entries; check-dockerfile-go-version.sh OK (30 Dockerfiles) and its test passes; board validates. Non-blocking: queue-flood risk (no groups/limits) and no drift check, tracked in gap-032-dockerfile-go-version-followups-followups-followups. pr-decision override: the queue-flood finding was recorded as non-blocking but is an operational harm on merge; moved into this PR as a checklist item and removed from the follow-up task."
+  },
+  "stage": "needs_work"
 }
