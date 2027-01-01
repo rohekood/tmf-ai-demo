@@ -1,7 +1,7 @@
 {
   "title": "Customer Engagement: appointment booking and completion notifications",
   "description": "Split from gap-025-customer-engagement-followups. Notify the customer when an appointment is booked and when it is completed (events on ex.domain.workforce; check docs/interfaces for the exact evt.appointment.* / evt.workforce.* names and whether they carry the customer id, else resolve it as the held/cancelled handlers do from the order's earlier message). One message per (appointment, type): the messages table is keyed (order_id, type), so decide whether to widen the key or key the new types by the order the appointment belongs to. Additive bindings of q.customer.engagement only.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/customer-engagement, scripts/rabbitmq/definitions.json",
   "skill": "service-architecture-review",
@@ -74,7 +74,7 @@
     "pushed_at": "2027-01-01T21:40:54Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T21:57:57Z",
+    "reviewed_at": "2027-01-01T23:48:02Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1234",
     "verdict": "accepted",
     "comments": [
@@ -84,7 +84,6 @@
         "line": 594
       }
     ],
-    "notes": "Ran locally: full customer-engagement tests with -race -p 1 (cmd/server real-broker e2e and repository migration tests included) pass; coverage gate 100%; golangci-lint 0 issues; go vet, gofmt, check-modules-standalone, check-rabbitmq-gitops-sync pass. Compose smoke (customer-engagement with postgres, rabbitmq from definitions.json): consumer starts on the provisioned queue, booked plus completed redelivered twice gave exactly one message each, customerless event logged at Warn and dropped, bad id dead-lettered to the dlq. Item 3 ticked: proven by this run. Decisions match TMF646/TMF681 intent; event field names verified against services/appointment publisher."
-  },
-  "stage": "in_review"
+    "notes": "Ran locally: full customer-engagement tests with -race -p 1 (cmd/server real-broker e2e and repository migration tests included) pass; coverage gate 100%; golangci-lint 0 issues; go vet, gofmt, check-modules-standalone, check-rabbitmq-gitops-sync pass. Compose smoke (customer-engagement with postgres, rabbitmq from definitions.json): consumer starts on the provisioned queue, booked plus completed redelivered twice gave exactly one message each, customerless event logged at Warn and dropped, bad id dead-lettered to the dlq. Item 3 ticked: proven by this run. Decisions match TMF646/TMF681 intent; event field names verified against services/appointment publisher. Re-review after rework round 1 (head b3c0d0dc, rebased): the two exact-set topology tests (appointment TestDefinitionsDeclareTheEventsExchangeAndTheCompletionQueue, order-management TestRun_ConsumedQueuesMatchDefinitions) now record the q.customer.engagement.appointments bindings and keep exact sets. Other definitions.json and ex.domain.workforce assertions checked: customer-engagement topology_test, pkg/rabbitmq (incl. definitions guard), pkg/erasure, topologytest, check-rabbitmq-gitops-sync tests and check against tmf-gitops all pass. Re-ran with -race -p 1: order-management cmd/server, pkg/rabbitmq and pkg/erasure pass; coverage gate 100% for customer-engagement, appointment and order-management; golangci-lint 0 issues, go vet, gofmt, check-modules-standalone clean. Checklist unchanged as worded, decisions append-only (6 kept, 1 added), raise-gitops-customer-engagement-appointment-topology task exists. CI: Analyze (go/actions) passed, remaining jobs still pending at review time; local full run is the record."
+  }
 }
