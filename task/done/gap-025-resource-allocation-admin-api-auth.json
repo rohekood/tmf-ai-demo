@@ -42,5 +42,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Wiring confirmed on main since #856 (handler.go routes: add/retire ScopePoolManage, list ScopePoolRead, audit user = token sub). Tests prove it over the real service: dropping the retire scope check fails the test (403 expectations and audit list), making the audit user not the token subject fails it. resource-allocation tests pass with -race, coverage 100%, golangci-lint 0 issues, vet and standalone-modules clean. read:any for the list is sound (TMF685 leaves authorisation to the operator; least privilege; no service holds it). Two test-strength follow-ups in task/gap-025-resource-allocation-admin-api-auth-followups.json. CI was still running (Go matrix pending) at review time."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T03:32:08Z",
+    "verdict": "merge",
+    "notes": "Wiring on main since 6f726829 (#856): add/retire ScopePoolManage, list ScopePoolRead, audit user = token sub. Own mutations fail the test: retire without requireScope; audit user not the token sub. Re-ran coverage gate (resource-allocation 100%), golangci-lint 0 issues, go vet, check-modules-standalone, validate-task-board clean. Diff skimmed (test, handler comment, docs). Follow-ups (retire 401 row, read-only on add, manage-only on list) are beyond the 3 checklist items and are in the followups task. read:any for list consistent with TMF685 leaving authorisation to the operator (least privilege). CI all green incl. CI summary."
   }
 }
