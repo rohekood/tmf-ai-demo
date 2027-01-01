@@ -78,5 +78,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Board-only; CI not awaited by instruction. Items verbatim (MOVED prefix only); follow-up carries 7 moved items unticked verbatim plus separate corrections; item 8 met on gitops main. One non-blocking finding tracked on the follow-up (item 15)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:26:22Z",
+    "verdict": "merge",
+    "notes": "Checklist verbatim vs origin/main (only MOVED prefix on items 1-7 and 9); follow-up carries those 8 items verbatim and unticked, corrections separate. Item 8 confirmed on tmf-gitops origin/main 11f95f6: Binding customer-rpc-get (customer.events -> customer_rpc_queue, query.customer.get) and customer-management.enabled=true. Spot-checked decisions: no customer-engagement manifests on gitops main (enable-customer-engagement is only a task); db-init.sql has only CREATE DATABASE and chart secretName defaults to tmf-secrets. Decisions append-only. Diff is only this task's 3 board files; validate-task-board passes. Board practice: ticked MOVED is a hand-off (owner-board-moved-item-tick-policy pending)."
   }
 }
