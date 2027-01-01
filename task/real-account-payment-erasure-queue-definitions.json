@@ -1,0 +1,22 @@
+{
+  "title": "Declare q.account-payment.customer.erasure in definitions.json (missing)",
+  "description": "The account-payment service, chart (env.erasureQueue) and docs name q.account-payment.customer.erasure as the contract erasure queue, but scripts/rabbitmq/definitions.json on main does not declare it, although real-gdpr-erasure-account-payment-followups ticked that item. Found by raise-gitops-account-payment-erasure-items. Declare it as q.agreement.customer.erasure is: queue with x-dead-letter-exchange q.account-payment.customer.erasure.dlx, the fanout .dlx exchange, the .dlq queue, the dlx->dlq binding, and the customer.events binding with evt.customer.deleted. Until then the service erases from q.account.payment (already bound), so nothing breaks; tmf-gitops enable-account-payment-erasure (PR #39) waits on this.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "scripts/rabbitmq",
+  "depends_on": [
+    "real-gdpr-erasure-account-payment-followups"
+  ],
+  "checklist": [
+    {
+      "step": "scripts/rabbitmq/definitions.json declares q.account-payment.customer.erasure with its .dlx exchange, .dlq queue and bindings (dlx->dlq, customer.events with evt.customer.deleted), matching the other *.customer.erasure queues",
+      "done": false
+    },
+    {
+      "step": "The topology tests and scripts/check-rabbitmq-gitops-sync.sh pass; note that the account-payment release keeps ACCOUNT_PAYMENT_ERASURE_QUEUE unset until tmf-gitops enable-account-payment-erasure sets it",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

@@ -1,7 +1,7 @@
 {
   "title": "Raise tmf-gitops items for account-payment GDPR erasure (ERASURE_REF_KEY, erasure queue)",
   "description": "Split from real-gdpr-erasure-account-payment (tmf-gitops work is on hold, so nothing was changed there). The account-payment service now fails closed without ERASURE_REF_KEY (the same value in every service; docs/PRODUCTION_SECRETS.md, delivered through SOPS in rainoko/enercon-gitops, never kubectl create) unless APP_ENV is a development value. It publishes evt.privacy.customer.erased on privacy.events through its outbox, so its broker user needs publish rights on that exchange. It erases from q.account.payment (already bound to customer.events for evt.customer.deleted) until ACCOUNT_PAYMENT_ERASURE_QUEUE names the contract queue q.account-payment.customer.erasure, which needs declaring first (follow-up real-gdpr-erasure-account-payment-followups, definitions.json and the gitops RabbitMQ sync, scripts/check-rabbitmq-gitops-sync.sh); the DLQ depth alert must cover its DLQ. ERASURE_EXPECTED_SERVICES of customer-management must list account-payment once the service is deployed with the key.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "tmf-gitops",
   "depends_on": [
@@ -19,6 +19,21 @@
     {
       "step": "customer-management's ERASURE_EXPECTED_SERVICES includes account-payment",
       "done": false
+    }
+  ],
+  "stage": "in_review",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:05:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Raised one new tmf-gitops task, enable-account-payment-erasure (tmf-gitops PR #39, board-only), for the erasure values, broker rights, erasure queue and expectedServices; enable-account-payment and PR #38 (enable-account-payment-retention) are untouched.",
+      "rationale": "Checked tmf-gitops origin/main and open PRs on 2027-01-01: enable-account-payment names no env.erasure.secretName, erasure queue or privacy.events publish right (only the expectedServices decision), and #38 is retention only and leaves erasure to this task. A separate task avoids editing another task's checklist. Rejected: folding into enable-account-payment."
+    },
+    {
+      "timestamp": "2027-01-01T21:05:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 1-3 stay unticked; they need manifests on tmf-gitops main (PR #39 then its implementation). Created tmf-ai-demo task real-account-payment-erasure-queue-definitions because scripts/rabbitmq/definitions.json has no q.account-payment.customer.erasure.",
+      "rationale": "Verified on origin/main: the queue, its dlx/dlq and the customer.events binding are absent from definitions.json though real-gdpr-erasure-account-payment-followups ticked that item. Gitops cannot mirror a queue the contract does not declare (check-rabbitmq-gitops-sync.sh), and definitions.json is in another worker's area, so a follow-up task, not an edit. Not a product question, so no questions entry."
     }
   ]
 }
