@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from customer-engagement-prometheusrule-dlq-alert review",
+  "description": "Non-blocking findings from the review of PR #1251 (https://github.com/rohekood/tmf-ai-demo/pull/1251) for task customer-engagement-prometheusrule-dlq-alert.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "releases/charts/customer-engagement",
+  "depends_on": [
+    "customer-engagement-prometheusrule-dlq-alert"
+  ],
+  "checklist": [
+    {
+      "step": "services/customer-engagement/docs/ARCHITECTURE.md: document what happens to q.customer.engagement.bills.dlq (no replay, hand re-drive from the broker, the CustomerEngagementBillsDlqNotEmpty alert). The bills alert annotation and chart comment cite 'section 4.4' for 'no replay', but section 4.4 is about the customer type and neither it nor 2.1 says it; fix the citation in releases/charts/customer-engagement/templates/prometheusrule.yaml to the new section",
+      "done": false
+    },
+    {
+      "step": "services/customer-engagement/docs/ARCHITECTURE.md section 4.4 (about line 348) still says the q.customer.engagement.dlq depth alert is owned by raise-gitops-customer-engagement-dlq-alert and 'nothing here exposes it'; update it to say the chart's prometheusRule (CustomerEngagementDlqNotEmpty, off by default) provides it",
+      "done": false
+    }
+  ]
+}
