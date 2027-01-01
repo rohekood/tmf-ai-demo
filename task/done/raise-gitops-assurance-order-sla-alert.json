@@ -42,5 +42,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Board-only PR. Item 1 (open a tmf-gitops board task to scrape assurance /metrics) is met by tmf-gitops task/assurance-order-sla-alert.json (PR #31, commit edcf83f on gitops main), which covers the ServiceMonitor/PodMonitor and the network-policy ingress. Items 2 and 3 are verbatim with the MOVED prefix and carried in full, unticked, in the follow-up. Chart prometheusrule.yaml and metric names in order_sla.go match the decisions; gitops main has no PrometheusRule/ServiceMonitor and assurance is not enabled, as claimed. Decisions append-only; only this task's files changed; validator passed. CI not awaited (orchestrator gates merge). No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:17:36Z",
+    "verdict": "merge",
+    "notes": "Board-only diff (3 task files). Items verbatim vs origin/main with only the MOVED prefix; item 1 met by tmf-gitops task/assurance-order-sla-alert.json on gitops main (6fa6bae). Follow-up carries items 2 and 3 in full, unticked, with a hand-off decision (owner-board-moved-item-tick-policy). Spot-checked: gitops main has no PrometheusRule/ServiceMonitor and no prometheusRule in clusters; chart prometheusrule.yaml and order_sla.go metric names match. Decisions append-only (original kept, one added). validate_tasks.py: no violations. Code untouched so tests not re-run."
   }
 }
