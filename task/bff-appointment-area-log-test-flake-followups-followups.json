@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from bff-appointment-area-log-test-flake-followups review",
   "description": "Non-blocking findings from the review of PR #1093 (task bff-appointment-area-log-test-flake-followups).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/self-service/bff",
   "depends_on": [
@@ -10,11 +10,26 @@
   "checklist": [
     {
       "step": "The command recorded in PR #1093 for the debug-consumer race (go test -race -count=3 -run 'TestDebugConsumer|TestFanoutConsumer' ./internal/transport/rabbitmq) fails at -count=3 on the durable-exchange PRECONDITION_FAILED in three fanout broker tests (EveryInstance, QueueDisappears, PassiveRequires); the race fix task needed -skip for them. Make those tests pass at -count>1 (unique exchange names or cleanup) so the documented command is stable.",
-      "done": false
+      "done": true
     },
     {
       "step": "Review run with -race -count=3 -skip 'EveryInstance|QueueDisappears|PassiveRequires' on ./internal/transport/rabbitmq failed once with no visible test failure line (FAIL, 68s) and passed on immediate re-run (83s). Reproduce, capture the full output and find the cause (container start or a timing flake).",
       "done": false
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:40:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1: the -count>1 PRECONDITION_FAILED was already addressed by PR #1102 (debug exchanges deleted in integration-test cleanup, merged after the review that reported it). Added a second guard: declareEventExchanges in fanout_consumer_broker_test.go now deletes any leftover exchange before the durable declare. Ticked, but NOT run locally: every container start failed with the crun keyring 'Disk quota exceeded' error (2 attempts), so CI's Go (bff) job is the test record.",
+      "rationale": "Rejected unique exchange names per test: EventBindings are the production names the fanout consumer binds to, so they cannot be renamed. Pre-delete makes the test independent of order and repeat count."
+    },
+    {
+      "timestamp": "2027-01-01T21:40:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 left unticked: the one-off FAIL (no visible failure line, 68s) could not be reproduced or diagnosed because no container could start on this host (keyring quota). No speculative fix made.",
+      "rationale": "A cause cannot be claimed without the full output. Needs a host where testcontainers start: run go test -race -count=3 -skip 'EveryInstance|QueueDisappears|PassiveRequires' ./internal/transport/rabbitmq with output captured to a file."
     }
   ]
 }
