@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T23:01:22Z",
@@ -41,5 +41,11 @@
       "decision": "Item 3: recorded that tests/e2e Test3b is the only cover of the exhausted-pool scenario, in the smoke script header; no scenario added.",
       "rationale": "Draining a pool needs the resource-allocation REST API with a bearer token, which the AMQP-only smoke script does not use, and the compose stack cannot be run on the loaded host to prove a new scenario. An unrunnable blind scenario was rejected as unverified; the item explicitly allows recording e2e as the cover."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-checkout-capacity-hold-followups",
+    "pr_number": 1246,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1246",
+    "pushed_at": "2027-01-01T23:01:57Z"
+  }
 }
