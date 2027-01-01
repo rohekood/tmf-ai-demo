@@ -89,5 +89,11 @@
       "rationale": "The change belongs to no erasure work; a dependency task owns any tidy."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/real-gdpr-erasure-customer-management-followups",
+    "pr_number": 1048,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1048",
+    "pushed_at": "2027-01-01T07:32:50Z"
+  }
 }
