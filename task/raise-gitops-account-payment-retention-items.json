@@ -28,6 +28,8 @@
   ],
   "git": {
     "branch": "task/raise-gitops-account-payment-retention-items",
-    "pushed_at": "2027-01-01T20:51:28Z"
+    "pushed_at": "2027-01-01T20:51:46Z",
+    "pr_number": 1168,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1168"
   }
 }
