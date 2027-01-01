@@ -44,8 +44,14 @@
     {
       "timestamp": "2027-01-02T01:52:49Z",
       "recorded_by": "task-worker",
-      "decision": "Re-bumped tmf-platform umbrella 0.62.0 -> 0.58.1 after rebase onto main (0.58.0).",
-      "rationale": "Assigned version in the rebase batch; Chart.lock regenerated from a temp copy (assurance 0.4.0, bff 0.11.0 from main)."
+      "decision": "Re-bumped tmf-platform umbrella to 0.58.1 after rebase onto main (0.58.0), superseding the 0.57.1 below (and 0.62.0 above).",
+      "rationale": "Assigned version in the rebase batch; Chart.lock regenerated from a temp copy (assurance 0.3.1, bff 0.11.0 from main)."
+    },
+    {
+      "timestamp": "2027-01-01T23:52:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Corrected the chart bumps: assurance 0.3.0 -> 0.3.1 and tmf-platform 0.57.0 -> 0.57.1 (patch over main), superseding the 0.4.0 / 0.62.0 in the earlier decision. Chart.lock regenerated with the section 6 temp-copy procedure.",
+      "rationale": "docs/KUBERNETES.md section 6: a comment-only values.yaml edit (no new key, template or default) is a PATCH bump, and the umbrella bumps by the same step. Rejected the minor bumps and the 0.62.0 umbrella chosen to dodge other open PRs: those PRs take minors and whoever merges later rebases."
     }
   ],
   "git": {
