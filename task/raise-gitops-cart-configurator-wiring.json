@@ -36,7 +36,12 @@
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1188",
     "verdict": "needs_work",
     "comments": [
-      "pr-decision: both MOVED items are ticked done:true but their wording is not met on tmf-gitops origin/main (6fa6bae): tmf-platform.yaml has no product-configurator block and no shopping-cart.env.configuratorUrl; only the open board task enable-product-configurator exists. Untick both items (keep MOVED prefix and verbatim wording). Decision 1 itself says nothing can be ticked as met."
+      {
+        "summary": "pr-decision: both MOVED items are ticked done:true but their wording is not met on tmf-gitops origin/main (6fa6bae): tmf-platform.yaml has no product-configurator block and no shopping-cart.env.configuratorUrl; only the open board task enable-product-configurator exists. Untick both items (keep MOVED prefix and verbatim wording). Decision 1 itself says nothing can be ticked as met.",
+        "severity": "blocking",
+        "blocking": true,
+        "status": "open"
+      }
     ],
     "notes": "Board-only. Items verbatim with MOVED prefix; follow-up carries them unticked plus a dev check; code and gitops claims verified (env name, guards, enable-product-configurator from gitops PR #31, manifests not on gitops main). One non-blocking finding added to the follow-up. Overridden by pr-decision: ticked items not met on gitops main."
   },
