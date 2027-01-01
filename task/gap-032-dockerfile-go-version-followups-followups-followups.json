@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-032-dockerfile-go-version-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-032-dockerfile-go-version-followups-followups (PR #1071, https://github.com/rohekood/tmf-ai-demo/pull/1071).",
+  "status": "open",
+  "milestone": "M3",
+  "area": ".github/dependabot.yml",
+  "depends_on": [
+    "gap-032-dockerfile-go-version-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": ".github/dependabot.yml: the 22 new services add 44 weekly entries (65 total) with Dependabot's default open-pull-requests-limit of 5 each and no groups, so the first run can open a very large number of PRs. Add a `groups` block (e.g. gomod minor+patch per entry, or one group across Go modules) and/or a lower open-pull-requests-limit, and stagger schedule days; record the chosen values as a decision",
+      "done": false
+    },
+    {
+      "step": "Add a check (script or CI step) that every go.work module and every Dockerfile dir with ARG GO_VERSION has a matching gomod/docker entry in .github/dependabot.yml, so future services cannot be missed again (the drift that created this task)",
+      "done": false
+    }
+  ]
+}
