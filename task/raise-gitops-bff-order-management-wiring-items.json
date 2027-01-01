@@ -9,7 +9,7 @@
   ],
   "checklist": [
     {
-      "step": "Open a PR on the tmf-gitops board for: Auth0 machine-to-machine application for the BFF allowed only order:read:any and order:cancel:any on the Order Management API audience (it may be the same application as the BFF's appointment client if the audience matches)",
+      "step": "MOVED to raise-gitops-bff-order-management-wiring-items-followups: Open a PR on the tmf-gitops board for: Auth0 machine-to-machine application for the BFF allowed only order:read:any and order:cancel:any on the Order Management API audience (it may be the same application as the BFF's appointment client if the audience matches)",
       "done": true
     },
     {
@@ -44,9 +44,15 @@
       "recorded_by": "task-worker",
       "decision": "Item 1 stays ticked as recorded by the triage decision, and its scope wording (read:any and cancel:any only) is corrected in the follow-up rather than edited here.",
       "rationale": "Item 1 is delivered as a board task (enable-order-management). But releases/charts/bff/values.yaml (env.orderManagement comment) and services/self-service/bff/cmd/server/main.go:65 (orderManagementTerminateScope = order:create:any) show the BFF client also needs order:create:any for product termination; the owner task owner-auth0-bff-m2m-order-create-any tracks the grant. No new tmf-ai-demo code task: no code or chart gap found, only the gitops board wording; the follow-up carries the check. No new gitops task: enable-order-management already folds this task."
+    },
+    {
+      "timestamp": "2027-01-01T21:21:54Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 is now handed off as MOVED to raise-gitops-bff-order-management-wiring-items-followups (ticked as a hand-off), with its original wording carried verbatim and unticked there. This supersedes the earlier decision that kept item 1 ticked with its wording corrected only in the follow-up.",
+      "rationale": "Review round 1: the original wording (BFF client allowed only order:read:any and order:cancel:any) is false now that the BFF needs order:create:any (services/self-service/bff/cmd/server/main.go:65; owner-auth0-bff-m2m-order-create-any), so a plain tick would claim something untrue. Rejected: unticking it, because the board task enable-order-management exists and the remaining work is tracked in the follow-up."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "review": {
     "reviewed_at": "2027-01-01T21:21:06Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1194",
