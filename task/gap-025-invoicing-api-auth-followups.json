@@ -9,7 +9,7 @@
   ],
   "checklist": [
     {
-      "step": "docs/architecture/PERSONAL_DATA.md s.3.9 says bills.billing_account_id is 'a UUID; no customer column' reached only through Account Payment's account, but Billing, Rating and evt.bill.issued all use billing_account_id = the customer id (and the API now authorises on it). Correct the row and make real-gdpr-erasure-billing-invoicing treat bills/credit_notes by billing_account_id as customer-keyed data",
+      "step": "MOVED to gap-025-invoicing-api-auth-followups-followups: docs/architecture/PERSONAL_DATA.md s.3.9 says bills.billing_account_id is 'a UUID; no customer column' reached only through Account Payment's account, but Billing, Rating and evt.bill.issued all use billing_account_id = the customer id (and the API now authorises on it). Correct the row and make real-gdpr-erasure-billing-invoicing treat bills/credit_notes by billing_account_id as customer-keyed data",
       "done": true
     },
     {
@@ -40,6 +40,12 @@
       "recorded_by": "task-worker",
       "decision": "Implemented the optional hardening: runBill and allocatePayments answer 403 (insufficient_scope, billrun:create:any) for a token with a customer claim even when it holds the scope (handler.mayRunBills), with a test.",
       "rationale": "Cheap guard against an issuer misconfiguration putting an operator-only scope on a customer credential; it also makes the X-User-ID decision above structurally true. Rejected: leaving it as documentation only."
+    },
+    {
+      "timestamp": "2027-01-01T22:30:36Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 is split: the PERSONAL_DATA.md 3.9 correction is delivered in PR #1239; making real-gdpr-erasure-billing-invoicing treat bills/credit_notes as customer-keyed is handed off to gap-025-invoicing-api-auth-followups-followups (item 1 is marked MOVED and stays ticked as a hand-off).",
+      "rationale": "The erasure task's checklist belongs to another task and may not be edited here; the receiving follow-up task now carries item 1's original text unticked plus a note that the doc half is already done. Rejected: rewording item 1 smaller (forbidden), and unticking it (it would block this PR on work that cannot be done in it)."
     }
   ],
   "git": {
@@ -63,5 +69,5 @@
     ],
     "notes": "Full billing-invoicing race tests (-p 1), coverage gate 100%, golangci-lint, gofmt, vet all pass locally. Mutation (disable the customer-claim refusal) fails the handler test. PERSONAL_DATA 3.9 correction checked against migrations 000001/5/6/8/11/12 and code (billing_account_id = customer id). X-User-ID decision consistent with 4.9/4.10. Item 1's 'make the erasure task treat rows as customer-keyed' is met only through the corrected 3.9 row (the erasure task cites it as evidence); editing that task's checklist is barred, and the remaining contradiction is tracked in gap-025-invoicing-api-auth-followups-followups. No visible surface, so no smoke run. pr-decision override: re-ran billing-invoicing race tests (pass) and the mutation (handler test fails, reverted); code and docs hold. But item 1 was ticked though half its deliverable (the erasure task treating rows as customer-keyed) is not in the change; the doc-only route is a hand-off and must be recorded as MOVED with a decisions entry."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
