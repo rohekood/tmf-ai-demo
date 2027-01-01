@@ -1,7 +1,7 @@
 {
   "title": "Fix billing-invoicing TestRun_HoldsBackTheChargesOfAProductTheBrokerSaysEnded failing from the 2nd iteration under -count>1 (test isolation, high priority)",
   "description": "Found while reviewing PR #1030 (task real-bill-collection-consent), not caused by it: the test (introduced in #805, untouched by #1030) passes on a single run but fails from the second iteration under go test -count>1 with 'an invalid event and a non-JSON one are dead-lettered' (services/billing-invoicing/cmd/server/main_test.go:884). It asserts the shared broker queue q.billing.invoicing.dlq holds exactly 2 messages, so messages left by the previous iteration (or by another test sharing the broker container) break the count. High priority because it blocks -count>1 race soaking of the whole package.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/billing-invoicing",
   "depends_on": [],
@@ -15,7 +15,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T08:12:10Z",
@@ -29,5 +28,12 @@
     "pr_number": 1054,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1054",
     "pushed_at": "2027-01-01T08:12:45Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T08:45:37Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1054",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Test-only change. Vhost topology is declared by the service itself (pkg/rabbitmq consumer), so no definitions are needed; tests still assert real delivery (DB rows, DLQ==2). Mutations (drop set_permissions; make consumer Ack instead of Nack) fail the DLQ test. Flake reproduced on main (-count=3 fails), branch passes -count=5 on all three converted tests. Package tests -race, coverage gate 100%, lint, vet, standalone modules, CI green. Non-blocking findings tracked in billing-dlq-test-isolation-flake-followups."
   }
 }
