@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-032-dockerfile-go-version-followups-followups review",
   "description": "Non-blocking findings from the review of gap-032-dockerfile-go-version-followups-followups (PR #1071, https://github.com/rohekood/tmf-ai-demo/pull/1071).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": ".github/dependabot.yml",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T16:06:12Z",
@@ -47,5 +46,12 @@
     "pr_number": 1138,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1138",
     "pushed_at": "2027-01-01T16:06:33Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T19:31:51Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1138",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "CI green at 0348da98 (all jobs incl. Scripts). shellcheck v0.12.0 clean; fixture test and real-repo check pass locally (34 modules, 34 Dockerfile dirs covered). Dockerfile Go version check OK (31 Dockerfiles on 1.26.7 >= go.work 1.26.2). All go-deps/docker-deps groups are minor+patch, limit 1. No services/ code touched, so no release tag needed. Only this task's file edited."
   }
 }

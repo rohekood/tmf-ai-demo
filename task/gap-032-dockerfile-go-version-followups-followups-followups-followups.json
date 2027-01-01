@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-032-dockerfile-go-version-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-032-dockerfile-go-version-followups-followups-followups (PR #1138, https://github.com/rohekood/tmf-ai-demo/pull/1138).",
+  "status": "open",
+  "milestone": "M3",
+  "area": ".github/dependabot.yml",
+  "depends_on": [
+    "gap-032-dockerfile-go-version-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Run scripts/check-dependabot-coverage.sh itself as a CI step (currently only its fixture test runs in the Scripts job, and the real-repo check is a test case inside it); the PR's decision says the check is not a CI step but the PR also added the test to ci.yml, so reconcile by recording a corrected decision",
+      "done": false
+    },
+    {
+      "step": "Apply the minor/patch update-types restriction to the remaining non-Go groups (npm storybook group in services/self-service/ui) and set open-pull-requests-limit on github-actions and npm entries, or record why they differ",
+      "done": false
+    }
+  ]
+}
