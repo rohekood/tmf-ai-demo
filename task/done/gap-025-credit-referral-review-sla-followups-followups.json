@@ -37,5 +37,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "pocv tests (race, per package), coverage gate 100%, golangci-lint, go vet, modules-standalone, jq, mutations (prefix match, ignore ref, new ref per resend) all killed by tests; CI summary passed. Two non-blocking follow-ups filed in gap-025-credit-referral-review-sla-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T02:27:31Z",
+    "verdict": "merge",
+    "notes": "Re-ran pocv tests (race, -p 1, per package) all ok; coverage gate services/pocv 100%; golangci-lint 0 issues; go vet; check-modules-standalone; validate-task-board clean. Read the full diff. Own mutations (prefix match, ignore ref, new ref per re-send) each fail tests. go.mod is go 1.26.2, so the discarded crypto/rand.Read error in newExpiryRef is safe (it cannot return an error since Go 1.24); follow-up item 2 is moot and can be closed with that note. The ref is stored under history key ref; only reason/declineReason keys are exposed by SagaInstance accessors, so it is not shown to operators. CI: first run failed in unrelated services/self-service/bff (TestAppointment_NeverLogsTheCallersArea, flaky; passes locally x5); rerun of failed job passed, CI summary pass."
   }
 }
