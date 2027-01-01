@@ -1013,3 +1013,10 @@ func TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss(t *testing.T
 		t.Fatal("run did not stop after the context was cancelled")
 	}
 }
+
+func TestAwaitBroker_TimesOutWhenUnreachable(t *testing.T) {
+	err := awaitBroker("amqp://guest:guest@127.0.0.1:1/", 0)
+	if err == nil || !strings.Contains(err.Error(), "not accepting AMQP connections") {
+		t.Fatalf("want a broker-not-ready error, got %v", err)
+	}
+}

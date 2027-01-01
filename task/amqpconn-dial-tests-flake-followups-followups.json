@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from amqpconn-dial-tests-flake-followups review",
   "description": "Non-blocking findings from the review of PR #1017 (task amqpconn-dial-tests-flake-followups).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/qualification",
   "depends_on": [
@@ -10,11 +10,20 @@
   "checklist": [
     {
       "step": "services/qualification has three identical copies of awaitBroker/brokerReadyTimeout (amqpconn_test.go, cmd/server/main_test.go, cmd/mock-gis/main_test.go). _test.go code cannot be shared across packages, but a small non-test internal package (e.g. services/qualification/internal/testutil) could hold one copy; decide whether to consolidate, and record the decision (coordinate with the approach chosen in amqp-broker-readiness-rollout).",
-      "done": false
+      "done": true
     },
     {
       "step": "Only amqpconn_test.go unit-tests the awaitBroker timeout branch (a zero timeout against a closed port); the cmd/server and cmd/mock-gis copies have no test of their failure path. If the copies stay, add the same one-line failure test to each.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T12:33:06Z",
+      "recorded_by": "task-worker",
+      "decision": "Keep the three per-package copies of awaitBroker/brokerReadyTimeout in services/qualification; do not add an internal/testutil package. Add the timeout-branch test to cmd/server and cmd/mock-gis.",
+      "rationale": "amqp-broker-readiness-rollout uses the per-service copy of awaitBroker (qualification cmd/server is its reference), so qualification stays consistent with every other service. A non-test internal testutil package would ship a test-only helper (and an amqp dial loop) in a production module, fall under the 100% coverage gate, and be the only service diverging from the rollout. Rejected: consolidation into internal/testutil, as the duplication is ~15 lines of test code."
     }
   ]
 }
