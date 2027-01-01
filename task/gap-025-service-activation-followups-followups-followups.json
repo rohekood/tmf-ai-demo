@@ -26,5 +26,11 @@
       "rationale": "This change is a values comment only (KUBERNETES.md section 6: patch, umbrella by the same step). A new revision value would add a key and need a minor bump for a gap a documented rollout restart covers; rejected. Chart.lock refreshed via temp copy."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-service-activation-followups-followups-followups",
+    "pr_number": 1082,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1082",
+    "pushed_at": "2027-01-01T12:41:01Z"
+  }
 }
