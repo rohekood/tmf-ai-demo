@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"tmf/pkg/rabbitmq/topologytest"
+	"tmf/services/rating/internal/adapter/publisher"
 )
 
 // TestRun_ConsumedQueuesMatchDefinitions runs the real setup with a recording constructor: the
@@ -106,4 +107,45 @@ func TestDefinitionsBindTheRatingFlow(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 1, found, "the dead-letter exchange is declared exactly once")
+}
+
+// The outbox relay publishes evt.billing.charge.created to ex.domain.billing, which must be declared
+// (the broker of the compose stack and of production is provisioned from definitions.json alone, and
+// publishing to an exchange that does not exist closes the channel). No consumer is built yet, so
+// no queue is bound for the key: the broker drops the message, as docs/interfaces/billing.json says.
+// The test fails when a binding for the key is added, so the contract and the consumer's own
+// topology test are updated with it.
+func TestDefinitionsDeclareTheBillingExchangeForTheChargeEvent(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "scripts", "rabbitmq", "definitions.json"))
+	require.NoError(t, err)
+	var defs struct {
+		Exchanges []struct {
+			Name       string `json:"name"`
+			Type       string `json:"type"`
+			Durable    bool   `json:"durable"`
+			AutoDelete bool   `json:"auto_delete"`
+		} `json:"exchanges"`
+		Bindings []struct {
+			Source string `json:"source"`
+			Key    string `json:"routing_key"`
+		} `json:"bindings"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &defs))
+
+	assert.Equal(t, "ex.domain.billing", publisher.ExchangeBilling)
+	assert.Equal(t, "evt.billing.charge.created", publisher.RoutingKeyChargeCreated)
+	found := 0
+	for _, e := range defs.Exchanges {
+		if e.Name == publisher.ExchangeBilling {
+			found++
+			assert.Equal(t, "topic", e.Type)
+			assert.True(t, e.Durable)
+			assert.False(t, e.AutoDelete)
+		}
+	}
+	assert.Equal(t, 1, found, "the exchange the relay publishes to is declared exactly once")
+	for _, b := range defs.Bindings {
+		assert.False(t, b.Source == publisher.ExchangeBilling && b.Key == publisher.RoutingKeyChargeCreated,
+			"a consumer of the charge event is bound: update docs/interfaces/billing.json and this test")
+	}
 }

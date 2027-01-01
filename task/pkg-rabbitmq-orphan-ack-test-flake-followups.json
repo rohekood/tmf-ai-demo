@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from pkg-rabbitmq-orphan-ack-test-flake review",
+  "description": "Non-blocking findings from the review of PR #1042 (https://github.com/rohekood/tmf-ai-demo/pull/1042), parent task pkg-rabbitmq-orphan-ack-test-flake.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "pkg/rabbitmq",
+  "depends_on": [
+    "pkg-rabbitmq-orphan-ack-test-flake"
+  ],
+  "checklist": [
+    {
+      "step": "Decide whether rabbitConsumer.Close should wait (bounded, e.g. a short grace period) for the in-flight process() call to finish its ack instead of closing the channel immediately: today a handler that has succeeded but whose ack frame is not yet sent is redelivered on every graceful shutdown/deploy (one message per consumer). Record a decision; the contract is at-least-once with idempotent handlers (docs/KUBERNETES.md), so redelivery is correct, but it costs a duplicate run per consumer per deploy. If implemented, Retry must still abort via c.done and the wait must be bounded",
+      "done": false
+    },
+    {
+      "step": "Check whether the same Close-vs-in-flight-ack race makes other pkg/rabbitmq or service tests flaky (grep tests that call Close and then assert readyMessages/queue depth); the task referenced bff-rabbitmq-debug-consumer-test-race, which is not on the board under that id",
+      "done": false
+    }
+  ]
+}

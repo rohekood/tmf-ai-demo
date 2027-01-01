@@ -106,7 +106,9 @@ type billDTO struct {
 // collectionDTO is the collection of a bill through Account Payment: state is pending (not yet
 // charged, or waiting to retry), collecting, charged, collected (charged and allocated), failed (a
 // definite refusal, failureReason says why, or the retries ran out), notDue (nothing was due) or
-// skipped (a bill made before collection existed). amount is what was asked of the gateway, absent
+// skipped (nothing was charged and nothing will be, and it is no failure: a bill made before collection
+// existed, or one the customer has not agreed to have charged automatically: failureReason is then
+// predatesCollection, noConsent, consentWithdrawn or consentAfterBill). amount is what was asked of the gateway, absent
 // before the first attempt; payment is the captured payment.
 type collectionDTO struct {
 	State         string `json:"state"`

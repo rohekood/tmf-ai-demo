@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"tmf/pkg/erasure"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/qualification/internal/core/domain"
 )
@@ -274,13 +275,19 @@ func (w *OutboxWorker) warnIfLeaseLost(res sql.Result, id, op string) {
 // further batch is claimed meanwhile; ProcessBatch also stops its own batch,
 // so only this one call (and goroutine) is outstanding.
 func (w *OutboxWorker) publish(ctx context.Context, e domain.OutboxEvent) error {
-	pubCtx, cancel := context.WithTimeout(publishContext(ctx, e.Headers), w.publishTimeout)
+	// The confirmation of an erase goes to privacy.events (docs/interfaces/customer-erasure.json),
+	// published with no stored headers: it must carry no user, whatever the row holds.
+	exchange, base := w.exchange, publishContext(ctx, e.Headers)
+	if e.RoutingKey == erasure.ConfirmationRoutingKey {
+		exchange, base = erasure.ConfirmationExchange, ctx
+	}
+	pubCtx, cancel := context.WithTimeout(base, w.publishTimeout)
 	defer cancel()
 
 	done := make(chan error, 1)
 	w.inFlightPublishes.Add(1)
 	go func() {
-		err := w.publisher.Publish(pubCtx, w.exchange, e.RoutingKey, e.Payload)
+		err := w.publisher.Publish(pubCtx, exchange, e.RoutingKey, e.Payload)
 		w.inFlightPublishes.Add(-1)
 		done <- err
 	}()

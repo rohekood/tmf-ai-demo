@@ -1,0 +1,52 @@
+{
+  "title": "Fix the data race between the bff rabbitmq debug-consumer and fanout-consumer tests",
+  "description": "Reported by pr-decision on PR #1020. 'go test -race ./internal/transport/rabbitmq' in services/self-service/bff fails locally every time: TestFanoutConsumer_BrokerDropReportsLossWithReason reports a DATA RACE, where fanout_consumer_test.go:252 writes a value that a goroutine leaked from TestDebugConsumer_HandleMessages_Raw reads at debug_consumer.go:357 (closeReason). CI's bff job passes. Suspected root cause: a consumer goroutine started by the debug-consumer test outlives the test and touches shared state (a package-level hook or variable) while the next test rewrites it. Related: -count=3 on the same package fails with PRECONDITION_FAILED inequivalent arg 'durable' for exchange 'ex.domain.order'; that is already an item in task/bff-payment-method-refusal-echo-test-flake-followups.json once PR #1020 merges, so it is referenced here and not duplicated.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/self-service/bff",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Root cause confirmed and recorded: which goroutine leaks from TestDebugConsumer_HandleMessages_Raw, and which shared variable is read at debug_consumer.go:357 and written at fanout_consumer_test.go:252.",
+      "done": true
+    },
+    {
+      "step": "Fix so each test waits for its consumers to stop before it returns (cancel and join in t.Cleanup), without weakening any assertion; production code only if the race is a real bug (then record a decision).",
+      "done": true
+    },
+    {
+      "step": "go test -race -count=5 on services/self-service/bff/internal/transport/rabbitmq passes (the durable-exchange PRECONDITION_FAILED on -count>1 is covered by bff-payment-method-refusal-echo-test-flake-followups; if it still blocks -count=5 when this task starts, coordinate rather than duplicate).",
+      "done": true
+    },
+    {
+      "step": "COVERAGE_MODULES=services/self-service/bff scripts/coverage-gate.sh go stays at 100%, golangci-lint, gofmt, go vet, scripts/check-modules-standalone.sh and the task board validation pass.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T05:50:11Z",
+      "recorded_by": "task-worker",
+      "decision": "Root cause: TestDebugConsumer_HandleMessages, _Raw and _OrderingExchanges (debug_consumer_test.go) started `go consumer.handleMessages(nil, msgs, nil)` and only close(msgs) at the end, never joining. The loop then runs closeReason(nil), whose select reads package-level closeReasonWait (debug_consumer.go:357) asynchronously, while the next fanout tests write it (fanout_consumer_test.go:252/268/292). Repro: `cd services/self-service/bff && TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal go test -race -count=3 -run 'TestDebugConsumer|TestFanoutConsumer' ./internal/transport/rabbitmq` -> WARNING: DATA RACE, Write by TestFanoutConsumer_BrokerDropReportsLossWithReason (fanout_consumer_test.go:252) vs Previous read in closeReason (debug_consumer.go:357) from goroutine started at debug_consumer_test.go:94 (_Raw) and :179 (_OrderingExchanges). count=1 of the whole package passed by luck on this run. Fix: test-only helper startHandleMessages that closes msgs and joins the loop in t.Cleanup, passing an already-closed NotifyClose channel so the loop returns immediately instead of waiting closeReasonWait. No assertion weakened.",
+      "rationale": "Not a production bug: the variable is only a test seam and production never writes it, so no production change. Rejected making closeReasonWait injectable on DebugConsumer (larger change, unneeded once goroutines are joined) and rejected a mutex around the var (hides the leak). The durable-exchange PRECONDITION_FAILED on -count>1 still hits the three fanout broker tests; that belongs to bff-payment-method-refusal-echo-test-flake-followups, so the -count=5 race run skips EveryInstance|QueueDisappears|PassiveRequires. Unrelated to pkg/rabbitmq #1042 (non-draining Close)."
+    }
+  ],
+  "git": {
+    "branch": "task/bff-rabbitmq-debug-consumer-test-race",
+    "pr_number": 1044,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1044",
+    "pushed_at": "2027-01-01T05:57:50Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T06:42:07Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1044",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Verified independently: race reproduces on origin/main (-race -count=5 with the 3 broker tests skipped, 3/3 runs: write in fanout_consumer_test.go vs read in closeReason, debug_consumer.go:357), absent on the branch (3/3 runs); mutation removing the <-done wait brings the race back (2/2). Already-closed NotifyClose is only read after msgs closes, so message-handling assertions are unchanged; closeReason branches stay covered by debug_consumer_stop_test.go and debug_cost_test.go. No assertion weakened. bff tests by package with -race, coverage gate 100%, golangci-lint, go vet, gofmt, check-modules-standalone pass. CI jobs all pass; CI summary job still pending at review time. Non-blocking items in bff-rabbitmq-debug-consumer-test-race-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T07:09:11Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff (test-only helper plus followups file; followups file is new and edits no other task file). Mutation dropping <-done in startHandleMessages brought DATA RACE back under go test -race -count=5 (skipping the 3 broker tests); unmutated passes; reverted. Re-ran bff tests -race -p 1 -count=1 (all ok), coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone, validate-task-board clean. CI at confirmation: Go (bff), Go (pkg), Go (pocv), modules-standalone, CodeQL pass; only the CI summary job was still queued, so the orchestrator must re-check CI before merging."
+  }
+}

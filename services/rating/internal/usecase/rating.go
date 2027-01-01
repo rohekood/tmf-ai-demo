@@ -17,22 +17,25 @@ import (
 type Service struct {
 	repo ports.Repository
 	tm   ports.TransactionManager
+	pub  ports.EventPublisher
 	// pricer prices usage; nil when the service has no Pricing configured (usage is then refused).
 	pricer ports.UsagePricer
 	now    func() time.Time
 }
 
-// New returns the service over its repository and transaction manager. pricer prices usage and
-// may be nil: usage rating is then refused with domain.ErrUsageDisabled.
-func New(repo ports.Repository, tm ports.TransactionManager, pricer ports.UsagePricer) *Service {
-	return &Service{repo: repo, tm: tm, pricer: pricer, now: time.Now}
+// New returns the service over its repository, transaction manager and event publisher. pricer
+// prices usage and may be nil: usage rating is then refused with domain.ErrUsageDisabled.
+func New(repo ports.Repository, tm ports.TransactionManager, pricer ports.UsagePricer, pub ports.EventPublisher) *Service {
+	return &Service{repo: repo, tm: tm, pricer: pricer, pub: pub, now: time.Now}
 }
 
 var _ ports.Rating = (*Service)(nil)
 
 // RateOrder rates the completed order and stores its charges in one transaction. Storing is
 // idempotent per (order, item, type) by a database unique key, so a redelivery, a duplicate event
-// or a second replica inserts nothing more; a retry after a failure completes the rest.
+// or a second replica inserts nothing more; a retry after a failure completes the rest. Each
+// charge it inserts is announced (evt.billing.charge.created) in the same transaction through the
+// outbox, a skipped one is not, so an announcement is never lost nor repeated by a redelivery.
 func (s *Service) RateOrder(ctx context.Context, e domain.OrderEvent) error {
 	if err := e.Validate(); err != nil {
 		return err
@@ -49,15 +52,22 @@ func (s *Service) RateOrder(ctx context.Context, e domain.OrderEvent) error {
 		slog.InfoContext(ctx, "order has nothing to charge", "orderId", e.OrderID)
 		return nil
 	}
-	var inserted int64
+	var inserted []domain.Charge
 	if err := s.tm.Run(ctx, func(ctx context.Context) (err error) {
-		inserted, err = s.repo.CreateCharges(ctx, charges)
-		return err
+		if inserted, err = s.repo.CreateCharges(ctx, charges); err != nil {
+			return err
+		}
+		for _, c := range inserted {
+			if err := s.pub.PublishChargeCreated(ctx, c); err != nil {
+				return err
+			}
+		}
+		return nil
 	}); err != nil {
 		return err
 	}
 	slog.InfoContext(ctx, "order rated", "orderId", e.OrderID, "customerId", e.CustomerID,
-		"charges", len(charges), "created", inserted)
+		"charges", len(charges), "created", len(inserted))
 	return nil
 }
 
@@ -106,8 +116,12 @@ func (s *Service) RateUsage(ctx context.Context, u domain.UsageRecord) (ports.Us
 	}
 	var inserted bool
 	if err := s.tm.Run(ctx, func(ctx context.Context) (err error) {
-		inserted, err = s.repo.CreateUsageCharge(ctx, c)
-		return err
+		if inserted, err = s.repo.CreateUsageCharge(ctx, c); err != nil || !inserted || c.Free() {
+			return err
+		}
+		// Free usage is stored but never announced: there is nothing to bill, and the read API
+		// hides it too.
+		return s.pub.PublishChargeCreated(ctx, c)
 	}); err != nil {
 		return ports.UsageResult{}, err
 	}

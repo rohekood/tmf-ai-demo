@@ -1,0 +1,67 @@
+{
+  "title": "Fix flaky TestConsumer_AcksMessageWithoutRegisteredHandler in pkg/rabbitmq",
+  "description": "TestConsumer_AcksMessageWithoutRegisteredHandler (pkg/rabbitmq/consumer_integration_test.go) failed CI twice on 2027-01-01 on unrelated PRs (#1014 run 53080144036, and #1032) with 'expected 0, actual 1: the orphan message was acknowledged, not requeued'. Flaky tests block unrelated PRs. The test must keep proving that a message with no registered handler is acked (not requeued) and that the loop keeps going.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "pkg/rabbitmq",
+  "checklist": [
+    {
+      "step": "Reproduce the failure and record the exact command in a decision",
+      "done": true
+    },
+    {
+      "step": "Find the root cause (consumer Close vs in-flight ack, queue stats timing, or prefetch) and record it in a decision",
+      "done": true
+    },
+    {
+      "step": "Fix it without weakening what the test proves (orphan acked not requeued, loop keeps going); fix production code only if Close really loses acks it should not",
+      "done": true
+    },
+    {
+      "step": "go test -race -count=200 on the test passes",
+      "done": true
+    },
+    {
+      "step": "COVERAGE_MODULES=pkg scripts/coverage-gate.sh go stays at 100% for pkg, and run-checks is green",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T04:50:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Reproduced by delaying the success ack in process() by 30ms (temporary, reverted): cd pkg && TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal go test -race -p 1 -count=3 -run 'TestConsumer_AcksMessageWithoutRegisteredHandler$' ./rabbitmq/ fails with 'expected 0, actual 1'. Without the delay 300 runs (also -cpu 1 x600) never failed locally, it is a narrow CI-load race.",
+      "rationale": "The hypothesis that the orphan ack is lost was rejected: the consumer loop is sequential and acks the orphan before it delivers 'ok', and AMQP preserves frame order. Deleting the orphan Ack does make the test fail, so the orphan ack is still proven."
+    },
+    {
+      "timestamp": "2027-01-01T04:50:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Root cause: the message left ready is the 'ok' message, not the orphan. The handler sends on the test channel before process() acks it; the test then calls Close(), which closes the channel while that ack is still in flight, so the broker requeues 'ok'. Close is documented as non-draining (unacked deliveries are redelivered, at-least-once), so production code is unchanged.",
+      "rationale": "Making Close wait for in-flight handlers would change the designed shutdown semantics (Retry is aborted through c.done, handlers may be long) and is not needed for correctness. Rejected: a drain in Close; a sleep in the test."
+    },
+    {
+      "timestamp": "2027-01-01T04:50:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Test fix: after Close, drain the queue with Get and assert no message has the orphan body; any message that does come back must be Redelivered (only the in-flight 'ok'). Stress -race -count=200 passes; it also passes with the injected 30ms ack delay, and fails if the orphan Ack is removed.",
+      "rationale": "Keeps the assertion that the orphan was acked and not requeued, without a polling deadline. Rejected: polling readyMessages to 0, since the requeued 'ok' would never go away. bff-rabbitmq-debug-consumer-test-race is not on the board or on origin/main (not found), so no same-cause link could be checked."
+    }
+  ],
+  "git": {
+    "branch": "task/pkg-rabbitmq-orphan-ack-test-flake",
+    "pr_number": 1042,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1042",
+    "pushed_at": "2027-01-01T04:51:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T05:46:08Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1042",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Reproduced with a 30ms delay before the success ack: old test fails (expected 0, actual 1), new passes. Removing the orphan Ack makes the new test fail. Orphan ack precedes delivery of 'ok' to the handler (sequential loop, Ack frame written before process(); prefetch 10 does not matter). -race -count=200 passes; pkg rabbitmq tests, coverage gate 100%, vet, golangci-lint, standalone modules pass. Follow-ups in pkg-rabbitmq-orphan-ack-test-flake-followups (Close non-draining redelivery per deploy; other tests with the same race). bff-rabbitmq-debug-consumer-test-race not on the board (grep for debug-consumer in task/ and task/done/ finds only an unrelated mention)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T06:51:22Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -race ./rabbitmq/... (pass), target test -race -count=100 (pass), coverage gate pkg 100%, golangci-lint 0 issues, go vet, check-modules-standalone, validate-task-board clean. Skimmed the test-only diff; the test still asserts the 'ok' handler ran (next(t,got)) so it cannot pass vacuously. With a 30ms delay before the success ack in process(): old test fails (expected 0, actual 1), new passes. Mutation: orphan Ack removed -> new test fails ('Should not be orphan'). All mutations reverted. CI all green on head incl. CI summary."
+  }
+}

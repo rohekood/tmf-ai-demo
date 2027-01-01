@@ -1,0 +1,83 @@
+{
+  "title": "Publish a charge-created event from Rating through an outbox",
+  "description": "services/rating publishes nothing in its first slice: no service consumes charges yet (invoicing, gap-025-invoicing, can read the records it needs). When the first consumer needs to be told rather than to poll, add the transactional outbox (migration, relay worker, claim logic, as in services/account-payment or services/pricing) and publish one evt.billing.charge.created per inserted charge in the same transaction as the insert (never for a charge the unique key skipped), with its contract in docs/interfaces/billing.json and the exchange and bindings in scripts/rabbitmq/definitions.json.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/rating",
+  "depends_on": [
+    "gap-025-rating",
+    "gap-025-invoicing"
+  ],
+  "checklist": [
+    {
+      "step": "Decision recorded: the consumer, the exchange and the routing key",
+      "done": true
+    },
+    {
+      "step": "Failing tests first: an event per inserted charge, none for a redelivery; the outbox row and the charge commit or roll back together",
+      "done": true
+    },
+    {
+      "step": "Contract, definitions.json and the topology tests updated; service docs and docs/ANALYSIS.md row updated",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes; touched Go files at 100% coverage",
+      "done": true
+    },
+    {
+      "step": "Reword docs/interfaces/billing.json evt.billing.charge.created and the chargeCreated comment in services/rating/internal/adapter/publisher/events.go: the payload is not free of personal data; customerId and billingAccountId are opaque ids treated as D7 personal data in docs/architecture/PERSONAL_DATA.md and the outbox headers carry the acting user; the retention/erasure row stays in the follow-up task",
+      "done": true
+    },
+    {
+      "step": "Reconcile evt.billing.charge.created with TMF678 AppliedCustomerBillingRate / AppliedCustomerBillingRateCreateEvent: either align the payload or record a decision on this task citing the TMF678 source that justifies the flat project shape (no href/@type, amounts as decimal strings not Money, no billingAccount/bill/product refs, like the project's other evt.* payloads), and do not call the payload TMF678's event in billing.json, events.go and docs/ANALYSIS.md unless it is",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T04:42:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Consumer: Billing and Invoicing (future). Exchange: the existing ex.domain.billing. Routing key: evt.billing.charge.created. No consumer queue or binding is added now; definitions.json is unchanged.",
+      "rationale": "TMF678 models the charge as AppliedCustomerBillingRate and defines an AppliedCustomerBillingRateCreateEvent; the project's evt.<domain>.<entity>.<action> naming gives evt.billing.charge.created, and the task names it. ex.domain.billing is the billing topic exchange (evt.bill.issued is published there), already declared. The named consumer (invoicing) pulls the charges over Rating's API and has no code to consume the event, so a queue bound now would fill for ever: rejected. The publish is not mandatory, so an unbound key is dropped by the broker without failing the relay. The topology test pins that the exchange exists and the key is unbound, and fails when a consumer binds it. Because no queue or binding is created, no tmf-gitops follow-up task is needed (ex.domain.billing is already provisioned for evt.bill.issued); the consumer's task raises its own."
+    },
+    {
+      "timestamp": "2027-01-01T04:42:01Z",
+      "recorded_by": "task-worker",
+      "decision": "Free usage (net 0, stored as a zero charge already billed) is not announced; CreateCharges now inserts one statement per charge and returns the inserted charges.",
+      "rationale": "The read API hides zero charges and there is nothing to bill, so an event would be noise; announcing every stored row was rejected. A batched INSERT .. ON CONFLICT DO NOTHING cannot say which rows it skipped (RETURNING maps positionally in GORM), and an event must never exist for a skipped charge, so the per-charge insert on the same transaction was chosen over a batch with RETURNING. The routing key and exchange constants live in services/rating (pkg/ is off limits for this task)."
+    },
+    {
+      "timestamp": "2027-01-01T05:34:09Z",
+      "recorded_by": "task-worker",
+      "decision": "Align the event body with TMF678's AppliedCustomerBillingRate: {\"appliedCustomerBillingRate\": {id, href, @type, type, date, isBilled, description, taxExcludedAmount and taxIncludedAmount as Money {unit,value}, appliedTax [{taxRate, taxAmount Money}], billingAccount {id, @referredType}, characteristic [{name,value}]}}. It is the same shape as Rating's own read API (services/rating/internal/adapter/handler/dto.go, TMF678 AppliedCustomerBillingRate), put under a named key like the project's other events (evt.troubleticket.* carries {troubleTicket: {...}}). Nothing consumes the event yet, so no compatibility shim for the earlier flat payload is needed.",
+      "rationale": "Source: TMF678 Customer Bill Management, resource AppliedCustomerBillingRate (id, href, @type, type, date, isBilled, taxIncludedAmount/taxExcludedAmount Money, appliedTax, billingAccount BillingAccountRef, bill, product, characteristic) and the repo's own TMF678 read API, which I reused so producer and API agree. Deviations, each justified: (1) no TMF678 notification envelope (eventId, eventType, event.appliedCustomerBillingRate): no project event uses it, the relay publishes the body as is and the routing key names the event type, so the resource under a named key follows the project envelope; the docs no longer call it TMF678's AppliedCustomerBillingRateCreateEvent. (2) no product ref: TMF678's product is a product instance, and a charge knows only the product offering, which goes in a characteristic like the read API; (3) no bill ref: a new charge is on no bill, isBilled is false; (4) billingAccount has no href: Rating names the account by the customer id, not Account Payment's account id, so a href to /accountManagement/v4/billingAccount/<id> would be wrong (the read API omits it too). customerId and the duplicate billingAccountId field are dropped: billingAccount.id is the customer id. Rejected: keeping the flat shape with a deviation note (nothing consumes it, aligning costs nothing now and is costly once a consumer exists). Personal data: billingAccount.id is D7 and the headers carry the acting user; the wording in billing.json and events.go now says so, the PERSONAL_DATA.md row and erasure scrub stay in gap-025-rating-charge-created-event-followups."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-rating-charge-created-event",
+    "pr_number": 1040,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1040",
+    "pushed_at": "2027-01-01T04:42:36Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T06:19:22Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1040",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Round-1 blocking items resolved: billing.json and events.go no longer claim no personal data (billingAccount.id is the customer id, D7; headers carry the acting user); the payload is a TMF678 AppliedCustomerBillingRate in the project event envelope, same shape as Rating's read API dto.go, deviations recorded as a decision."
+      },
+      {
+        "summary": "Non-blocking findings tracked in gap-025-rating-charge-created-event-followups: PERSONAL_DATA.md outbox row and erasure scrub; shared relay adoption; per-row insert note; href constant duplicates handler.ChargePath (pin by test); contract test compares field paths only; billingAccount.id is the customer id while Account Payment's account has its own id (re-check when billing-invoicing consumes the event)."
+      }
+    ],
+    "notes": "Re-review after rework round 1. Rating tests per package with -race (all ok), coverage gate services/rating 100%, golangci-lint 0 issues, go vet, gofmt, check-modules-standalone, all pass. Mutations caught: rows counted as inserted when skipped (repository and publisher tests fail); publish in a separate transaction from the insert (rollback-together tests fail); href changed; isBilled renamed (payload tests and contract test fail). billingAccount.id as customer id matches Rating's read API and billing-invoicing (which passes the same id to Rating as billingAccount.id); Account Payment's own account id is not known to Rating, so the convention is consistent; noted as a follow-up. CI run 53095201260 was still queued behind runner shortage at the 45 min limit: Go (services/rating), Go (pkg), Go modules build standalone, Detect changes and CodeQL passed; about 29 other Go module jobs (unrelated modules) were still pending, none failed. No smoke run: no user-visible surface."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T06:27:29Z",
+    "verdict": "merge",
+    "notes": "Re-ran: rating tests per package with -race -p 1 (all ok), coverage gate services/rating 100%, golangci-lint 0 issues, go vet clean, check-modules-standalone ok, validate-task-board clean. Skimmed the diff: payload is a TMF678 AppliedCustomerBillingRate in the project envelope and matches the read API dto.go field for field; insert and outbox row share one transaction. Mutation (RowsAffected==1 changed to >=0 in CreateCharges) failed 7 repository and usecase tests; reverted. PERSONAL_DATA.md outbox row and scrub: acceptable as follow-up, since the rows are PENDING/PUBLISHED relay bookkeeping pruned after 168h by the wired pruner, docs and migration state the personal data, and open task real-gdpr-erasure-rating already requires the outbox scrub and the rating PERSONAL_DATA rows (sibling outbox services were registered the same way, in the inventory). CI was still pending (queued, nothing started) on head 883cad8c when checked: the orchestrator must re-check CI before merging."
+  }
+}

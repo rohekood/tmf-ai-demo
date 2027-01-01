@@ -91,6 +91,12 @@ type EventPublisher interface {
 	// PublishAppointmentRescheduled carries the appointment as it is now and the one it was.
 	PublishAppointmentRescheduled(ctx context.Context, a, previous domain.Appointment) error
 	PublishWorkOrderCancelled(ctx context.Context, w domain.WorkOrder) error
+	// PublishAppointmentCancelledAnonymised and PublishWorkOrderCancelledAnonymised record the same
+	// two events for a visit cancelled by a customer erase: the ids, the technician, the slot and the
+	// new state, and no customer, order or place (the body is built without them, and is marked
+	// anonymised so the erase's outbox scrub leaves it).
+	PublishAppointmentCancelledAnonymised(ctx context.Context, a domain.Appointment) error
+	PublishWorkOrderCancelledAnonymised(ctx context.Context, w domain.WorkOrder) error
 	PublishWorkOrderRescheduled(ctx context.Context, w domain.WorkOrder) error
 	// PublishWorkOrderAssigned carries the work order as it is now and the technician it left.
 	PublishWorkOrderAssigned(ctx context.Context, w domain.WorkOrder, previousTechnicianID string) error
@@ -258,8 +264,8 @@ type ErasureStore interface {
 }
 
 // AppointmentCanceller cancels one appointment with its work order for an erase
-// (Scheduling.CancelForErasure): like Cancel, but it records no outbox event, since the events would
-// carry the customer being erased.
+// (Scheduling.CancelForErasure): like Cancel, but it records the two cancel events anonymised (no
+// customer, order or place), since the ordinary events would carry the customer being erased.
 type AppointmentCanceller interface {
 	CancelForErasure(ctx context.Context, id string) (*domain.Appointment, error)
 }

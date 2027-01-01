@@ -24,7 +24,7 @@ func TestContractDocumentsTheCommandEventAndRoutes(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(raw, &iface))
 
-	for _, key := range []string{domain.CmdServiceOrderCreate, domain.EvtServiceOrderStateChanged} {
+	for _, key := range []string{domain.CmdServiceOrderCreate, domain.EvtServiceOrderStateChanged, domain.EvtServiceOrderJeopardyAlert} {
 		doc, ok := iface[key]
 		require.True(t, ok, key)
 		assert.Contains(t, doc.Description, "services/service-ordering", key)
@@ -33,6 +33,16 @@ func TestContractDocumentsTheCommandEventAndRoutes(t *testing.T) {
 	assert.Contains(t, iface[domain.CmdServiceOrderCreate].Payload, "externalId")
 	assert.Contains(t, iface[domain.CmdServiceOrderCreate].Payload, "serviceOrderItem")
 	assert.Contains(t, iface[domain.EvtServiceOrderStateChanged].Payload, "serviceOrder")
+	alert := iface[domain.EvtServiceOrderJeopardyAlert]
+	assert.Contains(t, alert.Payload, "serviceOrderJeopardyAlert")
+	for _, field := range []string{"jeopardyType", "serviceOrder: ServiceOrderRef", "@referredType"} {
+		assert.Contains(t, alert.Payload["serviceOrderJeopardyAlert"], field)
+	}
+	assert.NotContains(t, alert.Payload["serviceOrderJeopardyAlert"], "alertType")
+	assert.NotContains(t, alert.Payload["serviceOrderJeopardyAlert"], "serviceOrderId")
+	for _, word := range []string{"ex.domain.service", "not mandatory", "at-least-once", "idempotent on serviceOrderJeopardyAlert.id"} {
+		assert.Contains(t, alert.Description, word)
+	}
 
 	routes := map[string]bool{}
 	for r := range iface["rest"].Payload {

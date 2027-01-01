@@ -164,7 +164,7 @@ func TestMigration3Down_DropsUsageChargesAndRestoresTheOrderSchema(t *testing.T)
 		return err
 	}))
 
-	require.NoError(t, repository.Steps(url, -1))
+	require.NoError(t, repository.Steps(url, -2), "the outbox (4) and the usage charges (3)")
 
 	var n int64
 	require.NoError(t, db.Table("charges").Count(&n).Error)

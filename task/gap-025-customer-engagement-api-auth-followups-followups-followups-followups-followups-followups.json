@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from gap-025-customer-engagement-api-auth-followups-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-025-customer-engagement-api-auth-followups-followups-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1037), about ExpirePoints robustness and the section 8.1 runbook test.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/customer-engagement",
+  "depends_on": [
+    "gap-025-customer-engagement-api-auth-followups-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Harden the expiry sweep against a poison lot (priority: medium, hardening, pre-existing). ExpirePoints (internal/usecase/engagement.go) returns at the first Expire error, and DueLots takes lots oldest expiry first, so one lot that always fails (for example remaining > 0 on a lot that already has an expiry row, which violates loyalty_transactions_order_type_key; pinned by TestExpire_AForfeitedLotCannotBeForfeitedTwice) stops the hourly job at that lot forever and later lots are never forfeited. Reviewed: the application never raises remaining (only Redeem lowers it, Expire and Reverse zero it), so today only a manual ledger edit can cause it, and 8.1 refuses it; but a sweep that logs the failing lot, skips it (for example pages past it or excludes it) and still forfeits the rest, and reports the failure (metric or log the alert can see), removes the single point of failure. Add a test with a poison lot followed by a normal due lot",
+      "done": false
+    },
+    {
+      "step": "runbookBlocks (runbook_8_1_test.go) takes the two sql blocks by position (blocks[0] the fix script, blocks[1] the recovery) and requires exactly 2 in section 8.1: a third sql block added for another purpose fails the test loudly with a misleading message. Select the blocks by content (the one containing ':end_cmd;' and the one containing 'schema_migrations') and require each exactly once, so documentation blocks can be added",
+      "done": false
+    },
+    {
+      "step": "Pin the two DDL guards of the 8.1 fix script's give_back table with a test: removing `CHECK (pts > 0)` or `PRIMARY KEY` on lot_id from the doc's sql still passes every TestRunbook81_* (verified in the round-3 review; the RAISE guards are all pinned). Add cases: a pair with pts 0 or negative, and the same lot id listed twice; expect the script to abort (check/unique violation) and state unchanged; show both mutations are now caught",
+      "done": false
+    }
+  ]
+}

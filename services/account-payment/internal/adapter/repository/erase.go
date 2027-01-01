@@ -30,6 +30,7 @@ const (
 const (
 	countAccounts = "billing_accounts"
 	countPayments = "payments"
+	countConsents = "recurring_payment_consents"
 	countAudit    = "audit.logged_actions"
 	countOutbox   = "outbox_events"
 )
@@ -142,7 +143,7 @@ func (e *Eraser) EraseCustomer(ctx context.Context, customerID string) error {
 			accountIDs = append(accountIDs, f.ID)
 			subjects = append(subjects, f.CustomerID)
 		}
-		payments, accounts, err := anonymise(tx, accountIDs, tombstone)
+		payments, consents, accounts, err := anonymise(tx, accountIDs, tombstone)
 		if err != nil {
 			return err
 		}
@@ -159,9 +160,9 @@ func (e *Eraser) EraseCustomer(ctx context.Context, customerID string) error {
 		if err := tx.Exec(erasure.LedgerInsertSQL, ref).Error; err != nil {
 			return err
 		}
-		counts := map[string]int64{countAccounts: accounts, countPayments: payments, countAudit: audit, countOutbox: outbox}
+		counts := map[string]int64{countAccounts: accounts, countPayments: payments, countConsents: consents, countAudit: audit, countOutbox: outbox}
 		outcome := erasure.OutcomeNothingFound
-		if accounts+payments+audit+outbox > 0 {
+		if accounts+payments+consents+audit+outbox > 0 {
 			outcome = erasure.OutcomeErased
 		}
 		return e.confirm(tx, ctx, given, outcome, counts)
@@ -181,21 +182,31 @@ func dedupe(in []string) []string {
 	return out
 }
 
-// anonymise replaces the personal columns of the accounts and of their payments and reports how many
+// anonymise replaces the personal columns of the accounts, of their payments and of their consents and reports how many
 // rows it changed.
-func anonymise(tx *gorm.DB, accountIDs []string, tombstone string) (payments, accounts int64, err error) {
+func anonymise(tx *gorm.DB, accountIDs []string, tombstone string) (payments, consents, accounts int64, err error) {
 	if len(accountIDs) == 0 {
-		return 0, 0, nil
+		return 0, 0, 0, nil
 	}
 	pay := tx.Exec(`UPDATE payments SET payment_method_id = ?, name = '', description = '',
 		request_hash = encode(sha256(convert_to('erased:' || id::text, 'UTF8')), 'hex'), updated_at = now()
 		WHERE account_id IN ?`, erasedPaymentMethod, accountIDs)
 	if pay.Error != nil {
-		return 0, 0, pay.Error
+		return 0, 0, 0, pay.Error
+	}
+	// The consents stay as the proof of what the customer agreed (text version, times, channel, order)
+	// for as long as the payments do; only the payment method token, a personal datum, goes. The
+	// replacement is per row ("erased:<id>"): one shared value would make two standing consents of
+	// one account (different cards, same text version and order) collide on idx_consents_standing
+	// and roll the whole erasure back.
+	con := tx.Exec(`UPDATE recurring_payment_consents SET payment_method_ref = ? || ':' || id::text, updated_at = now() WHERE account_id IN ?`,
+		erasedPaymentMethod, accountIDs)
+	if con.Error != nil {
+		return 0, 0, 0, con.Error
 	}
 	acc := tx.Exec(`UPDATE billing_accounts SET customer_id = ?, name = ?, description = '', name_derived = false,
 		state = 'closed', erased_at = now(), updated_at = now() WHERE id IN ?`, tombstone, erasedAccountName, accountIDs)
-	return pay.RowsAffected, acc.RowsAffected, acc.Error
+	return pay.RowsAffected, con.RowsAffected, acc.RowsAffected, acc.Error
 }
 
 // scrubOutbox removes the personal data from the outbox rows that name the customer: the stored

@@ -48,6 +48,12 @@ func (p *OutboxPublisher) PublishDeactivationCreate(ctx context.Context, a domai
 	return p.save(ctx, domain.CmdServiceDeactivationCreate, toDeactivationCreate(a))
 }
 
+// PublishCompensationAlert records evt.service.order.jeopardy.alert.created, the TMF641
+// ServiceOrderJeopardyAlert of a compensating deactivation that failed or was abandoned.
+func (p *OutboxPublisher) PublishCompensationAlert(ctx context.Context, c domain.Compensation) error {
+	return p.save(ctx, domain.EvtServiceOrderJeopardyAlert, toJeopardyAlert(c))
+}
+
 // save writes one row. Only the acting user and the correlation id are stored: the caller's
 // credentials never are (a token at rest in outbox_events could be replayed by anyone with
 // database access while it is valid, GAP-012). The relay re-attaches them as the X-User-ID and

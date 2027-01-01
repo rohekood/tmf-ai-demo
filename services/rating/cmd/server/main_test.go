@@ -10,12 +10,14 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"tmf/pkg/apiauth/apiauthtest"
 	"tmf/pkg/health"
+	"tmf/pkg/outbox"
 	"tmf/pkg/porttest"
 	prabbit "tmf/pkg/rabbitmq"
 
@@ -45,6 +47,41 @@ func token(sub, customer string, scopes ...string) string {
 
 // operatorToken holds the scope the API checks for every account: the token the helpers send.
 func operatorToken() string { return token("test-operator", "", "charge:read:any") }
+
+// sent is one event the fake publisher received.
+type sent struct {
+	Exchange, Key, Body string
+}
+
+// fakePublisher records what the outbox relay publishes; it stands in for the broker, whose
+// ex.domain.billing exchange the test broker does not declare.
+type fakePublisher struct {
+	mu     sync.Mutex
+	events []sent
+}
+
+func (f *fakePublisher) Publish(_ context.Context, exchange, key string, body any) error {
+	raw, _ := json.Marshal(body)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.events = append(f.events, sent{Exchange: exchange, Key: key, Body: string(raw)})
+	return nil
+}
+func (f *fakePublisher) PublishToQueue(context.Context, string, string, any) error { return nil }
+func (f *fakePublisher) DeclareTopicExchange(string, bool, bool, bool, bool) error { return nil }
+func (f *fakePublisher) Close() error                                              { return nil }
+
+func (f *fakePublisher) snapshot() []sent {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]sent(nil), f.events...)
+}
+
+// realNewPublisher is the service's own constructor, kept for the test of its failure.
+var realNewPublisher func(string) (prabbit.Publisher, error)
+
+// testPublisher is the broker stand-in of every test that does not swap its own.
+var testPublisher = &fakePublisher{}
 
 func TestMain(m *testing.M) {
 	os.Exit(runTests(m))
@@ -108,6 +145,8 @@ func runTests(m *testing.M) int {
 
 	defaultPort = testProbePort
 	listen = kernelAssignedPort(listen)
+	realNewPublisher = newPublisher
+	newPublisher = func(string) (prabbit.Publisher, error) { return testPublisher, nil }
 	return m.Run()
 }
 
@@ -193,6 +232,48 @@ func TestRun_RequiredAndInvalidConfiguration(t *testing.T) {
 	err = run(context.Background(), envWith(map[string]string{"HTTP_PORT": "0"}))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid HTTP_PORT")
+
+	err = run(context.Background(), envWith(map[string]string{"RATING_OUTBOX_RETENTION": "soon"}))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "RATING_OUTBOX_RETENTION")
+}
+
+func TestRun_FailsWhenThePublisherCannotBeCreated(t *testing.T) {
+	orig := newPublisher
+	newPublisher = func(string) (prabbit.Publisher, error) { return nil, errors.New("broker refused") }
+	defer func() { newPublisher = orig }()
+
+	err := run(context.Background(), envWith(map[string]string{"DB_URL": newDatabase(t, "rating_pub")}))
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to create publisher")
+	assert.Contains(t, err.Error(), "broker refused")
+}
+
+func TestNewPublisher_FailsWhenTheBrokerIsUnreachable(t *testing.T) {
+	// The real constructor, not the test stand-in: it must refuse an unreachable broker.
+	_, err := realNewPublisher("amqp://guest:guest@127.0.0.1:1/")
+	assert.Error(t, err)
+}
+
+func TestRun_StartsTheOutboxPruner(t *testing.T) {
+	ran := make(chan struct{}, 1)
+	orig, origInterval := runOutboxPruner, outboxPruneInterval
+	runOutboxPruner = func(ctx context.Context, p *outbox.Pruner) { ran <- struct{}{}; <-ctx.Done() }
+	defer func() { runOutboxPruner, outboxPruneInterval = orig, origInterval }()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, envWith(map[string]string{"HTTP_PORT": testProbePort, "DB_URL": newDatabase(t, "rating_prune")}))
+	}()
+	select {
+	case <-ran:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the pruner was not started")
+	}
+	cancel()
+	assert.NoError(t, <-done)
 }
 
 func TestRun_BadDatabaseURL(t *testing.T) {
@@ -429,6 +510,24 @@ func TestRun_EndToEnd(t *testing.T) {
 	assert.Equal(t, 0.0, zeroCharges[0]["appliedTax"].([]any)[0].(map[string]any)["taxAmount"].(map[string]any)["value"])
 	assert.Equal(t, 50.0, zeroCharges[0]["taxIncludedAmount"].(map[string]any)["value"])
 	assert.Empty(t, unknownCharges, "an order whose recurring rate is unknown is not rated")
+
+	// The relay published one charge-created event per stored charge to the billing exchange, and the
+	// redeliveries above added none (the 0% order's charge is the fourth).
+	chargeEvents := func(customerID string) []sent {
+		var out []sent
+		for _, ev := range testPublisher.snapshot() {
+			if ev.Key == "evt.billing.charge.created" && strings.Contains(ev.Body, `"billingAccount":{"id":"`+customerID+`"`) {
+				assert.Equal(t, "ex.domain.billing", ev.Exchange)
+				out = append(out, ev)
+			}
+		}
+		return out
+	}
+	require.Eventually(t, func() bool { return len(chargeEvents(customer)) == 3 }, 30*time.Second, 50*time.Millisecond)
+	assert.Len(t, chargeEvents(zeroCustomer), 1)
+	assert.Empty(t, chargeEvents(unknownCustomer), "an order that was not rated announces nothing")
+	time.Sleep(2500 * time.Millisecond) // two relay polls: the redeliveries recorded no more events
+	assert.Len(t, chargeEvents(customer), 3, "one event per charge, however often the order event is delivered")
 
 	got := charges()
 	require.Len(t, got, 3, "one charge per order item and type, however often the event is delivered")

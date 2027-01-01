@@ -20,23 +20,31 @@ func NewRepo(db *gorm.DB) *Repo { return &Repo{db: db} }
 
 var _ ports.Repository = (*Repo)(nil)
 
-// CreateCharges inserts the charges in one statement; the unique key on (order_id, item_key,
-// type) is the idempotency: a charge whose key is stored is skipped by ON CONFLICT DO NOTHING and
-// is not counted.
-func (r *Repo) CreateCharges(ctx context.Context, charges []domain.Charge) (int64, error) {
+// CreateCharges inserts each charge that is not stored yet and returns the ones it inserted, in
+// order; the unique key on (order_id, item_key, type) is the idempotency: a charge whose key is
+// stored is skipped by ON CONFLICT DO NOTHING and is not returned, so the caller announces exactly
+// what was inserted. One statement per charge (an order has a handful), all on the context's
+// transaction, because a batched insert cannot say which rows it skipped.
+func (r *Repo) CreateCharges(ctx context.Context, charges []domain.Charge) ([]domain.Charge, error) {
 	tx, err := WriteTx(ctx)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	rows := make([]ChargeModel, len(charges))
-	for i, c := range charges {
-		rows[i] = chargeModel(c)
+	var inserted []domain.Charge
+	for _, c := range charges {
+		row := chargeModel(c)
+		res := tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "order_id"}, {Name: "item_key"}, {Name: "type"}},
+			DoNothing: true,
+		}).Create(&row)
+		if res.Error != nil {
+			return nil, res.Error
+		}
+		if res.RowsAffected == 1 {
+			inserted = append(inserted, c)
+		}
 	}
-	res := tx.Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "order_id"}, {Name: "item_key"}, {Name: "type"}},
-		DoNothing: true,
-	}).Create(&rows)
-	return res.RowsAffected, res.Error
+	return inserted, nil
 }
 
 // GetCharge returns one charge or domain.ErrNotFound.

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"tmf/pkg/apiauth"
 	"tmf/pkg/rabbitmq"
@@ -46,7 +47,9 @@ func (c *billCollection) handler(uc ports.UseCase) http.Handler {
 	}))
 }
 
-// collect charges the bill. The body is {"customerId", "bill": {"id"}, "amount": {"unit","value"}}.
+// collect charges the bill. The body is {"customerId", "bill": {"id"}, "billIssuedAt", "amount": {"unit","value"}}.
+// Nothing is charged without the customer's consent to recurring charges that predates billIssuedAt
+// (409 noConsent, consentWithdrawn or consentAfterBill).
 // A bill collected for the first time answers 201 with the payment (declined or not: a decline is a
 // result), a repeat answers 200 with the stored payment and Idempotent-Replayed: true. The gateway
 // is asked once per bill however often, and from however many replicas, this is called.
@@ -54,7 +57,9 @@ func (c *billCollection) collect(w http.ResponseWriter, r *http.Request, uc port
 	var body struct {
 		CustomerID string   `json:"customerId"`
 		Bill       *refBody `json:"bill"`
-		Amount     *struct {
+		// BillIssuedAt is when the bill was issued: the customer's consent must predate it.
+		BillIssuedAt *time.Time `json:"billIssuedAt"`
+		Amount       *struct {
 			Unit  string      `json:"unit"`
 			Value json.Number `json:"value"`
 		} `json:"amount"`
@@ -62,8 +67,8 @@ func (c *billCollection) collect(w http.ResponseWriter, r *http.Request, uc port
 	if !decode(w, r, &body) {
 		return
 	}
-	if body.CustomerID == "" || body.Bill == nil || body.Amount == nil {
-		writeError(w, http.StatusBadRequest, "badRequest", "customerId, bill {id} and amount {unit, value} are required")
+	if body.CustomerID == "" || body.Bill == nil || body.Amount == nil || body.BillIssuedAt == nil {
+		writeError(w, http.StatusBadRequest, "badRequest", "customerId, bill {id}, billIssuedAt and amount {unit, value} are required")
 		return
 	}
 	minor, err := domain.ParseAmount(body.Amount.Value.String())
@@ -74,6 +79,7 @@ func (c *billCollection) collect(w http.ResponseWriter, r *http.Request, uc port
 	ctx := context.WithValue(r.Context(), rabbitmq.ContextKeyUserID, actor)
 	p, replayed, err := uc.CollectBill(ctx, domain.CollectRequest{
 		CustomerID: body.CustomerID, BillID: body.Bill.ID, Currency: body.Amount.Unit, AmountMinor: minor,
+		BillIssuedAt: body.BillIssuedAt.UTC(),
 	})
 	if err != nil {
 		if errors.Is(err, domain.ErrNoPaymentMethod) {

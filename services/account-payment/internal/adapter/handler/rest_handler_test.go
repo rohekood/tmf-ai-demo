@@ -40,6 +40,36 @@ type stub struct {
 
 	gotCollect    domain.CollectRequest
 	gotCollectCtx context.Context
+
+	consent      domain.Consent
+	consents     []domain.Consent
+	created      bool
+	changed      bool
+	gotConsent   domain.ConsentRequest
+	gotConsentID string
+	gotCtx       context.Context
+	withdrawErr  error
+}
+
+func (s *stub) RecordConsent(ctx context.Context, req domain.ConsentRequest) (domain.Consent, bool, error) {
+	s.gotConsent, s.gotCtx = req, ctx
+	return s.consent, s.created, s.err
+}
+
+func (s *stub) WithdrawConsent(ctx context.Context, id string) (domain.Consent, bool, error) {
+	s.gotConsentID, s.gotCtx = id, ctx
+	c := s.consent
+	if s.changed {
+		c.WithdrawnAt = time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
+	}
+	return c, s.changed, s.withdrawErr
+}
+
+func (s *stub) GetConsent(context.Context, string) (domain.Consent, error) { return s.consent, s.err }
+
+func (s *stub) ListConsents(_ context.Context, customerID string, offset, limit int) ([]domain.Consent, error) {
+	s.gotFilter, s.gotOffset, s.gotLimit = customerID, offset, limit
+	return s.consents, s.err
 }
 
 func (s *stub) CollectBill(ctx context.Context, req domain.CollectRequest) (domain.Payment, bool, error) {

@@ -1,0 +1,44 @@
+{
+  "title": "Fix billing-invoicing TestRun_HoldsBackTheChargesOfAProductTheBrokerSaysEnded failing from the 2nd iteration under -count>1 (test isolation, high priority)",
+  "description": "Found while reviewing PR #1030 (task real-bill-collection-consent), not caused by it: the test (introduced in #805, untouched by #1030) passes on a single run but fails from the second iteration under go test -count>1 with 'an invalid event and a non-JSON one are dead-lettered' (services/billing-invoicing/cmd/server/main_test.go:884). It asserts the shared broker queue q.billing.invoicing.dlq holds exactly 2 messages, so messages left by the previous iteration (or by another test sharing the broker container) break the count. High priority because it blocks -count>1 race soaking of the whole package.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/billing-invoicing",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Make the test independent of the queue's earlier contents: purge q.billing.invoicing.dlq at the start (or use a per-test broker/vhost/queue name) and assert the delta, so it passes with -count=1 and -count=5",
+      "done": true
+    },
+    {
+      "step": "Check the other TestRun_ tests in services/billing-invoicing/cmd/server that read shared broker state for the same leak, and run the whole package with -race -count=3 to prove it",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T08:12:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Each broker-publishing test that reads or shares queue state gets its own RabbitMQ virtual host (isolatedBroker helper in main_test.go, rabbitmqctl via the container), applied to the DLQ test and the two refund/bill-payment tests that publish to the shared exchange.",
+      "rationale": "Purging the DLQ at start would still let another test's leftovers in q.billing.invoicing reach this test's service and would drop messages a concurrent reader expects; a per-test vhost makes queues start empty and leaves nothing behind. Rejected: purge-only (leaks through the main queue), a new container per test (about 10s each)."
+    }
+  ],
+  "git": {
+    "branch": "task/billing-dlq-test-isolation-flake",
+    "pr_number": 1054,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1054",
+    "pushed_at": "2027-01-01T08:12:45Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T08:45:37Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1054",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Test-only change. Vhost topology is declared by the service itself (pkg/rabbitmq consumer), so no definitions are needed; tests still assert real delivery (DB rows, DLQ==2). Mutations (drop set_permissions; make consumer Ack instead of Nack) fail the DLQ test. Flake reproduced on main (-count=3 fails), branch passes -count=5 on all three converted tests. Package tests -race, coverage gate 100%, lint, vet, standalone modules, CI green. Non-blocking findings tracked in billing-dlq-test-isolation-flake-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T09:24:48Z",
+    "verdict": "merge",
+    "notes": "Skimmed the diff (test-only main_test.go). Re-ran billing-invoicing tests by package with -race -p 1: pass. cmd/server under -shuffle=on twice: pass. The three converted tests at -count=5: pass. Coverage gate 100%, golangci-lint 0 issues, go vet clean, check-modules-standalone ok, validate-task-board clean. Experiment: dropping the brokerURL restore in t.Cleanup makes 8 later TestRun_ tests fail (60s timeouts), so the restore is load-bearing and present. Cleanup order (LIFO) stops the service before delete_vhost. The package-global brokerURL is unsafe under t.Parallel but no TestRun_ test is parallel, and the follow-up task records it. All CI jobs on the head passed; the CI summary job was still pending when I wrote this."
+  }
+}

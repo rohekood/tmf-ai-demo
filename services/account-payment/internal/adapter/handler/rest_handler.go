@@ -47,6 +47,7 @@ type RestHandler struct {
 	uc      ports.UseCase
 	refund  *operatorRefund
 	collect *billCollection
+	consent *recurringConsent
 }
 
 // RestOption configures NewRestHandler.
@@ -78,6 +79,9 @@ func (h *RestHandler) Handler() http.Handler {
 	if h.collect != nil {
 		// Behind a token like the refund: without WithBillCollection the route does not exist.
 		mux.Handle("POST "+BillCollectionPath, h.collect.handler(h.uc))
+	}
+	if h.consent != nil {
+		h.consent.routes(mux, h.uc)
 	}
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "notFound", "no such resource")
@@ -395,6 +399,12 @@ func writeFailure(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusUnprocessableEntity, "idempotencyKeyReused", err.Error())
 	case errors.Is(err, domain.ErrNoPaymentMethod):
 		writeError(w, http.StatusConflict, "noPaymentMethod", err.Error())
+	case errors.Is(err, domain.ErrNoConsent):
+		writeError(w, http.StatusConflict, "noConsent", err.Error())
+	case errors.Is(err, domain.ErrConsentWithdrawn):
+		writeError(w, http.StatusConflict, "consentWithdrawn", err.Error())
+	case errors.Is(err, domain.ErrConsentAfterBill):
+		writeError(w, http.StatusConflict, "consentAfterBill", err.Error())
 	case errors.Is(err, domain.ErrNotBillPayment):
 		writeError(w, http.StatusUnprocessableEntity, "notBillPayment", err.Error())
 	case errors.Is(err, domain.ErrNotRefundable):

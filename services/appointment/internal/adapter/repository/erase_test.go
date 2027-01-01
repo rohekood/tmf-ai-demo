@@ -197,6 +197,36 @@ func TestAnonymise_RemovesTheCustomerFromAppointmentsWorkOrdersAuditAndOutbox(t 
 	assert.Equal(t, domain.ErasureResult{}, again)
 }
 
+// The anonymised cancel events of a visit the erase cancelled name nobody: the scrub leaves them
+// (PENDING, payload and headers intact) while the customer's ordinary rows of the same appointment
+// are scrubbed. Mutation check: dropping the anonymised exclusion from outboxMatch redacts both.
+func TestAnonymise_LeavesTheAnonymisedCancelEvents(t *testing.T) {
+	db := newDB(t)
+	bookFor(t, db, "01", "TECH-001", "cust-1", "po-1", slot)
+	apptBody := `{"appointment":{"id":"` + uid("01") + `","status":"cancelled"},"anonymised":true}`
+	woBody := `{"workOrder":{"id":"w","appointmentId":"` + uid("01") + `","state":"cancelled"},"anonymised":true}`
+	apptCancel := seedOutbox(t, db, "evt.appointment.cancelled", "PENDING", apptBody, "1 minute")
+	woCancel := seedOutbox(t, db, "evt.workorder.cancelled", "PENDING", woBody, "1 minute")
+	booked := seedOutbox(t, db, "evt.appointment.booked", "PENDING", `{"appointment":{"id":"`+uid("01")+`","customerId":"cust-1"}}`, "2 minutes")
+	falseFlag := seedOutbox(t, db, "evt.appointment.cancelled", "PENDING", `{"appointment":{"id":"`+uid("01")+`","customerId":"cust-1"},"anonymised":false}`, "1 minute")
+
+	res, err := anonymise(t, db, "cust-1")
+
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, res.OutboxRows)
+	for id, body := range map[string]string{apptCancel: apptBody, woCancel: woBody} {
+		status, payload, headers := outboxRow(t, db, id)
+		assert.Equal(t, "PENDING", status)
+		assert.JSONEq(t, body, payload)
+		assert.NotNil(t, headers)
+	}
+	for _, id := range []string{booked, falseFlag} {
+		status, payload, _ := outboxRow(t, db, id)
+		assert.Equal(t, "DEAD", status)
+		assert.JSONEq(t, `{"redacted": true}`, payload)
+	}
+}
+
 // The audit copy of a work order carries the order id, not the customer id: found by the order ids
 // the customer's appointments held.
 func TestAnonymise_RedactsTheOrderIdOfWorkOrderAuditRows(t *testing.T) {

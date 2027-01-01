@@ -25,7 +25,7 @@ func NewFulfilmentMonitor(svc ports.FulfilmentTimeout, timeout, interval time.Du
 	return &FulfilmentMonitor{svc: svc, timeout: timeout, interval: interval}
 }
 
-// Tick looks once and logs what it did.
+// Tick looks once, for orders that waited too long and for compensating deactivations nobody answered, and logs what it did.
 func (m *FulfilmentMonitor) Tick(ctx context.Context) {
 	n, err := m.svc.ExpireStale(ctx, m.timeout)
 	if err != nil {
@@ -33,6 +33,13 @@ func (m *FulfilmentMonitor) Tick(ctx context.Context) {
 	}
 	if n > 0 {
 		slog.InfoContext(ctx, "service orders timed out", "count", n)
+	}
+	retried, abandoned, err := m.svc.RetryCompensations(ctx, m.timeout)
+	if err != nil {
+		slog.ErrorContext(ctx, "compensating deactivation retry tick failed", "error", err)
+	}
+	if retried > 0 || abandoned > 0 {
+		slog.InfoContext(ctx, "compensating deactivations retried", "resent", retried, "abandoned", abandoned)
 	}
 }
 

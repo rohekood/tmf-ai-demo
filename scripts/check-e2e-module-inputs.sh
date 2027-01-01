@@ -14,22 +14,35 @@ trap 'rm -rf "$tmp"' EXIT
 failures=0
 
 # buildService(name, "../../services/<svc>/cmd/...", srcDir): the second argument names the owning service.
-# Comments are dropped (// lines, trailing // even when the comment holds a quote, /* */ blocks) and the source joined into one line first, so a
-# gofmt-wrapped call is parsed and a commented-out call is not counted. The func definition has no quoted path.
+# Comments are dropped and the source joined into one line first, so a gofmt-wrapped call is parsed and a commented-out
+# call is not counted. The func definition has no quoted path. The awk pass is a small state machine over the whole file
+# (block comments and raw strings span lines): // and /* */ comments are removed (a block comment becomes one space),
+# while "..." strings, `...` raw strings and '.' rune literals are copied through untouched, so a // or a lone quote
+# inside one neither starts a comment nor flips the string state.
 cat "$e2e_dir"/*.go 2>/dev/null |
-  awk '{ # drop a // comment (whole-line or trailing) unless the // sits inside a "..." string
-    out = ""; q = 0
-    for (i = 1; i <= length($0); i++) {
-      c = substr($0, i, 1)
-      if (q && c == "\\") { out = out c substr($0, i + 1, 1); i++; continue }
-      if (c == "\"") q = !q
-      if (!q && c == "/" && substr($0, i + 1, 1) == "/") break
+  awk 'BEGIN { blk = 0; raw = 0 }
+  {
+    out = ""; str = 0; rune = 0   # interpreted strings and runes end with their line
+    n = length($0)
+    for (i = 1; i <= n; i++) {
+      c = substr($0, i, 1); d = substr($0, i + 1, 1)
+      if (blk) { if (c == "*" && d == "/") { blk = 0; i++; out = out " " } continue }
+      if (raw) { out = out c; if (c == "`") raw = 0; continue }
+      if (str || rune) {
+        if (c == "\\") { out = out c d; i++; continue }
+        if ((str && c == "\"") || (rune && c == "\047")) str = rune = 0
+        out = out c; continue
+      }
+      if (c == "/" && d == "/") break
+      if (c == "/" && d == "*") { blk = 1; i++; continue }
+      if (c == "\"") str = 1
+      else if (c == "`") raw = 1
+      else if (c == "\047") rune = 1
       out = out c
     }
     print out
   }' |
-  tr '\n\t' '  ' |
-  sed -e 's|/\*[^*]*\*\+\([^/*][^*]*\*\+\)*/||g' >"$tmp/src"
+  tr '\n\t' '  ' >"$tmp/src"
 grep -o 'buildService([^)]*)' "$tmp/src" | grep -v 'name, *path' >"$tmp/calls"
 sed -n 's|.*buildService( *"[^"]*" *, *"\.\./\.\./\(services/[^/"]*\)/.*|\1/|p' "$tmp/calls" | sort -u >"$tmp/built"
 call_count="$(wc -l <"$tmp/calls")"

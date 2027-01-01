@@ -64,7 +64,8 @@ func (s *Service) cancelActivations(ctx context.Context, serviceOrderID string) 
 //     result for an activation that was cancelled meanwhile (the order failed, timed out or was
 //     cancelled) does not move the order; a completed one leaves its configuration on the network,
 //     so a compensating deactivation is requested (cmd.service.deactivation.create, keyed
-//     domain.CompensationExternalID) and the result of that one is only logged.
+//     domain.CompensationExternalID, recorded as a domain.Compensation so only an id this service
+//     issued is taken for one); the result of that one is compensationResult's.
 func (s *Service) ApplyActivationResult(ctx context.Context, r domain.ActivationResult) error {
 	if err := r.Validate(); err != nil {
 		return err
@@ -72,8 +73,7 @@ func (s *Service) ApplyActivationResult(ctx context.Context, r domain.Activation
 	return s.tm.Run(ctx, func(ctx context.Context) error {
 		known, err := s.repo.FindActivation(ctx, r.ExternalID)
 		if errors.Is(err, domain.ErrNotFound) {
-			s.logCompensationResult(ctx, r)
-			return nil
+			return s.compensationResult(ctx, r)
 		}
 		if err != nil {
 			return err
@@ -139,10 +139,18 @@ func (s *Service) lateResult(ctx context.Context, order domain.Order, act domain
 	case act.State == r.State:
 		// A redelivery.
 	case act.State == domain.ActivationCancelled && r.State == domain.ActivationCompleted && !r.Deactivation:
-		undo := domain.PlanCompensation(act, s.now())
+		c := domain.NewCompensation(act, s.now())
+		inserted, err := s.repo.CreateCompensation(ctx, c)
+		if err != nil {
+			return err
+		}
+		if !inserted {
+			// Queued by an earlier delivery of this result: the retry asks again should it get no answer.
+			return nil
+		}
 		slog.WarnContext(ctx, "service activation completed after its service order gave up on it, its configuration is taken down",
-			"serviceOrderId", order.ID, "externalId", act.ExternalID, "serviceOrderState", order.State, "deactivationExternalId", undo.ExternalID)
-		return s.pub.PublishDeactivationCreate(ctx, undo)
+			"serviceOrderId", order.ID, "externalId", act.ExternalID, "serviceOrderState", order.State, "deactivationExternalId", c.ExternalID)
+		return s.pub.PublishDeactivationCreate(ctx, domain.PlanCompensation(act, s.now()))
 	default:
 		slog.InfoContext(ctx, "service activation result after the activation was settled, ignored",
 			"serviceOrderId", order.ID, "externalId", act.ExternalID, "activation", act.State, "result", r.State)
@@ -150,16 +158,48 @@ func (s *Service) lateResult(ctx context.Context, order domain.Order, act domain
 	return nil
 }
 
-// logCompensationResult logs a result no activation of this service answers: that of a compensating
-// deactivation (nothing waits for it; a failed one leaves the configuration on the network, which an
-// operator must see) or of something this service did not ask for.
-func (s *Service) logCompensationResult(ctx context.Context, r domain.ActivationResult) {
-	switch {
-	case !domain.IsCompensation(r.ExternalID):
+// compensationResult applies a result no activation of this service answers: that of a compensating
+// deactivation this service queued (found by its externalId in the compensation records; a foreign id
+// that merely ends :undo is not one) or of something this service did not ask for, which is ignored.
+// A completed one records that the configuration is down. A failed one leaves the configuration on
+// the network: it is recorded and raised (raiseCompensation). The row is locked, so a redelivery, the
+// retry and a second replica take turns; a result for a compensation that is settled already
+// changes nothing, except that a completed one answers an abandoned compensation after all.
+func (s *Service) compensationResult(ctx context.Context, r domain.ActivationResult) error {
+	c, err := s.repo.FindCompensation(ctx, r.ExternalID, true)
+	if errors.Is(err, domain.ErrNotFound) {
 		slog.DebugContext(ctx, "activation result for an activation this service did not request", "externalId", r.ExternalID)
-	case r.State == domain.ActivationFailed:
-		slog.ErrorContext(ctx, "the compensating deactivation failed, the configuration stays on the network", "externalId", r.ExternalID, "reason", r.Reason)
-	default:
-		slog.InfoContext(ctx, "the configuration of a late activation was taken down", "externalId", r.ExternalID)
+		return nil
 	}
+	if err != nil {
+		return err
+	}
+	answersAbandoned := c.State == domain.CompensationAbandoned && r.State == domain.ActivationCompleted
+	if c.State != domain.CompensationRequested && !answersAbandoned {
+		slog.InfoContext(ctx, "result of a settled compensating deactivation, ignored", "externalId", c.ExternalID, "compensation", c.State, "result", r.State)
+		return nil
+	}
+	c.UpdatedAt = s.now()
+	if r.State == domain.ActivationCompleted {
+		c.State = domain.CompensationCompleted
+		if err := s.repo.SaveCompensation(ctx, c); err != nil {
+			return err
+		}
+		slog.InfoContext(ctx, "the configuration of a late activation was taken down", "externalId", c.ExternalID, "serviceOrderId", c.ServiceOrderID)
+		return nil
+	}
+	c.State, c.Reason = domain.CompensationFailed, r.Reason
+	if err := s.repo.SaveCompensation(ctx, c); err != nil {
+		return err
+	}
+	return s.raiseCompensation(ctx, c, "the compensating deactivation failed, the configuration stays on the network")
+}
+
+// raiseCompensation makes a compensation that failed or was abandoned visible where Assurance looks:
+// an Error log and evt.service.order.jeopardy.alert.created (a TMF641 ServiceOrderJeopardyAlert),
+// queued in the transaction that recorded the outcome so the alert is never lost nor sent twice.
+func (s *Service) raiseCompensation(ctx context.Context, c domain.Compensation, msg string) error {
+	slog.ErrorContext(ctx, msg, "externalId", c.ExternalID, "serviceOrderId", c.ServiceOrderID, "itemId", c.ItemID,
+		"state", c.State, "attempts", c.Attempts, "reason", c.Reason)
+	return s.pub.PublishCompensationAlert(ctx, c)
 }

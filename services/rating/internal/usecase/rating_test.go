@@ -31,6 +31,22 @@ type fakeRepo struct {
 	usageErr    error
 	// racer, when set, stores the usage charge just before CreateUsageCharge looks (a second replica).
 	racer *domain.Charge
+	// skip names the charge types the fake treats as stored already (ON CONFLICT DO NOTHING).
+	skip map[string]bool
+}
+
+// fakePub records the announced charges; err fails every publish.
+type fakePub struct {
+	charges []domain.Charge
+	inTx    []bool
+	repo    *fakeRepo
+	err     error
+}
+
+func (f *fakePub) PublishChargeCreated(_ context.Context, c domain.Charge) error {
+	f.charges = append(f.charges, c)
+	f.inTx = append(f.inTx, f.repo != nil && f.repo.txFlag)
+	return f.err
 }
 
 func (f *fakeRepo) CreateUsageCharge(_ context.Context, c domain.Charge) (bool, error) {
@@ -55,12 +71,24 @@ func (f *fakeRepo) GetUsageCharge(_ context.Context, id string) (domain.Charge, 
 	return domain.Charge{}, domain.ErrNotFound
 }
 
-func (f *fakeRepo) CreateCharges(_ context.Context, cs []domain.Charge) (int64, error) {
+func (f *fakeRepo) CreateCharges(_ context.Context, cs []domain.Charge) ([]domain.Charge, error) {
 	f.created = append(f.created, cs)
 	if f.inTx != nil {
 		*f.inTx = f.txFlag
 	}
-	return int64(len(cs)), f.insertErr
+	if f.insertErr != nil {
+		return nil, f.insertErr
+	}
+	if f.skip != nil {
+		var out []domain.Charge
+		for _, c := range cs {
+			if !f.skip[c.Type] {
+				out = append(out, c)
+			}
+		}
+		return out, nil
+	}
+	return cs, nil
 }
 func (f *fakeRepo) GetCharge(context.Context, string) (domain.Charge, error) {
 	return f.charge, f.getErr
@@ -91,9 +119,44 @@ const items = `[{"id":"i1","offeringId":"o","quantity":2,"itemPrice":[
 	{"priceType":"oneTime","unitPrice":5,"currency":"EUR","taxRate":0.2,"netAmount":10,"taxAmount":2}]}]`
 
 func setup() (*usecase.Service, *fakeRepo, *fakeTM) {
+	svc, repo, tm, _ := setupPub()
+	return svc, repo, tm
+}
+
+func setupPub() (*usecase.Service, *fakeRepo, *fakeTM, *fakePub) {
 	repo := &fakeRepo{}
 	tm := &fakeTM{repo: repo}
-	return usecase.New(repo, tm, nil), repo, tm
+	pub := &fakePub{repo: repo}
+	return usecase.New(repo, tm, nil, pub), repo, tm, pub
+}
+
+// One event per inserted charge, in the transaction of the insert.
+func TestRateOrder_AnnouncesEachInsertedChargeInTheTransaction(t *testing.T) {
+	svc, repo, _, pub := setupPub()
+	require.NoError(t, svc.RateOrder(context.Background(), order("cust-1", items)))
+
+	require.Len(t, pub.charges, 2)
+	assert.Equal(t, repo.created[0], pub.charges)
+	assert.Equal(t, []bool{true, true}, pub.inTx, "announced on the transaction of the insert")
+}
+
+// A redelivery inserts nothing, so it announces nothing; a partly stored order announces only the rest.
+func TestRateOrder_AnnouncesNothingForAStoredCharge(t *testing.T) {
+	svc, repo, _, pub := setupPub()
+	repo.skip = map[string]bool{domain.TypeRecurring: true, domain.TypeOneTime: true}
+	require.NoError(t, svc.RateOrder(context.Background(), order("cust-1", items)))
+	assert.Empty(t, pub.charges, "a redelivery announces nothing")
+
+	repo.skip = map[string]bool{domain.TypeRecurring: true}
+	require.NoError(t, svc.RateOrder(context.Background(), order("cust-1", items)))
+	require.Len(t, pub.charges, 1)
+	assert.Equal(t, domain.TypeOneTime, pub.charges[0].Type, "only the charge that was inserted")
+}
+
+func TestRateOrder_AnAnnouncementFailureFailsTheOrder(t *testing.T) {
+	svc, _, _, pub := setupPub()
+	pub.err = errors.New("outbox down")
+	assert.ErrorIs(t, svc.RateOrder(context.Background(), order("cust-1", items)), pub.err)
 }
 
 func order(customer, itemsJSON string) domain.OrderEvent {

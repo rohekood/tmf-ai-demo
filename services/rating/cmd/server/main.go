@@ -1,7 +1,8 @@
 // Command server runs the Rating service: it rates the items of every completed order, recurring
 // and one-time, into charge records on the customer's billing account (TMF678
 // appliedCustomerBillingRate), and rates the usage records a usage source posts (TMF635, priced by
-// Pricing), with the API and the probes on one port.
+// Pricing), with the API and the probes on one port, and the relay that publishes its transactional
+// outbox (evt.billing.charge.created, one per charge it stores).
 package main
 
 import (
@@ -20,12 +21,16 @@ import (
 
 	"tmf/pkg/apiauth"
 	"tmf/pkg/dbpool/gormpool"
+	"tmf/pkg/envconfig"
 	"tmf/pkg/health"
 	"tmf/pkg/httpport"
+	"tmf/pkg/outbox"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/rating/internal/adapter/handler"
 	"tmf/services/rating/internal/adapter/pricing"
+	"tmf/services/rating/internal/adapter/publisher"
 	"tmf/services/rating/internal/adapter/repository"
+	"tmf/services/rating/internal/adapter/worker"
 	"tmf/services/rating/internal/core/ports"
 	"tmf/services/rating/internal/usecase"
 )
@@ -33,10 +38,15 @@ import (
 const (
 	// connectionName is the name the service's connection shows in the broker's management UI.
 	connectionName = "tmf-rating"
+	// publisherConnectionName is the name of the outbox relay's own connection.
+	publisherConnectionName = "tmf-rating-publisher"
 	// orderExchange is the exchange Order Management publishes its events to, and ratingQueue the
 	// queue bound to its completed event (scripts/rabbitmq/definitions.json).
 	orderExchange = "ex.domain.order"
 	ratingQueue   = "q.rating"
+	// defaultOutboxRetention is how long a published outbox row is kept, unless
+	// RATING_OUTBOX_RETENTION says otherwise.
+	defaultOutboxRetention = 7 * 24 * time.Hour
 	// pricingScope is the scope of the token Rating presents to Pricing to price usage.
 	pricingScope = "usage:price"
 )
@@ -52,6 +62,13 @@ var (
 	rabbitRetryDelay = 2 * time.Second
 	newConsumerFunc  = rabbitmq.NewConsumerWithConnection
 	listen           = health.Listen
+	newPublisher     = func(url string) (rabbitmq.Publisher, error) {
+		return rabbitmq.NewNamedPublisher(url, publisherConnectionName)
+	}
+	// runOutboxPruner runs the pruner of published outbox rows until ctx ends; a seam so a test can
+	// observe it. outboxPruneInterval is how often it looks, a variable so a test can shorten it.
+	runOutboxPruner     = func(ctx context.Context, p *outbox.Pruner) { p.Start(ctx) }
+	outboxPruneInterval = time.Hour
 )
 
 // defaultPort is the HTTP port unless HTTP_PORT says otherwise; a variable so tests can point it
@@ -72,7 +89,7 @@ func main() {
 // exiting so every startup failure path is testable. Configuration comes from the environment:
 // DB_URL and RABBITMQ_URL (both required), AUTH_ISSUER_URL and AUTH_AUDIENCE (both required, see
 // pkg/apiauth: a service without them does not start), HTTP_PORT (default 8080) and the DB_* pool settings of
-// pkg/dbpool.
+// pkg/dbpool and RATING_OUTBOX_RETENTION (how long published outbox rows are kept, default 168h).
 func run(ctx context.Context, getEnv func(string) string) error {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	slog.SetDefault(logger)
@@ -88,6 +105,10 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	// The REST API accepts only the tokens of the configured issuer and audience: without them the
 	// service does not start, so it can never serve its API unauthenticated.
 	authn, err := apiauth.FromEnv(getEnv)
+	if err != nil {
+		return err
+	}
+	retention, err := envconfig.PositiveDuration("RATING_OUTBOX_RETENTION", getEnv("RATING_OUTBOX_RETENTION"), defaultOutboxRetention, "168h")
 	if err != nil {
 		return err
 	}
@@ -115,7 +136,15 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if err != nil {
 		return err
 	}
-	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), pricer)
+	// The publisher dials and redials its own connection, so publishing resumes after a broker
+	// connection loss; the events wait in outbox_events meanwhile.
+	pub, err := newPublisher(rabbitURL)
+	if err != nil {
+		return fmt.Errorf("failed to create publisher: %w", err)
+	}
+	defer func() { _ = pub.Close() }()
+
+	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), pricer, publisher.NewOutboxPublisher())
 	events := handler.NewEvents(uc)
 
 	// The consumer runs on the broker connection and dies with it: the supervisor builds it on the
@@ -158,6 +187,20 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return fmt.Errorf("failed to start http server: %w", err)
 	}
 	defer srv.Close()
+
+	// Run waits for the relay before returning, so no tick is left running against the pool or the
+	// publisher closed by the defers above (deferred last, run first).
+	outboxDone, prunerDone := make(chan struct{}), make(chan struct{})
+	outboxWorker := worker.NewOutboxWorker(db, pub, publisher.ExchangeBilling)
+	go func() {
+		defer close(outboxDone)
+		outboxWorker.Start(ctx)
+	}()
+	go func() {
+		defer close(prunerDone)
+		runOutboxPruner(ctx, outbox.NewPruner(outboxWorker, retention, outboxPruneInterval))
+	}()
+	defer func() { <-outboxDone; <-prunerDone }()
 
 	slog.Info("Rating Service Started", "addr", srv.Addr())
 	<-ctx.Done()
