@@ -37,6 +37,9 @@
     }
   ],
   "git": {
-    "branch": "task/raise-gitops-service-ordering-erasure-items"
+    "branch": "task/raise-gitops-service-ordering-erasure-items",
+    "pr_number": 1185,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1185",
+    "pushed_at": "2027-01-01T21:12:05Z"
   }
 }
