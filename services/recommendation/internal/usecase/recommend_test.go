@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -74,4 +75,87 @@ func TestFailedReadsFailTheCall(t *testing.T) {
 	f.offersErr = boom
 	_, err = f.svc().Recommend(context.Background(), "c1", 5)
 	assert.ErrorIs(t, err, boom)
+}
+
+type fakeRanker struct {
+	ids  []string
+	err  error
+	req  domain.RankRequest
+	wait bool
+}
+
+func (r *fakeRanker) Rank(ctx context.Context, req domain.RankRequest) ([]string, error) {
+	r.req = req
+	if r.wait {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	return r.ids, r.err
+}
+
+// rankFakes: the customer holds access "a" and no device, so the rules give the up-sell "b" then
+// the device "r".
+func rankFakes() *fakes {
+	f := newFakes()
+	f.offers = append(f.offers, domain.Offering{ID: "r", Categories: []string{"Devices"}, Recurring: 5, Currency: "EUR", Priced: true, Available: true})
+	return f
+}
+
+func ids(items []domain.Item) []string {
+	var out []string
+	for _, it := range items {
+		out = append(out, it.Offering.ID)
+	}
+	return out
+}
+
+func rankedSvc(f *fakes, r *fakeRanker) *usecase.Service {
+	return usecase.New(f, f, f, usecase.WithRanker(r, time.Second))
+}
+
+func TestRankerReordersTheCandidatesAndLimitAppliesAfter(t *testing.T) {
+	f := rankFakes()
+	r := &fakeRanker{ids: []string{"r", "b"}}
+	items, err := rankedSvc(f, r).Recommend(context.Background(), "c1", 5)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"r", "b"}, ids(items))
+	assert.Equal(t, "Standard", r.req.Tier)
+	assert.Len(t, r.req.Candidates, 2)
+
+	items, err = rankedSvc(f, r).Recommend(context.Background(), "c1", 1)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"r"}, ids(items), "the ranker's first choice survives the limit")
+}
+
+func TestRankerFailuresKeepTheRuleOrder(t *testing.T) {
+	cases := map[string]*fakeRanker{
+		"error":       {err: errors.New("model down")},
+		"unknown id":  {ids: []string{"r", "ghost"}},
+		"duplicate":   {ids: []string{"r", "r"}},
+		"timeout":     {wait: true},
+		"empty order": {ids: nil},
+	}
+	for name, r := range cases {
+		svc := usecase.New(rankFakes(), rankFakes(), rankFakes(), usecase.WithRanker(r, 20*time.Millisecond))
+		items, err := svc.Recommend(context.Background(), "c1", 5)
+		require.NoError(t, err, name)
+		assert.Equal(t, []string{"b", "r"}, ids(items), name)
+	}
+}
+
+func TestRankerIsNotCalledForFewerThanTwoCandidates(t *testing.T) {
+	f := newFakes() // one candidate
+	r := &fakeRanker{err: errors.New("must not be called")}
+	items, err := rankedSvc(f, r).Recommend(context.Background(), "c1", 5)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"b"}, ids(items))
+	assert.Empty(t, r.req.Candidates)
+}
+
+func TestRankerNeverAddsWhatTheRulesDidNot(t *testing.T) {
+	f := rankFakes()
+	f.cust.Status = "Suspended"
+	items, err := rankedSvc(f, &fakeRanker{ids: []string{"r", "b", "a"}}).Recommend(context.Background(), "c1", 5)
+	require.NoError(t, err)
+	assert.Empty(t, items)
 }

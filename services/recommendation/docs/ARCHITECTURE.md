@@ -5,7 +5,7 @@ The Recommendation service answers one question about a customer: **which offers
 front of them** (TMF680 Recommendation Management, `docs/ANALYSIS.md` s.2.1 and s.2.6;
 `docs/ANALYSIS_BROADBAND.md` s.1.1, "Recommender rules"; owner answer D to Q1 on
 `gap-025-order-to-cash-scope`). This is the **first slice**: rule-based up-sell and cross-sell. AI
-ranking is a later split (`gap-025-recommendation-ai-ranking`).
+ranking of the rule candidates is an optional port, off by default (section 5a).
 
 * **Stateless and read-only.** No database, no events published, no RabbitMQ queue or binding of
   its own (nothing added to `scripts/rabbitmq/definitions.json`). A recommendation is computed per
@@ -100,7 +100,7 @@ customer data) and are not echoed to the caller.
 
 ## 5. Layout and configuration
 Hexagonal: `internal/core/domain` (the rules, pure), `internal/core/ports`, `internal/usecase`,
-`internal/adapter/{handler,rpc,inventory}`, `cmd/server` (wiring; seams for tests).
+`internal/adapter/{handler,rpc,inventory,ranker}`, `cmd/server` (wiring; seams for tests).
 
 | Variable | Default | Meaning |
 |----------|---------|---------|
@@ -110,11 +110,33 @@ Hexagonal: `internal/core/domain` (the rules, pure), `internal/core/ports`, `int
 | `AUTH_AUDIENCE` | required | the API audience of the token asked for |
 | `PRODUCT_INVENTORY_CLIENT_ID` / `_CLIENT_SECRET` | id required, secret empty only for the dev-auth issuer | the service credential: Product Inventory's read API answers a bearer token only, so the service reads holdings as itself with an OAuth2 client-credentials token for `product:read:any` (`docs/architecture/API_AUTH.md`); it does not start without the first three |
 | `CATALOG_CACHE_TTL` | `30s` | how long one catalog read is reused (Go duration; `0` disables the cache) |
+| `RECOMMENDATION_RANKER` | `rule` | `rule` keeps the rule order; `mock` a deterministic test double (refused with `APP_ENV=production` unless `RECOMMENDATION_RANKER_ALLOW_MOCK=true`); `http` an external ranking service |
+| `RECOMMENDATION_RANKER_URL` / `_API_KEY` | none | for `http` only: the provider's URL (https with `APP_ENV=production`) and its bearer key, the key from a secret (tmf-gitops, SOPS), never in the repository |
+| `RECOMMENDATION_RANKER_TIMEOUT` | `2s` | per-call bound; a slower provider means the rule order |
 | `HTTP_PORT` | `8080` | API and probes (`/healthz`, `/readyz`, `/health`); readiness is the broker connection |
 
 Compose: service `recommendation`, host port `${RECOMMENDATION_PORT:-8093}`. The Helm chart is `releases/charts/recommendation` (off by default in the
 `tmf-platform` umbrella; the cluster items are tracked in `raise-gitops-recommendation-chart-items`); the BFF and UI do not call
 the service yet (`gap-025-recommendation-bff-integration`).
+
+## 5a. AI ranking behind a port
+The rules stay the candidate generator and the guard rails (a held, unavailable, unpriced or
+other-currency offering is never a candidate). `ports.Ranker.Rank(ctx, domain.RankRequest)` only
+re-orders the candidates the rules produced; the `limit` applies after the re-ordering.
+`domain.Reorder` rejects an id that is not a candidate or is repeated, and a ranker can never add
+an offering. On any error, timeout or bad answer the use case logs a warning and returns the rule
+order, so the ranker is never a new failure mode of the API. With fewer than two candidates it is not
+called. Adapters (`internal/adapter/ranker`): `RuleOrder` (the default), `Mock` (dearest first per
+currency, a test double) and `HTTP` (the provider contract is
+`docs/interfaces/external/recommendation-ranker.md`). No provider is chosen and no credential exists:
+see the open question on `gap-025-recommendation-ai-ranking`.
+
+Privacy boundary (TMF680 asks only for the related party and the context to recommend from): a
+`RankRequest` holds the customer's **tier**, the **categories** of what they hold (not ids) and the
+candidates (id, categories, type, rule, price, currency). It carries **no customer id, name,
+contact data or address**; the ranking needs none, and leaving the id out means nothing at the
+provider is linkable to a customer, so erasure (GDPR) has nothing to propagate there. A test
+asserts the request body of a full run contains none of them.
 
 ## 6. Not in this slice
 TMF680 gaps against the standard:
@@ -126,7 +148,7 @@ TMF680 gaps against the standard:
 * `limit` and the item's `priority`, `reasonCode`, `reason`, `recommendationType` and
   `recurringPrice` are extensions of the standard schema.
 
-Also out: AI or learned ranking (`gap-025-recommendation-ai-ranking`), per-customer history and
+Also out: a learned model trained in-service (no behaviour data exists yet), per-customer history and
 behaviour signals, promotions and campaigns as inputs (no producing service exists), a rules
 table kept in Policy Management or configuration (the rules are code), authentication
 (`gap-025-recommendation-api-auth`, after `gap-010-backend-scope-enforcement`).

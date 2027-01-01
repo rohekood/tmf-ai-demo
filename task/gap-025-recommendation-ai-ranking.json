@@ -9,22 +9,49 @@
   "checklist": [
     {
       "step": "Record the provider/model decision (a question to the owner if it needs a credential) and the privacy boundary of the prompt",
-      "done": false
+      "done": true
     },
     {
       "step": "ports.Ranker with the rule order as default and as fallback; tests for both paths (model answer, model error/timeout/unknown ids -> rule order)",
-      "done": false
+      "done": true
     },
     {
       "step": "Model adapter behind configuration, off by default; no key in the repository",
-      "done": false
+      "done": true
     },
     {
       "step": "Every Go file touched at 100% statement coverage; harness:run-checks passes",
-      "done": false
+      "done": true
     }
   ],
-  "status": "open",
-  "questions": [],
-  "decisions": []
+  "status": "inprogress",
+  "questions": [
+    {
+      "timestamp": "2027-01-01T02:58:43Z",
+      "raised_by": "task-worker",
+      "question": "Which AI provider/model should back the http ranker, and what is the monthly budget? Is a provider that retains or trains on submitted prompts acceptable (the request has no customer identity, only tier, held categories and candidate offers)?",
+      "context": "The port, mock, rule-order default and a generic HTTP adapter are delivered and off by default. Turning it on needs a provider choice, an API key delivered via gitops SOPS, and a deployed RECOMMENDATION_RANKER* config in the chart (not in this PR)."
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T02:58:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Privacy boundary of the ranker port: domain.RankRequest carries only the customer's tier, the categories (not ids) of held offerings, and candidates (id, categories, type, rule, price, currency). No customer id, name, contact data or address.",
+      "rationale": "TMF680 recommends from the related party and context; the ranking needs none of the identity. Rejected: sending the opaque customer id as the task text suggested, because it gives the provider a join key to a person (GDPR erasure would then have to reach the provider) and adds no ranking value. A test asserts the provider body of a full run holds neither id nor name nor e-mail."
+    },
+    {
+      "timestamp": "2027-01-01T02:58:43Z",
+      "recorded_by": "task-worker",
+      "decision": "A ranker may only re-order: Reorder rejects unknown or repeated ids (fallback to rule order); ids left out are appended in rule order; any error, timeout or bad answer falls back to the rule order with a warning; the limit applies after ranking; the ranker is not called with fewer than two candidates.",
+      "rationale": "Keeps the rules as guard rails and the ranker never a new failure mode. Rejected: failing the request on ranker errors (recommendations are best-effort); treating a partial ranking as bad (a model that drops a low item should not lose the whole ranking)."
+    },
+    {
+      "timestamp": "2027-01-01T02:58:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Config switch RECOMMENDATION_RANKER=rule|mock|http, default rule; http needs RECOMMENDATION_RANKER_URL (https with APP_ENV=production) and an optional RECOMMENDATION_RANKER_API_KEY from a secret; mock refused with APP_ENV=production unless RECOMMENDATION_RANKER_ALLOW_MOCK=true; timeout default 2s. Provider contract documented in docs/interfaces/external/recommendation-ranker.md.",
+      "rationale": "Follows the existing stand-in/refuse-in-production pattern of credit-check and others. The HTTP adapter is a generic JSON contract, not a vendor SDK, so no credential or external call is added and no provider is hard-wired. Rejected: an SDK of a named vendor (provider not chosen). Touched docs/interfaces/external (outside the service) only to document the contract, as the project pattern requires."
+    }
+  ],
+  "stage": "implementing"
 }
