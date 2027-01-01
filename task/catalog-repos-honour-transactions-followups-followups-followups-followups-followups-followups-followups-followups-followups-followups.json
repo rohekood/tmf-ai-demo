@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1023).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -11,6 +11,15 @@
     {
       "step": "pkg/rabbitmq/export_test.go: AwaitConsumerWatchers leaves its waiter goroutine (testWatchers.Wait) blocked forever when the timeout fires; harmless today (timeout means the test already failed) but consider documenting it or making the waiter cancellable so a failing run does not leak a goroutine into later tests",
       "done": false
+    }
+  ],
+  "stage": "in_review",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:06:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Made AwaitConsumerWatchers cancel-free by replacing the sync.WaitGroup with an atomic counter that it polls until the deadline, rather than documenting the leak.",
+      "rationale": "No waiter goroutine exists, so a timeout leaks nothing. Rejected a context/channel-signalled waiter as more machinery. New test TestAwaitConsumerWatchersTimeoutLeavesNoGoroutine covers it. The pkg/rabbitmq TestMain needs a RabbitMQ container, which failed locally with a keyring quota error, so the test has not run here; the checklist item stays unticked until CI's Go (pkg) job shows it passing."
     }
   ]
 }
