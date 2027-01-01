@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from promotion-api-auth review",
+  "description": "Non-blocking findings from the review of promotion-api-auth (PR #1145, https://github.com/rohekood/tmf-ai-demo/pull/1145).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/promotion",
+  "depends_on": [
+    "promotion-api-auth"
+  ],
+  "checklist": [
+    {
+      "step": "promotion-chart-and-compose must set AUTH_ISSUER_URL and AUTH_AUDIENCE in the chart env (and compose) like the other services, and bump the chart and umbrella versions per docs/KUBERNETES.md section 6; without them the API answers 503",
+      "done": false
+    },
+    {
+      "step": "Wrap the over-long comment line in services/promotion/cmd/server/main.go (run doc) and the Configuration line in services/promotion/docs/ARCHITECTURE.md section 6 to the file's line width",
+      "done": false
+    }
+  ]
+}

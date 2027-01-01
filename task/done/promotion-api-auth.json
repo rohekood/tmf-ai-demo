@@ -1,7 +1,7 @@
 {
   "title": "Enforce promotion:read and promotion:write on the promotion API",
   "description": "Bearer-token auth with pkg/apiauth as the other TMF APIs (gap-010-backend-scope-enforcement). Design: docs/design/05_promotion_campaign_flow.md; contract: docs/interfaces/promotion.json.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/promotion",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T16:11:20Z",
@@ -31,5 +30,12 @@
     "pr_number": 1145,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1145",
     "pushed_at": "2027-01-01T16:11:49Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T17:48:40Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1145",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "CI green at 3c4c682f (Go services/promotion, standalone modules, Scripts). All routes incl. unknown paths behind the token check; probes deliberately public; nil authenticator mounts a 503 catch-all. Mutation (disable nil check) fails TestWithoutAnAuthenticatorEveryPathIs503. No chart exists yet (promotion-chart-and-compose), so no chart/umbrella bump applies. Non-blocking findings tracked in promotion-api-auth-followups."
   }
 }
