@@ -32,5 +32,11 @@
       "rationale": "The review compared 17 (guest:guest only) to 19 (both patterns). Non-test Go files repo-wide with either pattern number 23, so the picking-up worker should still grep the whole tree (not only cmd/server/main.go) at the time. Did not edit the other task's description or checklist per board rules."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/real-solution-gap-tasks-followups",
+    "pr_number": 1151,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1151",
+    "pushed_at": "2027-01-01T16:15:20Z"
+  }
 }
