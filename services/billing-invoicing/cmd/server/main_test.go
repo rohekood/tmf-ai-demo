@@ -62,12 +62,26 @@ var testBroker *tcrabbit.RabbitMQContainer
 
 var vhostCounter atomic.Int64
 
+// isolated records the tests that already have a virtual host of their own, so a second call (a
+// restart inside one test, or startServiceWith after an explicit isolatedBroker) keeps it.
+var isolated sync.Map
+
 // isolatedBroker points brokerURL at a virtual host of its own on the test broker for the rest of
 // the test, so the queues the service declares there start empty and hold only what this test
 // publishes: a message an earlier test or iteration left in the shared queues is out of reach, and
-// nothing this test leaves behind reaches the next. The vhost is deleted on cleanup.
+// nothing this test leaves behind reaches the next. The vhost is deleted on cleanup, and a failed
+// delete is logged so a leaked vhost is visible. startServiceWith calls it, so every test that
+// starts the service is isolated by default; a second call in the same test does nothing.
+//
+// It rewrites the package-level brokerURL (which the publisher stand-in and envWith read), so it is
+// NOT safe under t.Parallel: the TestRun_ tests must stay sequential until the URL is passed to the
+// service explicitly instead of through that global.
 func isolatedBroker(t *testing.T) {
 	t.Helper()
+	if _, done := isolated.LoadOrStore(t, true); done {
+		return
+	}
+	t.Cleanup(func() { isolated.Delete(t) })
 	ctx := context.Background()
 	vhost := fmt.Sprintf("t%d-%d", vhostCounter.Add(1), time.Now().UnixNano())
 	for _, cmd := range [][]string{
@@ -85,7 +99,14 @@ func isolatedBroker(t *testing.T) {
 	brokerURL = strings.TrimRight(old, "/") + "/" + vhost // the publisher stand-in accepts the URL the service was given
 	t.Cleanup(func() {
 		brokerURL = old
-		_, _, _ = testBroker.Exec(ctx, []string{"rabbitmqctl", "delete_vhost", vhost})
+		code, out, err := testBroker.Exec(ctx, []string{"rabbitmqctl", "delete_vhost", vhost})
+		if err != nil || code != 0 {
+			var b []byte
+			if out != nil {
+				b, _ = io.ReadAll(out)
+			}
+			t.Logf("leaked rabbitmq vhost %q: delete_vhost exit %d, err %v: %s", vhost, code, err, b)
+		}
 	})
 }
 
@@ -625,6 +646,7 @@ func startServiceOn(t *testing.T, ratingURL, dbURL string) api {
 // startServiceWith starts the service on the database at dbURL with the environment overrides.
 func startServiceWith(t *testing.T, dbURL string, env map[string]string) api {
 	t.Helper()
+	isolatedBroker(t)
 	port := boundPort(t)
 	if env["ACCOUNT_PAYMENT_URL"] == "" {
 		ap := &fakeAccountPayment{}
@@ -871,7 +893,6 @@ func TestRun_HoldsBackTheChargesOfAProductTheBrokerSaysEnded(t *testing.T) {
 	rs := httptest.NewServer(rating)
 	defer rs.Close()
 	dbURL := newDatabase(t, "inv_term")
-	isolatedBroker(t)
 	a := startServiceOn(t, rs.URL, dbURL)
 
 	conn, err := amqp.Dial(brokerURL)
@@ -1307,7 +1328,6 @@ func TestRun_TheBillLinksItsPaymentsAndLaterPaymentsSettleIt(t *testing.T) {
 	aps := httptest.NewServer(ap)
 	defer aps.Close()
 	dbURL := newDatabase(t, "inv_alloc")
-	isolatedBroker(t)
 	a := startServiceWith(t, dbURL, map[string]string{"RATING_URL": rs.URL, "ACCOUNT_PAYMENT_URL": aps.URL})
 	publishOrderCompleted(t, dbURL, map[string]string{"o1": "saga-1", "o3": "saga-3"})
 
@@ -1439,7 +1459,6 @@ func TestRun_ARefundNoticeTakesThePaymentOffItsBillWithoutABillRun(t *testing.T)
 	aps := httptest.NewServer(ap)
 	defer aps.Close()
 	dbURL := newDatabase(t, "inv_refund")
-	isolatedBroker(t)
 	a := startServiceWith(t, dbURL, map[string]string{"RATING_URL": rs.URL, "ACCOUNT_PAYMENT_URL": aps.URL})
 	publishOrderCompleted(t, dbURL, map[string]string{"o1": "saga-1"})
 	ap.add("c1", payment("saga-1", "done", 0.01, ""))

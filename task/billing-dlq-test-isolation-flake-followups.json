@@ -1,22 +1,33 @@
 {
   "title": "Follow-ups from billing-dlq-test-isolation-flake review",
   "description": "Non-blocking findings from the review of PR #1054 (task billing-dlq-test-isolation-flake).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/billing-invoicing",
-  "depends_on": ["billing-dlq-test-isolation-flake"],
+  "depends_on": [
+    "billing-dlq-test-isolation-flake"
+  ],
   "checklist": [
     {
       "step": "isolatedBroker mutates the package-level brokerURL, so it is unsafe under t.Parallel; document this on the helper (or pass the URL to startServiceOn instead of a global) before anyone parallelises TestRun_",
-      "done": false
+      "done": true
     },
     {
       "step": "Only three tests opt in to isolatedBroker; the other TestRun_ tests that start the service (EndToEnd, ConcurrentRuns, credit tests, Backfill) still share the default vhost queues and are exposed if they ever publish or assert on queue contents. Consider making startServiceOn/startServiceWith isolate by default",
-      "done": false
+      "done": true
     },
     {
       "step": "isolatedBroker cleanup ignores delete_vhost errors and the test container's vhosts are never checked for leaks; log a failed delete_vhost with t.Logf so a leaked vhost is visible",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "in_review",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T13:12:38Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 documented on isolatedBroker (not parallel-safe, brokerURL global) rather than threading the URL through startServiceWith; item 2 done by calling isolatedBroker from startServiceWith, made idempotent per test.",
+      "rationale": "Passing the URL explicitly would need the newPublisher stand-in and envWith reworked (larger change, no parallelism wanted now). Rejected isolating only in startServiceOn since startServiceWith is the common path. Idempotency keeps explicit earlier calls and restarts on one vhost; the three explicit calls were removed as redundant."
     }
   ]
 }
