@@ -554,13 +554,63 @@ Migration `000008_canonical_customer_id` rewrites customer ids in five tables, i
   and applies nothing, so the pod does not start (the next start retries, and fails the same way until
   the rows are fixed). Find the rows (the migration has not run, so look at the raw ids):
   `SELECT canonical_customer_id(customer_id) AS customer, reference, count(*), array_agg(id), array_agg(customer_id), array_agg(points), array_agg(created_at) FROM loyalty_transactions WHERE reference IS NOT NULL GROUP BY 1, 2 HAVING count(*) > 1;`
-  (`canonical_customer_id` exists only once 000008 has been applied or tried; if the migration failed
-  and rolled back, define it in the session from the migration file, or compare `lower(btrim(customer_id))`).
+  `canonical_customer_id` exists only once 000008 has been applied or tried. If the migration failed
+  and rolled back it does not exist: create it in the session with the `CREATE OR REPLACE FUNCTION
+  canonical_customer_id ... $fn$;` statement copied unchanged from
+  `internal/adapter/repository/migrations/000008_canonical_customer_id.up.sql`, not with a lookalike (the
+  same definition is then replaced by the migration). Do not use `lower(btrim(customer_id))` to decide
+  anything: it is only a first look and misses the `urn:uuid:`, braced and 32-hex spellings, so it
+  hides duplicates the migration will find.
   Then decide per group which row is the real redemption (check the order or checkout that carries the
-  reference), and in a reviewed, reversible script run by a person, never by the app: delete the other
-  row or give it a distinct reference, and correct `loyalty_accounts.balance` of that customer by the
-  points of the removed row (the balance stays the sum of the ledger). Take a backup first
-  (`BACKUP_RESTORE.md`), keep the script in the change record, and restart the pod.
+  reference), and in a reviewed, reversible script run by a person, never by the app, delete the other
+  row (or give it a distinct reference). Take a backup first (`BACKUP_RESTORE.md`), keep the script in
+  the change record, rehearse it once ending in `ROLLBACK`, and restart the pod afterwards.
+
+  The direction: a redemption is stored with negative points (`loyalty_transactions_sign` in
+  migration 000004: only an accrual is >= 0), and the balance must equal the sum of the customer's
+  ledger. Removing a redemption of -5 therefore raises the ledger sum by 5, and the balance must go up
+  by 5 (points are given back, never subtracted). Do not adjust the balance by hand: recompute it from
+  the ledger inside the same transaction. The points the removed redemption spent come off the
+  `remaining` of an accrual lot, so give them back to that lot too (the row does not say which one;
+  the app spends the soonest-expiring lot first), so that `sum(remaining)` stays consistent. If the
+  customer has two account rows (two spellings), the earliest receives the sum and the others 0,
+  because the migration then sums the rows. Run with psql, e.g. `psql -v ON_ERROR_STOP=1 -v
+  dup_id=<id of the row to remove> -v lot_id=<accrual lot> -v cust=<customer id> -v dup_points=5 -f fix.sql`
+  (`dup_points` is the absolute value of the removed points). Verified against a Postgres 15 with
+  migrations 1 to 7 applied (accrual +20, redemption -5 under one spelling, accrual +10 and the same
+  redemption reference -5 under another; accounts 15 and 5): after the script balance and ledger are
+  both 25, and after 000008 the merged account holds 25 = the ledger sum.
+
+  ```sql
+  BEGIN;
+  SET LOCAL lock_timeout = '5s';
+
+  -- 1. The duplicate group found above: the customer, the redemption row to remove, the lot it spent.
+  --    (psql: \set cust '...' etc.; the values below are the seeded example.)
+  DELETE FROM loyalty_transactions WHERE id = :'dup_id' AND type = 'redemption' AND points < 0 RETURNING id, points;
+  -- returns points = -5: a redemption is negative, so the ledger sum of the customer rises by 5.
+
+  -- 2. Give the points back to the lot(s) that the removed redemption spent (soonest-expiring first;
+  --    the row does not record which), so that sum(remaining) of the customer matches the balance.
+  UPDATE loyalty_transactions SET remaining = remaining + :dup_points
+  WHERE id = :'lot_id' AND type = 'accrual' AND remaining + :dup_points <= points;
+
+  -- 3. Recompute the balance from the ledger; never adjust it by hand. If the customer has two account
+  --    rows (two spellings) the earliest gets the whole sum and the others 0, so that the merge of 000008
+  --    (which sums them) ends at the ledger sum, not at twice of it.
+  WITH c AS (SELECT canonical_customer_id(:'cust') AS id),
+       total AS (SELECT COALESCE(sum(points), 0) AS points FROM loyalty_transactions, c WHERE canonical_customer_id(customer_id) = c.id),
+       keep AS (SELECT a.id FROM loyalty_accounts a, c WHERE canonical_customer_id(a.customer_id) = c.id ORDER BY a.created_at, a.id LIMIT 1)
+  UPDATE loyalty_accounts a
+  SET balance = CASE WHEN a.id = (SELECT id FROM keep) THEN (SELECT points FROM total) ELSE 0 END, updated_at = now()
+  FROM c WHERE canonical_customer_id(a.customer_id) = c.id;
+
+  -- 4. Verify before committing: both numbers must be equal (and the group query above must now be empty).
+  SELECT (SELECT sum(balance) FROM loyalty_accounts WHERE canonical_customer_id(customer_id) = canonical_customer_id(:'cust')) AS balance,
+         (SELECT sum(points) FROM loyalty_transactions WHERE canonical_customer_id(customer_id) = canonical_customer_id(:'cust')) AS ledger;
+
+  COMMIT; -- or ROLLBACK for a rehearsal
+  ```
 * **The account merge is not audited.** `loyalty_accounts` rows that differ only in spelling are
   deleted and re-inserted as one with the audit trigger disabled, so `audit.logged_actions` has no row
   stating the merge itself (and none is written: an audit row per merged account would only copy the old

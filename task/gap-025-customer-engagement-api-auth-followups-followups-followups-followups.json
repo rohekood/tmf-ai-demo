@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-customer-engagement-api-auth-followups-followups-followups review",
   "description": "Non-blocking findings from the review of gap-025-customer-engagement-api-auth-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1004).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/customer-engagement",
   "depends_on": [
@@ -10,11 +10,12 @@
   "checklist": [
     {
       "step": "docs/ARCHITECTURE.md section 8.1 says to correct loyalty_accounts.balance 'by the points of the removed row' without a direction: say whether the removed row is an accrual or a redemption and whether the points are added back or subtracted, and give one worked example with the UPDATE, so the reviewed script cannot be written with the wrong sign",
-      "done": false
+      "done": true
     },
     {
       "step": "The 000008 fallback in section 8.1 ('compare lower(btrim(customer_id))') is only an approximation of canonical_customer_id (it misses the urn:uuid:, braces and 32-hex spellings): prefer telling the operator to create the function in the session from the 000008 file, or reword it as a first look only",
-      "done": false
+      "done": true
     }
-  ]
+  ],
+  "stage": "implementing"
 }
