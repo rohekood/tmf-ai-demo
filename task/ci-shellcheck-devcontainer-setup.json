@@ -1,11 +1,28 @@
 {
   "title": "Provide shellcheck in the devcontainer and harness setup",
   "description": "CI lints scripts with shellcheck v0.10.0 (koalaman image) and actionlint, but shellcheck is not installed in the devcontainer or listed in the harness `setup`, so contributors cannot run the same lint locally and no local harness check covers scripts/*.sh. Follow-up of ci-quality-gates.",
-  "status": "open",
+  "status": "inprogress",
   "area": ".devcontainer/, .claude/harness.json",
-  "depends_on": ["ci-quality-gates"],
+  "depends_on": [
+    "ci-quality-gates"
+  ],
   "checklist": [
-    {"step": "Install shellcheck pinned to v0.10.0 (same as CI SHELLCHECK_IMAGE) in the devcontainer and mention it in harness.json `setup`", "done": false},
-    {"step": "Add a shellcheck harness check over scripts/*.sh that passes locally with the same flags CI uses", "done": false}
+    {
+      "step": "Mention shellcheck pinned to v0.10.0 (same as CI SHELLCHECK_IMAGE) in harness.json `setup` with how to install it; the devcontainer itself is the workspace's (/workspaces/tmf-solution/.devcontainer, outside this repo, not edited here)",
+      "done": true
+    },
+    {
+      "step": "Add a shellcheck harness check over scripts/*.sh (scripts/shellcheck.sh) that passes locally with the same flags CI uses",
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T16:18:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Did not edit the devcontainer; documented the pinned v0.10.0 install in harness.json `setup` and added scripts/shellcheck.sh (local v0.10.0, else the pinned docker image) as the shellcheck check.",
+      "rationale": "This repo has no .devcontainer; the workspace one at /workspaces/tmf-solution/.devcontainer is outside the repo and off limits for this task. Rejected: a docker-only check, because the devcontainer's remote Podman socket cannot bind-mount the worktree (verified: 'mkdir /workspaces: permission denied'). Installing the binary into the workspace devcontainer remains for its owner."
+    }
   ]
 }
