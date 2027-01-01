@@ -97,5 +97,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review of rework round 1 (head 511baac5). Items 1-5 and 8 reworded MOVED / Already delivered (targets verified to exist; migration 000010 exists in order-management); decision appended (append-only confirmed via git diff a5eb4c05 HEAD); item-7 gap tracked in new open task real-gdpr-erasure-order-management-stuck-orders (well-formed, depends_on resolves, TMF622 cancelled-vs-failed rationale sound). Only task JSON changed since first review; validate-task-board clean. Earlier code verification stands."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T13:08:29Z",
+    "verdict": "merge",
+    "notes": "Re-ran order-management suite by package (-race -p 1 -count=1) green; coverage-gate 100% (first run had a cmd/server flake in code untouched by this PR, rerun passed); golangci-lint 0 issues; validate-task-board clean. Mutations: logging reason again fails the test; reasonLength+1 on the Error log fails it too. Runbook queries checked against migrations (product_orders customer_id/saga_id/state, outbox_events status DEAD and payload {\"redacted\": true} from the kit scrub, pocv saga_instances current_step/updated_at). Diff skimmed in full; only the three new tasks and the followups file changed under task/, no other task checklist edited."
   }
 }
