@@ -400,5 +400,11 @@ func TestMigration000010_MissingFunctionIsAClearError(t *testing.T) {
 	require.NoError(t, db.Exec(`DROP FUNCTION canonical_customer_id(text) CASCADE`).Error)
 	err := m.Up()
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "canonical_customer_id(text) is not visible on the search_path")
+	// golang-migrate echoes the migration source in its error, and the source contains the RAISE
+	// text, so match only the server-side part ("(details: pq: <message> (<sqlstate>))"): it is
+	// there only when the database really raised it.
+	_, serverSide, found := strings.Cut(err.Error(), "(details: pq: ")
+	require.True(t, found, "error carries no server-side detail: %v", err)
+	assert.Contains(t, serverSide, "canonical_customer_id(text) is not visible on the search_path")
+	assert.Contains(t, serverSide, "(P0001)")
 }

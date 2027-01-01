@@ -13,17 +13,23 @@
       "done": true
     },
     {
-      "step": "customer-engagement and agreement: the same new migration 000010 (same lookup, same tests); split out to gap-025-pin-lookup-text-signature-customer-engagement-agreement",
+      "step": "MOVED to task gap-025-pin-lookup-text-signature-customer-engagement-agreement (it carries the full scope: customer-engagement and agreement get the same migration 000010, same lookup, same tests); nothing for those two services is delivered in this task",
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T02:44:18Z",
       "recorded_by": "task-worker",
       "decision": "Fixed credit-check with a new migration 000010, not an edit of 000009; split customer-engagement and agreement into a new task.",
       "rationale": "000009 is merged to main and immutable (MIGRATIONS.md s.2), so a new file is required. The lookup uses to_regprocedure('canonical_customer_id(text)'), which returns the single function the search_path resolves: with the signature fixed, 'more than one schema' cannot occur (a same-signature twin is shadowed), so the clear error is for the missing function only; rejected an extra count check as unreachable code. The worker was scoped to services/credit-check, so the other two services are a separate task."
+    },
+    {
+      "timestamp": "2027-01-01T02:54:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Checklist item 2 (customer-engagement and agreement) is MOVED to task gap-025-pin-lookup-text-signature-customer-engagement-agreement, which carries the full scope; it stays ticked only as a moved item. The missing-function test now asserts on the server-side '(details: pq: ...)' segment only.",
+      "rationale": "Review round 1: the item was ticked 'split out' with no deliverable, so it is reworded to say plainly it moved. The test previously matched the RAISE text that golang-migrate echoes from the migration source, so it passed even with 'IF fn_oid IS NULL' changed to 'IF false'; now proven to fail under that mutation (server raises 22004 instead). Rejected unwrapping to *pq.Error: lib/pq is only an indirect dependency and a direct import would change go.mod."
     }
   ],
   "git": {
