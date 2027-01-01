@@ -29,7 +29,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T12:55:31Z",
@@ -73,5 +73,11 @@
       "decision": "The binary does not connect to RabbitMQ and its readiness checks the database only (service-catalog's health adapter, not pkg/health).",
       "rationale": "Nothing is published or consumed until promotion-campaign-event-producer; pkg/health's readiness requires a broker connection, which would make the service unready without a broker it does not use. The producer task switches readiness to include the publisher."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/promotion-service-scaffold",
+    "pr_number": 1088,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1088",
+    "pushed_at": "2027-01-01T12:56:09Z"
+  }
 }
