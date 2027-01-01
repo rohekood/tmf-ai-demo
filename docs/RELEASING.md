@@ -7,9 +7,9 @@ release, and the container images that Kubernetes pulls.
 | Service | Workflow | Tag | Images (ghcr.io/rohekood/...) |
 |---|---|---|---|
 | self-service | `self-service-ci.yml` | `self-service-v<semver>` | `self-service:<tag>-bff`, `self-service:<tag>-ui` (also `latest-bff`, `latest-ui`) |
-| account-payment, agreement, appointment, assurance, billing-invoicing, credit-check, customer-engagement, customer-management, geo-address, order-decomposition, order-management, party-management, pocv, pricing, product-catalog-management, product-configurator, product-inventory, qualification, quote, rating, recommendation, resource-allocation, resource-inventory, service-activation, service-catalog, service-inventory, service-ordering, shopping-cart | `<name>-ci.yml` through `_service-ci-template.yml` | `<name>-v<semver>` | `<name>:<tag>` (also `latest`) |
+| account-payment, agreement, appointment, assurance, billing-invoicing, credit-check, customer-engagement, customer-management, geo-address, mock-providers, order-decomposition, order-management, party-management, pocv, pricing, product-catalog-management, product-configurator, product-inventory, promotion, qualification, quote, rating, recommendation, resource-allocation, resource-inventory, service-activation, service-catalog, service-inventory, service-ordering, shopping-cart | `<name>-ci.yml` through `_service-ci-template.yml` | `<name>-v<semver>` | `<name>:<tag>` (also `latest`) |
 
-Every Go service under `services/` has a workflow (the table above lists all 28; self-service is the only
+Every Go service under `services/` has a workflow (the table above lists all 31 `*-ci.yml` files; self-service is the only
 non-template one). A new service needs its own `<name>-ci.yml`, copied from `shopping-cart-ci.yml` with the name
 replaced (path filter `services/<name>/**` and `pkg/**`, `docker_context_path: .` because each Dockerfile copies
 `pkg/`); until it exists its chart cannot pull a published image. Images go only to `ghcr.io/rohekood/`, the one
@@ -63,25 +63,33 @@ Never push tags from a scratch clone.
 Requiring a conventional prefix in PR titles (a CI title lint) would make the minor/patch split meaningful.
 It needs the harness agents to title PRs that way, and that lives in `.claude/`, a human-merge path.
 
-## First release of the 22 later services
+## First release of services without a tag
 
-Twenty-two of the 28 template services gained their workflow after the others, so they have no earlier tag.
-Their first merge to `main` that touches `services/<name>/**` cuts `<name>-v1.0.0` (semantic-release's first
-version when no tag exists) and pushes `ghcr.io/rohekood/<name>:<name>-v1.0.0` plus `latest`. A forced release
-through `workflow_dispatch` gives `<name>-v0.0.1` instead; prefer a normal merge so the first tag is `v1.0.0`.
-Their charts stay disabled in tmf-gitops until that image exists. For example `quote` and `service-catalog` have
-no `quote-v*` or `service-catalog-v*` tag yet, so gitops cannot enable them.
+Some services gained their workflow after the others and have no `<name>-v*` tag yet. Check with
+`git tag -l '<name>-v*'`. As of 2027-01-01 these already have tags: account-payment, appointment,
+billing-invoicing, credit-check, customer-engagement, customer-management, party-management, pocv,
+product-catalog-management, qualification, rating, recommendation, service-ordering, shopping-cart (and
+self-service). `quote` and `service-catalog` are known to be untagged (no `quote-v*` or `service-catalog-v*`);
+the other services are not yet verified, so check each one before relying on this section.
 
-A change to `pkg/**` matches the path filter of every one of the 28 workflows, so 28 runs start at once. The
-monorepo plugin counts only commits that touch the service directory, so a `pkg/`-only change starts 28 runs
-but releases only self-service (see "What triggers a release"); the other 27 end without building an image.
+For a service with no tag, a merge to `main` that touches `services/<name>/**` cuts `<name>-v1.0.0`
+(semantic-release's first version when no tag exists) and pushes `ghcr.io/rohekood/<name>:<name>-v1.0.0` plus
+`latest`. A forced release through `workflow_dispatch` gives `<name>-v0.0.1` instead (`NEW_TAG` in
+`_service-ci-template.yml`). Their charts stay disabled in tmf-gitops until that image exists, so gitops
+cannot enable `quote` or `service-catalog` yet.
 
-To cut the first release of a service (owner action; tags and releases are never created by hand or by agents):
+A change to `pkg/**` matches the path filter of every one of the 31 workflows (all carry a `pkg/**` filter), so
+31 runs start at once. The monorepo plugin counts only commits that touch the service directory, so a
+`pkg/`-only change starts 31 runs but releases only self-service (see "What triggers a release"); the others end
+without building an image.
 
-1. Merge any change under `services/<name>/` to `main`, or run `<name>-ci.yml` from the Actions tab on `main`
-   (gives `v0.0.1`).
-2. Confirm the run went green, the tag `<name>-v1.0.0` exists, and `ghcr.io/rohekood/<name>:<name>-v1.0.0` is
-   pullable.
+To cut the first release of a service (owner action; tags and releases are never created by hand or by agents),
+pick one path:
+
+1. Merge path: merge any change under `services/<name>/` to `main`. Then confirm the run went green, the tag
+   `<name>-v1.0.0` exists, and `ghcr.io/rohekood/<name>:<name>-v1.0.0` is pullable.
+2. Dispatch path: run `<name>-ci.yml` from the Actions tab on `main`. Then confirm the run went green, the tag
+   `<name>-v0.0.1` exists, and `ghcr.io/rohekood/<name>:<name>-v0.0.1` is pullable.
 3. Enable the chart in tmf-gitops and add the ImagePolicy for the service (`^<name>-v(.*)$`).
 
 ## Rollout: what merging the release pipeline sets off

@@ -9,8 +9,8 @@
   ],
   "checklist": [
     {
-      "step": "The 22 new <svc>-ci.yml never ran on PR #1011 (path filters services/<svc>/** and pkg/** do not match a workflows-only change, and the branch name task/... is outside the feature/fix/feat filters); only actionlint and the build of 3 Dockerfiles were verified. After the first merge to main that touches pkg/** (all 28 workflows fire at once) or a service directory, confirm each new workflow went green, cut <svc>-v1.0.0 and pushed ghcr.io/rohekood/<svc>:<tag>, and fix any that failed. gap-002-order-management-ci and gap-025-appointment-ci stay open with their run-green item unticked until this is verified, and depend on this task",
-      "done": false
+      "step": "MOVED to release-pipeline-first-release-verification: The 22 new <svc>-ci.yml never ran on PR #1011 (path filters services/<svc>/** and pkg/** do not match a workflows-only change, and the branch name task/... is outside the feature/fix/feat filters); only actionlint and the build of 3 Dockerfiles were verified. After the first merge to main that touches pkg/** (all 28 workflows fire at once) or a service directory, confirm each new workflow went green, cut <svc>-v1.0.0 and pushed ghcr.io/rohekood/<svc>:<tag>, and fix any that failed. gap-002-order-management-ci and gap-025-appointment-ci stay open with their run-green item unticked until this is verified, and depend on this task",
+      "done": true
     },
     {
       "step": "docs/RELEASING.md: the new paragraph about the 22 later services (first release <name>-v1.0.0) was inserted under the heading '2. Six gitops-tracked services will auto-deploy a large jump' and so reads as part of that section; move it under the table at the top or give it its own heading, and note that a change to pkg/** triggers every one of the 28 workflows (28 builds at once)",
@@ -23,9 +23,15 @@
       "recorded_by": "task-worker",
       "decision": "Checklist item 1 (confirm the 22 workflows went green after the first merge to main and fix failures) is left unticked; only item 2 (docs) is done in this PR. Added a 'First release of the 22 later services' section to docs/RELEASING.md with the owner steps for cutting the first release (quote, service-catalog named).",
       "rationale": "Item 1 can only be verified after this PR merges and a service/pkg change reaches main, and cutting tags or releases is an outward owner action, so an agent cannot complete it now. Rejected ticking it (no deliverable) and creating tags myself (outward action). Also corrected the pkg/** note: 28 runs start but only self-service releases, since the monorepo plugin filters by service directory."
+    },
+    {
+      "timestamp": "2027-01-01T17:16:52Z",
+      "recorded_by": "task-worker",
+      "decision": "Checklist item 1 moved to the new task release-pipeline-first-release-verification (depends_on this task) and ticked here as moved.",
+      "rationale": "Verification needs this PR merged and the owner cutting the quote and service-catalog releases, so it cannot finish on this task. Rejected leaving it unticked (hides open work on a task that closes) and editing the other tasks' checklists. Also corrected RELEASING.md per review: 31 workflows (incl. promotion, mock-providers), merge gives v1.0.0 and dispatch gives v0.0.1 (_service-ci-template.yml NEW_TAG), and only services verified untagged are named as such."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/release-pipeline-remaining-services-followups",
     "pr_number": 1143,
