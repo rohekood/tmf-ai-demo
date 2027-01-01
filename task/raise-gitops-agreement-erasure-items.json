@@ -29,5 +29,11 @@
       "decision": "No new tmf-gitops task or PR raised. All three checklist items are handed off (MOVED, ticked) to raise-gitops-agreement-erasure-items-followups, which carries them in full and unticked until their manifests are on tmf-gitops main.",
       "rationale": "Checked tmf-gitops origin/main (3bcb3d6), its open PRs (#33-#39) and this repo's scripts/rabbitmq/definitions.json on 2027-01-01. Nothing for agreement is on gitops main: tmf-platform.yaml has no agreement block, clusters/dev/release/rabbitmq has no agreement directory, and customer-management.erasure.expectedServices lists only shopping-cart. Item 1 (release values, env.erasure secret through SOPS) is carried by task/enable-agreement.json on gitops main (step 'Values': env.erasure.secretName customer-management-erasure, the existing SOPS Secret, so no key in plain text; the task names this task as folded). Item 2 (RabbitMQ sync): enable-agreement has the step for q.agreement.customer.erasure with .dlx and .dlq bound on customer.events with evt.customer.deleted (matching definitions.json) and the check-rabbitmq-gitops-sync validation; its owner prerequisite names the broker user that publishes to privacy.events, which overlaps raise-gitops-per-service-broker-users (not edited here); the DLQ depth alert for every .*\\.dlq queue is gitops task rabbitmq-queue-metrics-dlq-alerts. Item 3 (expectedServices): enable-agreement has the step once its image confirms erasures. Unlike party-management, listing agreement is right: services/agreement/internal/usecase/erase.go builds the confirmation from the canonical customer id (erasure.NewConfirmation keyed by customerID), and docs/ERASURE_RUNBOOK.md section 8.1 keys confirmations by customer ref, so customer-management will receive one per erased customer. Rejected: a duplicate gitops task (conflicts with enable-agreement); ticking without MOVED (no manifest is on gitops main, so the wording is not met)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/raise-gitops-agreement-erasure-items",
+    "pr_number": 1180,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1180",
+    "pushed_at": "2027-01-01T21:10:55Z"
+  }
 }
