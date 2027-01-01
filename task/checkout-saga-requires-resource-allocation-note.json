@@ -1,7 +1,7 @@
 {
   "title": "State that the checkout saga needs resource-allocation in the tmf-platform README and values",
   "description": "The step-1 wording of gap-025-checkout-capacity-hold-followups is out of date: it says mock-inventory no longer answers the saga and resource-allocation has no chart. resource-allocation now answers both the saga and the capacity query, and releases/charts/resource-allocation exists. What remains is documentation: say that a deployment running the checkout saga must enable resource-allocation. Split from gap-025-mock-inventory-retired-board-cleanup-followups because releases/charts/tmf-platform is in flight there and the other task's checklist must not be edited by that worker.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "releases/charts/tmf-platform",
   "depends_on": [
@@ -10,13 +10,21 @@
   "checklist": [
     {
       "step": "releases/charts/tmf-platform/README.md states that a deployment running the checkout saga must enable resource-allocation (it answers both the saga and the capacity query); add the same note to the umbrella values.yaml comment if fitting; bump the umbrella chart per docs/KUBERNETES.md section 6 if the chart files change",
-      "done": false
+      "done": true
     },
     {
       "step": "Whoever closes gap-025-checkout-capacity-hold-followups points its step 1 at this task (the mock-inventory wording there is stale) so the note is not lost",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T23:57:19Z",
+      "recorded_by": "task-worker",
+      "decision": "Bumped the umbrella tmf-platform 0.57.0 to 0.57.2 (patch); Chart.lock is unchanged by the temp-copy refresh. Item 2 was met by appending a decision to gap-025-checkout-capacity-hold-followups, not by editing its checklist.",
+      "rationale": "Only a README line and a values.yaml comment changed, so docs/KUBERNETES.md section 6 makes it a patch; 0.57.1 is claimed by open PRs #1254 and #1258. No subchart changed, so the lock stays as is. Rejected editing the other task's step 1, since worker rules forbid editing another task's checklist. The README has no mock-inventory line any more, so nothing stale remained there."
+    }
+  ],
+  "stage": "implementing"
 }
