@@ -149,5 +149,10 @@
       }
     ],
     "notes": "Round 4 (head 53fd7522): months are added to the first of the year-end month in local time, LEAST(first + 1 month, first + Day days) gives local midnight after the year end, converted with AT TIME ZONE @zone; zone and months are bind parameters, no interpolation. Mutations (UTC month arithmetic, drop LEAST, day off by one, months added to the clamped day-after) all fail tests. Probe sweep with 6 retention values x 2 zones x every MM-DD passed. Tests, race, coverage 100%, lint, vet, standalone modules, compose, CI summary green."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T00:00:22Z",
+    "verdict": "merge",
+    "notes": "Round 4 re-check on head 8b9f3acb. Re-ran account-payment tests with -race -p 1 (adapter pkgs and cmd/domain/usecase all ok), coverage gate 100%, golangci-lint 0 issues, check-modules-standalone ok, docker compose config -q ok, validate-task-board clean; CI all green incl. CI summary. Mutations in financial_year.go each fail the purge tests: removing LEAST, applying the months in UTC (subtract/add around AT TIME ZONE), and day-1. Reasoned through year ends 03-31, 09-30, 12-31, 02-29 (LEAST(first+1 month, first+Day days) gives the 1st after the end; 02-29 lands on 1 Mar in common and leap years) including DST zones; zone and months are only sql.Named params, never formatted into SQL (only validated ints). Non-84 retention (env is IntAtLeast 84, so never below the legal floor) is probed correct by the reviewer; the untested non-multiple-of-12 path is acceptable as the filed follow-up, not blocking."
   }
 }
