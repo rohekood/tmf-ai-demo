@@ -9,10 +9,6 @@
   ],
   "checklist": [
     {
-      "step": "Skip the shutdown-grace wait when the consumer's channel or connection is already closed (c.channel.IsClosed()): the ack cannot be sent, the broker has already requeued the delivery, so the wait only delays the Supervisor's reconnect by up to one grace per consumer with a running handler (Supervisor.watch calls stop() on connection loss). Add a test that closes the connection under a blocked handler and asserts Close returns promptly",
-      "done": false
-    },
-    {
       "step": "Close called from inside the consumer's own handler waits the whole grace for itself (verified: 1s grace = 1.0s wait, then the channel closes; bounded, no deadlock) and nothing documents or tests it. Either document on Close/README that it must not be called from a handler, or detect it and skip the wait; add a test either way",
       "done": false
     },

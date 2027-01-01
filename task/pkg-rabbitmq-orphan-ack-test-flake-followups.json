@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from pkg-rabbitmq-orphan-ack-test-flake review",
   "description": "Non-blocking findings from the review of PR #1042 (https://github.com/rohekood/tmf-ai-demo/pull/1042), parent task pkg-rabbitmq-orphan-ack-test-flake.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -15,6 +15,10 @@
     {
       "step": "Check whether the same Close-vs-in-flight-ack race makes other pkg/rabbitmq or service tests flaky (grep tests that call Close and then assert readyMessages/queue depth); the task referenced bff-rabbitmq-debug-consumer-test-race, which is not on the board under that id",
       "done": true
+    },
+    {
+      "step": "Skip the shutdown-grace wait when the consumer's channel or connection is already closed (c.channel.IsClosed()): the ack cannot be sent, the broker has already requeued the delivery, so the wait only delays the Supervisor's reconnect by up to one grace per consumer with a running handler (Supervisor.watch calls stop() on connection loss). Add a test that closes the connection under a blocked handler and asserts Close returns promptly",
+      "done": false
     }
   ],
   "decisions": [
@@ -40,8 +44,13 @@
   "review": {
     "reviewed_at": "2027-01-01T08:56:18Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1052",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Serial dispatch (one handler in flight, prefetch>1 buffered deliveries left unacked and never handled after Close starts), no deadlock (Close from a handler waits its own grace, bounded), tests -race -count=50 stable, 4 mutations caught, coverage 100%, lint/vet/standalone clean, full CI green. Non-blocking findings tracked in pkg-rabbitmq-orphan-ack-test-flake-followups-followups: skip wait on a dead channel, Close-from-handler, service shutdown budget N x 5s."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Blocking (pkg/rabbitmq/consumer.go:630 awaitInFlight): pr-decision: Close now waits the full WithShutdownGrace (5s default) for a running handler even when the connection/channel is already closed, e.g. Supervisor.watch stop() after connection loss. Probe (handler blocked, conn closed, Close) measured 5.0s per consumer; a service with 4 consumers delays its reconnect by ~20s with nothing consumed, and the ack cannot succeed anyway. Regression introduced by this PR; fix in consumer.go awaitInFlight (skip when channel/conn IsClosed) plus a test."
+      }
+    ],
+    "notes": "Serial dispatch (one handler in flight, prefetch>1 buffered deliveries left unacked and never handled after Close starts), no deadlock (Close from a handler waits its own grace, bounded), tests -race -count=50 stable, 4 mutations caught, coverage 100%, lint/vet/standalone clean, full CI green. Non-blocking findings tracked in pkg-rabbitmq-orphan-ack-test-flake-followups-followups: skip wait on a dead channel, Close-from-handler, service shutdown budget N x 5s. OVERRIDDEN by pr-decision: follow-up 1 (skip wait on dead channel) is blocking and pulled into this PR; Close-from-handler and shutdown budget (worst ~25s < 30s) remain follow-ups."
+  },
+  "stage": "needs_work"
 }
