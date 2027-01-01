@@ -33,7 +33,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T21:42:52Z",
@@ -53,5 +53,11 @@
       "decision": "Headers of scripts/ci-changed-modules.sh and scripts/ci-module-inputs.txt re-read: neither claims a runtime path-existence check (the test file checks it); both now describe the go-only filter.",
       "rationale": "Closes the third checklist item; the superseding correction entry of the parent task already exists."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ci-account-payment-contract-trigger-followups",
+    "pr_number": 1238,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1238",
+    "pushed_at": "2027-01-01T21:43:15Z"
+  }
 }
