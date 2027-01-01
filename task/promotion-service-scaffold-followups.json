@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from promotion-service-scaffold review",
+  "description": "Non-blocking findings from the review of PR #1088 (https://github.com/rohekood/tmf-ai-demo/pull/1088), parent task promotion-service-scaffold.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/promotion (new service)",
+  "depends_on": [
+    "promotion-service-scaffold"
+  ],
+  "checklist": [
+    {
+      "step": "Reconcile promotion-api-auth with what #1088 delivered (503-when-unconfigured variant not built): scopes promotion:read/promotion:write, 401/403 and startup refusal without AUTH_ISSUER_URL/AUTH_AUDIENCE exist; narrow or close that task (the owner of that task edits its checklist, not this one)",
+      "done": false
+    },
+    {
+      "step": "service-catalog's audit.if_modified_func is SECURITY DEFINER without SET search_path (promotion pins it): add a migration pinning it in service-catalog and check the other services' copies",
+      "done": false
+    },
+    {
+      "step": "PATCH treats a JSON null for name, description, promotionType or lifecycleStatus as absent; RFC 7386 null means remove. Decide and test (422 for a required field is the likely answer)",
+      "done": false
+    },
+    {
+      "step": "List lacks TMF630 attribute selection (fields=) and filtering beyond lifecycleStatus; no sibling has it either, so decide once for all services or record as not supported in services/promotion/docs/ARCHITECTURE.md",
+      "done": false
+    }
+  ]
+}
