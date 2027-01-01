@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-gdpr-customer-erasure-starts-party-deletion-followups review",
   "description": "Non-blocking findings of the review of PR 1012 (task real-gdpr-customer-erasure-starts-party-deletion-followups).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/party-management",
   "depends_on": [
@@ -10,11 +10,26 @@
   "checklist": [
     {
       "step": "Add to gap-010-backend-scope-enforcement (or its follow-up) the saga commands: when party-management verifies signatures and claims, cmd.party.initiate_deletion/finalize_deletion/cancel_deletion (exempt from bearerRequired, no token in the outbox) need a system-to-system path (client-credentials service token as billing uses, or origin by broker user); until then the exemption is an accepted risk documented only in customer-management/docs/PRODUCTION_GAP_ANALYSIS.md, so mirror a one-line pointer in services/party-management/docs/ARCHITECTURE.md section on middleware",
-      "done": false
+      "done": true
     },
     {
       "step": "The comment on JWTMiddleware in services/party-management/internal/transport/rabbitmq/middleware.go says it 'checks for a valid JWT' and mentions a 'Bearer ' prefix check; it only tests for a non-empty header (same in customer-management). Reword it so the code states what the gap doc states",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T00:59:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1: gap-010-backend-scope-enforcement's checklist does not name the party saga commands (initiate/finalize/cancel_deletion). Per the rule never to edit another task's checklist, created task gap-010-party-saga-commands-system-path (depends_on gap-010-backend-scope-enforcement) that must give these three commands a system-to-system path (client-credentials service token as billing uses, or broker user/app-id origin check) and remove the bearerRequired exemption. Added a pointer to it in services/party-management/docs/ARCHITECTURE.md 3.1 trust-model bullet, which already carried the accepted-risk text.",
+      "rationale": "Rejected appending to gap-010's checklist (another task's file) and rejected leaving the link only as prose in a doc (not schedulable)."
+    },
+    {
+      "timestamp": "2027-01-01T00:59:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2: reworded only party-management's JWTMiddleware comment (no behaviour change). customer-management's identical inaccurate comment is outside this task's scope (services/party-management only), so it is a checklist step on gap-010-party-saga-commands-system-path.",
+      "rationale": "Rejected editing customer-management here to respect the stated scope."
     }
   ]
 }
