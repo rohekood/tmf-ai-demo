@@ -34,5 +34,11 @@
       "rationale": "Assigned umbrella version for this PR in the rebase batch; avoids a version clash with the other in-flight PRs."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/customer-engagement-prometheusrule-dlq-alert",
+    "pr_number": 1251,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1251",
+    "pushed_at": "2027-01-01T23:45:35Z"
+  }
 }
