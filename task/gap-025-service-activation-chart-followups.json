@@ -40,6 +40,12 @@
       "recorded_by": "task-worker",
       "decision": "Closed gap-025-service-activation-api-auth-chart-env (moved to done/ with an accepted review) and filed gap-025-service-activation-gitops-mock-wording instead of editing raise-gitops-service-activation-chart-items.",
       "rationale": "All three of its items are verifiably delivered (values and deployment env, umbrella guard, check-helm-charts.sh cases, gitops items recorded). The raise-gitops task's wording about the mock in production became stale with this change; another task's checklist is not edited, so a follow-up carries it."
+    },
+    {
+      "timestamp": "2027-01-01T17:28:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Rebased onto main and fixed the Scripts job failure: the check-helm-charts.sh conflict was resolved by keeping main's `grep -q ... < <(grep ...)` form (main #1084, shellcheck SC2337) for the service-activation DB_URL/RABBITMQ_URL assertions, with only the env-override render using appEnv=staging (production is now refused). Chart bumps stay service-activation 0.2.0 (main 0.1.1) and umbrella 0.56.0 (main 0.55.1), Chart.lock regenerated.",
+      "rationale": "The pre-rebase branch had the pipe form that main had just cleaned up, the likely shellcheck failure (CI log not readable yet; shellcheck and pg-backup.test need containers and could not run locally). Rejected rewriting the checks or disabling SC2337. All other Scripts steps pass locally."
     }
   ],
   "stage": "in_review",
