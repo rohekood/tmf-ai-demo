@@ -186,6 +186,38 @@ real_ui_case attachment-url-cases testdata/attachment-url/cases.json true
 real_ui_case unrelated-docs docs/unrelated.md false
 real_ui_case other-testdata testdata/customer-status/statuses.json false
 
+# With the citation guard and a doc in the repository, the scripts job runs for the files the docs cite
+# (and for a removed source file), not for every services/ source.
+cited="$tmp/cited"
+mkdir -p "$cited/scripts" "$cited/docs/interfaces/external" "$cited/services/a"
+cp "$here/ci-plan.sh" "$here/ci-changed-modules.sh" "$here/check-external-doc-citations.sh" "$cited/scripts/"
+printf 'go 1.22\n\nuse (\n\t./pkg\n\t./services/a\n)\n' >"$cited/go.work"
+printf '# rules\n' >"$cited/scripts/ci-module-inputs.txt"
+printf 'package a\n\nfunc F() {\n\treturn\n}\n' >"$cited/services/a/a.go"
+printf 'package a\n\nfunc G() {\n\treturn\n}\n' >"$cited/services/a/other.go"
+printf 'package a\n\nfunc H() {\n\treturn\n}\n' >"$cited/services/a/gone.go"
+printf 'See `services/a/a.go:3` and `services/a/gone.go:3`.\n' >"$cited/docs/interfaces/external/x.md"
+git -C "$cited" init -q -b main
+git -C "$cited" config user.email t@example.com
+git -C "$cited" config user.name t
+git -C "$cited" config commit.gpgsign false
+git -C "$cited" add -A
+git -C "$cited" commit -q -m base
+# cited_case <name> <add|rm> <file> <expected scripts value>
+cited_case() {
+  local got
+  git -C "$cited" checkout -q -B "case-$1" main
+  if [ "$2" = rm ]; then git -C "$cited" rm -q "$3"; else echo "$1" >>"$cited/$3"; git -C "$cited" add -A; fi
+  git -C "$cited" commit -q -m "$1"
+  got="$(EVENT=pull_request BASE="$(git -C "$cited" rev-parse main)" "$cited/scripts/ci-plan.sh" 2>&1 | grep '^scripts=')"
+  if [ "$got" != "scripts=$4" ]; then echo "FAIL: cited-$1: got $got"; failures=$((failures + 1)); else echo "ok: cited-$1"; fi
+}
+cited_case source add services/a/a.go true
+cited_case uncited-source add services/a/other.go false
+cited_case removed-cited-source rm services/a/gone.go true
+cited_case removed-uncited-source rm services/a/other.go true
+cited_case doc add docs/interfaces/external/x.md true
+
 # A failing module plan (here: go.work without modules) fails the plan instead of printing a default.
 printf 'go 1.22\n' >"$repo/go.work"
 if EVENT=push "$repo/scripts/ci-plan.sh" >/dev/null 2>&1; then

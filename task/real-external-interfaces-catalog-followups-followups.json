@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-external-interfaces-catalog-followups review",
   "description": "Non-blocking findings from the review of real-external-interfaces-catalog-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1047).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "docs/interfaces/external",
   "depends_on": [
@@ -10,19 +10,28 @@
   "checklist": [
     {
       "step": "nms.md deactivation prose is stale (lines 69, 89-93 and 118): it says a deactivation failing with a transient error is dead-lettered at the consumer's ceiling and stays requested. The resumer keeps retrying after the dead-letter and takeDown (services/service-activation/internal/usecase/activation.go:306-330) fails the deactivation with 'network unavailable, gave up retrying' once SERVICE_ACTIVATION_RETRY_BUDGET (6h) is used up, as the activation case (line 115) now says. Rewrite the three places and the operator-action paragraph (after the budget the delete service order fails and keeps its resources, so the operator acts on evt.service.deactivation.failed, not only on the DLQ).",
-      "done": false
+      "done": true
     },
     {
       "step": "scripts/check-external-doc-citations.sh cannot see a citation written in a shape its regex does not parse (file.go#L12, 'lines 12-14', file.go:12, 40 with a second bare number, extensions other than go/ts/tsx/sql/yaml/yml/sh): such a citation is skipped and the guard still passes. Today the parsed count (253) equals a grep of file:N in the docs, so nothing is missed, but add a cross-check that fails when a doc holds a source-file name followed by ':' or '#L' and a digit that the extractor did not take, plus a self-test case for it.",
-      "done": false
+      "done": true
     },
     {
       "step": "The citation guard checks only that the first and last cited lines are code, so a citation that drifts onto another non-blank line (for example a neighbouring function) still passes. Consider an optional symbol check: when the citation is preceded by a backticked identifier in the same parentheses, require that identifier in the cited range, and add self-test cases.",
-      "done": false
+      "done": true
     },
     {
       "step": "ci-plan.sh now runs the Scripts job (about 1 minute: Go setup, pinned shellcheck image, self-tests) on every services/**/*.go|ts|tsx change, most of which cannot move a cited line. If the cost grows, narrow the trigger to the source files the docs actually cite (derive the list with the guard) or move the citation check to its own job.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T16:08:27Z",
+      "recorded_by": "task-worker",
+      "decision": "Symbol check applies only to the form `Identifier` (`file:N-M`) (backticked identifier directly before the parenthesised citation; last part of a dotted name, whole-word match in the range). The ci-plan narrowing uses a new `--files` mode of the guard, plus a rule that any removed services/ source file also runs the scripts job; without the guard/docs in the repo it falls back to the old broad rule.",
+      "rationale": "Rejected: checking every backticked word near a citation (too many false positives); narrowing by the guard list alone (a deleted cited file no longer resolves, so the job would be skipped while the doc still cites it). Running the new check found real drift in gis.md, payment-gateway.md and wfm.md (citations fixed) and two prose-vs-identifier mismatches in notification-channel.md (reworded). nms.md is edited for the stale deactivation prose (item 1), which may conflict with open PR #1109's citation line; the later merger rebases."
     }
   ]
 }

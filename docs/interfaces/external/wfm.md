@@ -1,6 +1,6 @@
 # Field workforce management (WFM) provider contract
 
-Port: `Workforce` (`services/appointment/internal/core/ports/ports.go:134`). Stand-in:
+Port: `Workforce` (`services/appointment/internal/core/ports/ports.go:140`). Stand-in:
 `StandIn` (`services/appointment/internal/adapter/workforce/standin/standin.go:27`).
 Status: the stand-in is a test double, for test and staging only. Production runs a real
 provider's adapter; `APPOINTMENT_WFM_PROVIDER` selects the adapter and the service refuses the
