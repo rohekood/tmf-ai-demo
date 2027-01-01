@@ -55,12 +55,16 @@ migration_version() {
 
 # object_count prints how many user objects database $1 holds: tables, partitioned tables, views,
 # materialized views, sequences and foreign tables (pg_class), functions and procedures (pg_proc),
-# enum, composite, domain and range types (pg_type; array types, the row types of tables and
-# multiranges are not counted on their own, and neither are the constructor functions PostgreSQL creates
-# for a range or multirange type: a range type is one object), and schemas other than public (pg_namespace), all
-# outside the system schemas. Objects that belong to an extension are not counted, so a database
-# that only has extensions installed still counts as empty. Not counted: large objects,
-# publications, event triggers and other objects that live outside a schema.
+# enum, composite, domain and range types (pg_type), and schemas other than public (pg_namespace),
+# all outside the system schemas. Not counted on their own: array types, the row types of tables
+# and multiranges, and the constructor functions PostgreSQL creates for a range or multirange type
+# (a range type is one object). Those functions are found by their internal ('i') dependency on a
+# type. The refclassid = 'pg_type' term of that exclusion is defensive: in PostgreSQL 16 the only
+# 'i' dependencies a pg_proc row has are on range and multirange types, so no test can reach a
+# function with an internal dependency on a non-type object; it only keeps the exclusion narrow.
+# Objects that belong to an extension are not counted, so a database that only has extensions
+# installed still counts as empty. Not counted: large objects, publications, event triggers and
+# other objects that live outside a schema.
 object_count() {
   dbsql "$1" "SELECT (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
       WHERE c.relkind IN ('r','p','v','m','S','f') AND n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname !~ '^pg_(toast|temp)'

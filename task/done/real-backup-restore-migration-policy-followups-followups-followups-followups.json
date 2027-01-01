@@ -1,0 +1,46 @@
+{
+  "title": "Follow-ups from real-backup-restore-migration-policy-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of task real-backup-restore-migration-policy-followups-followups-followups (PR #1045, https://github.com/rohekood/tmf-ai-demo/pull/1045).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "docs",
+  "depends_on": [
+    "real-backup-restore-migration-policy-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "scripts/pg-backup.sh: the new object_count header comment lines are overlong and the sentence is awkwardly wrapped; reflow it.",
+      "done": true
+    },
+    {
+      "step": "scripts/pg-backup.sh object_count: the refclassid = 'pg_type'::regclass term of the constructor exclusion is not guarded by any test (dropping it leaves the whole suite green; only deptype = 'i' is pinned). Either add a case where a function has an internal dependency on a non-type object, or note in the comment that the term is defensive.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T10:43:18Z",
+      "recorded_by": "task-worker",
+      "decision": "No test case for the refclassid = 'pg_type'::regclass term; documented it as defensive in the object_count comment instead.",
+      "rationale": "Queried pg_depend on postgres:16.6 (fresh catalog: 0 rows with classid pg_proc and deptype 'i'; a database with range and multirange types, domain, enum, composite, cast, aggregate, operator, FK, generated column, trigger: every 'i' row from pg_proc has refclassid pg_type, and all other deps are n or e). No function with an internal dependency on a non-type object exists, so a test would be vacuous: dropping the term could not change any result. Rejected a synthetic pg_depend insert (needs superuser catalog writes, not a real scenario)."
+    }
+  ],
+  "git": {
+    "branch": "task/real-backup-restore-migration-policy-followups-followups-followups-followups",
+    "pr_number": 1068,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1068",
+    "pushed_at": "2027-01-01T10:43:41Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T10:49:20Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1068",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Diff is comment-only (no non-comment line changed). pg-backup.test.sh passes against real postgres:16.6 (CI=true); shellcheck v0.10.0 clean on both scripts via stdin. Own pg_depend query on postgres:16.6 (range, enum, domain, composite, generated column, function, aggregate): every pg_proc deptype i row points at pg_type; others are e. Defensive-term choice is justified: the term cannot change any result, and the task item offered note-it explicitly. CI was still queued with no jobs started at review time; not confirmed green. Follow-up: claim verified on 16.6 only."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T10:50:35Z",
+    "verdict": "merge",
+    "notes": "Diff skimmed: pg-backup.sh change is comment-only; wording scoped to PostgreSQL 16 (no 'always'), matches decision backed by pg_depend evidence on 16.6; other-majors follow-up noted in review. Re-ran scripts/pg-backup.test.sh with CI=true against real postgres:16.6: all passed (container removed by script trap). shellcheck v0.10.0 via stdin: clean. validate-task-board: no violations. CI: at check time only the Analyze jobs were pending; Scripts and CI summary had not started, so not confirmed green."
+  }
+}
