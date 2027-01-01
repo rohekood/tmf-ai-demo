@@ -29,7 +29,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2027-01-01T21:06:00Z",
@@ -74,5 +74,23 @@
     "pr_number": 1177,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1177",
     "pushed_at": "2027-01-01T21:09:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:07:19Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1177",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Item 1 is ticked but its deliverable (a PR on the tmf-gitops board adding a task for networkPolicy.enabled plus egress ipBlocks in tmf-platform.yaml) does not exist; gitops deliberately keeps chart networkPolicy off (dev-network-policies decision), so the item as worded will not be done. Per docs/TASK_BOARD_CONVENTIONS.md never tick an item whose deliverable is not in the change: untick it and either hand it off as 'MOVED to <task>: <original text>' (receiving task carries it unticked, plus a decisions entry), or record a question for the owner/drop decision.",
+        "file": "task/raise-gitops-netpol-enablement-items.json",
+        "line": 13
+      },
+      {
+        "summary": "Item 5 ('Link the tmf-gitops PR here and close this task when it is merged') is ticked on the basis of dev-network-policies PR #23, which is not a PR raised for this task's item 1; resolve together with item 1 (task cannot close while item 1 is unticked).",
+        "file": "task/raise-gitops-netpol-enablement-items.json",
+        "line": 24
+      }
+    ],
+    "notes": "Gitops facts verified on tmf-gitops origin/main 3bcb3d6: tmf.yaml default-deny plus NAS 192.168.10.254/32 egress (5672/5671, 5432, 6379 qualification only); dev-network-policies decision keeps chart networkPolicy off; monitoring-stack-prometheus-operator names this task and carries the Prometheus ingress item; ingress-nginx removed, Envoy admitted by namespace label; PR #36 edits tmf.yaml/README only, no overlap. Items 2-4 are verbatim MOVED, carried unticked in the follow-up; no other task's checklist edited. Only item 1 (and dependent item 5) block."
   }
 }

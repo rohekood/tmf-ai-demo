@@ -19,6 +19,10 @@
     {
       "step": "Same tmf-gitops task: confirm the ingress-nginx namespace label, note the RabbitMQ topology operator reaching 15672 is outside these policies, and optionally enable PDB/autoscaling once replicas are raised",
       "done": false
+    },
+    {
+      "step": "Verify the real RabbitMQ/Postgres/Redis hosts in the SOPS Secrets match the 192.168.10.254/32 egress pins (tracked in tmf-gitops dev-network-policies-followups) and record the result",
+      "done": false
     }
   ],
   "decisions": [],
