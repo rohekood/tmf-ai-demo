@@ -72,5 +72,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review of b7955e5d after rework round 1. The earlier blocker is fixed: transient holds (orderNotRecorded, checkoutPaymentNotFound) are no longer recorded, counted in CycleResult.Deferred, retried by the next pass. Full billing-invoicing tests pass (-race -p 1), coverage gate 100%, golangci-lint 0 issues, vet/gofmt clean, check-helm-charts OK. Mutation (HeldTransient false for orderNotRecorded) fails the retry usecase test and TestHeldTransient; reverted. Permanent-only holds are still recorded, so they cannot loop; main dunning/failing fields unaffected (repository and cmd/server suites pass). Non-blocking items are in gap-025-invoicing-periodic-run-followups: umbrella 0.59.0 skips 0.58.0 awaiting #1244, a transient hold that never clears retries hourly (cap/backoff), no held count per account."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T23:59:28Z",
+    "verdict": "merge",
+    "notes": "Re-ran billing-invoicing usecase and core/domain tests (-race -p 1), coverage gate 100%, golangci-lint 0 issues, check-helm-charts OK, board validator clean. Mutation (skip the transient-hold check in cycleAccount) fails TestRunCycle_AnAccountWithAChargeHeldForATransientReasonIsNotRecordedAndIsTriedAgain and TestRunCycle_APaymentNotFoundYetAlsoDefersTheRecord; reverted. Permanent holds still recorded (TestRunCycle_APermanentHoldIsStillRecorded). Main's failing/dunning fields in Service intact. Decisions append-only; followups file well formed."
   }
 }
