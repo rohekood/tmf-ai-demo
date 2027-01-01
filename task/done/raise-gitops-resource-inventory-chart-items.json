@@ -62,5 +62,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Board-only; verified MOVED items 2-5 verbatim (prefix only), carried verbatim and unticked in the follow-up with corrections as separate items; decisions append-only; only this task's two files changed. Claims verified: tmf-gitops origin/main 11f95f6 has only task/enable-resource-inventory.json (no resource-inventory values, rabbitmq dir or images); enable-resource-inventory names resource-inventory-secrets; chart default env.secretName is tmf-secrets; no resource-inventory-v* tag; resource-inventory-ci.yml calls the release template (release_title). No code change, so no tests/CI gate needed. Note: the erase.go/ERASURE_RUNBOOK check is not relevant to this task (no such claim)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:27:17Z",
+    "verdict": "merge",
+    "notes": "Re-checked: checklist items verbatim vs origin/main with only the MOVED prefix; items 2-5 carried verbatim and unticked in the follow-up, corrections separate; decisions append-only (first two unchanged); tmf-gitops origin/main 11f95f6 has only task/enable-resource-inventory.json, so ticked MOVED items are hand-offs recorded by decision (board practice). Spot-checked: chart env.secretName default tmf-secrets, ScopeResourceReadAny in rest_handler.go:33, no resource-inventory-v* tag, resource-inventory-ci.yml exists, enable-resource-inventory uses resource-inventory-secrets and tmf.yaml. Diff is only the two task files; validate_tasks.py clean. Board-only, no code tests needed."
   }
 }
