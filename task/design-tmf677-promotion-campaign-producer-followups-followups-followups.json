@@ -13,5 +13,11 @@
       "done": true
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/design-tmf677-promotion-campaign-producer-followups-followups-followups",
+    "pr_number": 1069,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1069",
+    "pushed_at": "2027-01-01T12:33:27Z"
+  }
 }
