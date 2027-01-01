@@ -58,5 +58,11 @@
       "rationale": "(1) tmf-secrets: the dev cluster uses <svc>-secrets SOPS-encrypted in rainoko/enercon-gitops (enable-order-management: order-management-secrets, ORDER_MANAGEMENT_CLIENT_SECRET in bff-secrets); the chart default env.secretName is tmf-secrets (releases/charts/order-management/values.yaml), so the dev values must set it, and ERASURE_REF_KEY comes from env.erasure.secretName customer-management-erasure. (2) networkPolicy: the dev chart-level networkPolicy stays off (dev-network-policies); the rules belong in clusters/dev/release/infra/network-policies/tmf.yaml. (3) Topology: definitions.json also has q.order.management.assurance (raise-gitops-order-management-assurance-queue) and per-queue x-dead-letter-exchange <queue>.dlx; q.workforce.completed is created by enable-appointment, so do not duplicate it. (4) The BFF's order-management client also needs order:create:any: tracked by raise-gitops-bff-order-management-wiring-items-followups and owner-auth0-bff-m2m-order-create-any, so it is deliberately not duplicated here."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/raise-gitops-order-management-chart-items",
+    "pr_number": 1210,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1210",
+    "pushed_at": "2027-01-01T21:26:14Z"
+  }
 }
