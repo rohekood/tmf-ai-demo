@@ -35,5 +35,11 @@
       "decision": "Item 1 is technically wrong as worded: the follow-up keeps its text and adds a separate corrected item.",
       "rationale": "tmf-gitops origin/main has no RabbitmqCluster object and no RabbitMQ Cluster Operator (clusters/dev/release/infra/rabbitmq-topology-operator/kustomization.yaml: \"the external RabbitMQ broker on the NAS ... no RabbitmqCluster object and no RabbitMQ Cluster Operator are needed; the Cluster Operator was removed\"). The gitops repo only reconciles Exchange/Queue/Binding objects against the NAS broker through Secret tmf/rabbitmq-topology-credentials, so there is no enabled_plugins or additionalPlugins field to edit. Plugins are enabled on the broker itself: rabbitmq-plugins enable rabbitmq_shovel rabbitmq_shovel_management (no restart), as services/order-decomposition/docs/ARCHITECTURE.md (DLQ replay, lines 155-161) already says, or by baking them into the broker image as scripts/rabbitmq/Dockerfile does for compose. Item 2 (verify and update the runbook line) depends on that step and item 3 (gitops checks) has no gitops change to check, so both move too."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/raise-gitops-rabbitmq-shovel-plugins",
+    "pr_number": 1215,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1215",
+    "pushed_at": "2027-01-01T21:27:53Z"
+  }
 }
