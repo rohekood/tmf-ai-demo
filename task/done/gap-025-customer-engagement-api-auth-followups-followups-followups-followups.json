@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-customer-engagement-api-auth-followups-followups-followups review",
   "description": "Non-blocking findings from the review of gap-025-customer-engagement-api-auth-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1004).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/customer-engagement",
   "depends_on": [
@@ -32,20 +32,10 @@
     "pushed_at": "2027-01-01T00:23:37Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T00:46:44Z",
+    "reviewed_at": "2027-01-01T01:37:03Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1014",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Runbook creates canonical_customer_id owned by the operator's role; if not the migration role, 000008 fails with 'must be owner of function' (42501). Run as migration role or DROP FUNCTION before restarting the pod.",
-        "file": "services/customer-engagement/docs/ARCHITECTURE.md"
-      },
-      {
-        "summary": "Step 2 gives points back to one lot only; a multi-lot redemption makes the guarded UPDATE silently affect 0 rows, and step 4 does not check sum(remaining). Repeat per lot and verify sum(remaining).",
-        "file": "services/customer-engagement/docs/ARCHITECTURE.md"
-      }
-    ],
-    "notes": "Docs-only. Ran the documented SQL with psql against Postgres 15 with migrations 1-7, then Migrate to 000008+: doc example, lot partly consumed by another redemption, expired lot, single account row; in all, balance == ledger == sum(remaining) after the script and after 000008, control customer unchanged. Redeem code confirms lots are spent soonest-expiring first. Non-blocking findings tracked in gap-025-customer-engagement-api-auth-followups-followups-followups-followups-followups. Overridden by pr-decision: follow-up items 1 and 2 are blocking (see comments)."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1. Docs-only. Ran the documented SQL verbatim (extracted from the doc, psql ON_ERROR_STOP) on Postgres 15 with migrations 1-7: three lots with a two-lot and a three-lot give-back (ok, balance = ledger = sum(remaining)); pairs summing short, exceeding a lot's points, naming an unknown lot or another customer's lot, and a wrong redemption id all abort with nothing changed. Role case on non-superuser roles: function created by another role makes 000008 fail with 'must be owner of function'; function created by the migration role and left behind (DROP forgotten) is harmless, 000008 replaces it. Candidate-lot query ordering matches Redeem (expires_at NULLS LAST, created_at, seq). Code unchanged so coverage/checks not rerun; CI: all jobs passed, 'CI summary' still pending after ~45 min. Non-blocking findings tracked in gap-025-customer-engagement-api-auth-followups-followups-followups-followups-followups (dirty schema_migrations after a failed 000008; wrong-lot pairs accepted; rehearsal ergonomics)."
+  }
 }

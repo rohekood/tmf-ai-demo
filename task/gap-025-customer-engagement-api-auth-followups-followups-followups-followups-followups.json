@@ -15,6 +15,18 @@
     {
       "step": "The 8.1 script is documented but not exercised by any test; consider moving the verified seed (two spellings, partly consumed lot, expired lot, one-account case) into a repository test that runs the doc's SQL against migrations 1 to 7 and then 000008+, so the runbook cannot rot",
       "done": false
+    },
+    {
+      "step": "8.1 (and the 000008 header) say a failed 000008 is 'retried on the next pod start', and that DROP FUNCTION is a safety net after using the wrong role because 'the migration creates the function again'. Reproduced by the reviewer on Postgres 15 with golang-migrate: after 000008 fails (wrong-role function, or the duplicate-reference guard) schema_migrations is left dirty and the next Migrate returns 'Dirty database version 8. Fix and force version.', even after the DROP or after the rows are fixed. Document the last step: after fixing, set schema_migrations to version 7, dirty = false (migrate force 7, or an UPDATE by a person) before restarting the pod, and correct the 'retries' wording in 8.1",
+      "done": false
+    },
+    {
+      "step": "8.1 script step 2 only checks that the (lot, points) pairs sum to the removed points and that no lot exceeds its points; pairs that sum right but name the wrong lots (e.g. the whole 9 on one lot instead of 3 and 6 over two) are accepted and leave sum(remaining) right but the per-lot remaining wrong. Say so in the doc (the per-lot split rests on the operator's replay of the redemptions) or add a check, and have the rehearsal print each lot's before and after",
+      "done": false
+    },
+    {
+      "step": "8.1 script: the rehearsal needs the last line edited from COMMIT to ROLLBACK, and the seeded give_back lot ids are placeholders; let the script end with `:end_cmd` (psql -v end_cmd=ROLLBACK for the rehearsal, default to failing if unset) and say in one line that the two placeholder lot ids must be replaced",
+      "done": false
     }
   ]
 }
