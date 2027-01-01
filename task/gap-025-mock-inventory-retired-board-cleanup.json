@@ -32,5 +32,11 @@
       "rationale": "Per the 2026-12-24 owner rule another open task's checklist is not edited here. Rejected: rewriting its checklist (rule); closing it as obsolete (the umbrella dependency statement is still missing and the task has other steps); a new follow-up task (the existing task already owns the work). releases/charts/tmf-platform is in flight elsewhere, so no chart change is made here."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-mock-inventory-retired-board-cleanup",
+    "pr_number": 1073,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1073",
+    "pushed_at": "2027-01-01T12:36:00Z"
+  }
 }
