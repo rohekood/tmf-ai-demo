@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T16:09:46Z",
@@ -25,5 +25,11 @@
       "decision": "Run the Action tests as a step of the existing Scripts job in ci.yml, and add identity/ to the scripts trigger in scripts/ci-plan.sh (with two ci-plan.test.sh cases), with Node 26 and --test-coverage-{lines,branches,functions}=100.",
       "rationale": "Rejected a new job with its own plan output: it would change every out() expectation in ci-plan.test.sh and the summary needs list, a much larger diff against the open .github PRs. Rejected a job without change detection: it would run on every PR. Node 26 matches the UI job; the threshold flags make the gate fail below 100%, verified locally to exit 0 at 100%."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-auth0-customer-id-claim-ci",
+    "pr_number": 1144,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1144",
+    "pushed_at": "2027-01-01T16:10:03Z"
+  }
 }
