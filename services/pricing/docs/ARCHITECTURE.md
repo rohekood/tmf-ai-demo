@@ -95,7 +95,7 @@ Queues, dead-letter exchanges/queues and bindings are provisioned by
   replica and consumes `evt.campaign.created|updated` (the whole campaign: `id`, `name`,
   `discountPercent`, `offeringIds`, `validFrom`, `validTo`, `updatedAt`) and `evt.campaign.deleted`
   (`id`, `deletedAt`) from `tmf.events`; whichever service later owns promotions
-  (TMF677, `docs/ANALYSIS.md`) publishes them. Until then nothing publishes them and Pricing
+  (TMF671, `docs/ANALYSIS.md`) publishes them. Until then nothing publishes them and Pricing
   prices without campaigns. An event that is not a valid campaign (including an id that is not a UUID) is dead-lettered; the cart, catalog and customer events are dead-lettered for a non-UUID id too (a cart's `customerId` is optional: a cart without one is valid and skipped by the use case, so it is validated only when present).
 * **Rounding (the intended rule for money)**: every amount is rounded half away from zero to
   cents, step by step: the discount is rounded (`-round2(list x rate)`), the unit price is

@@ -3,7 +3,7 @@
   "description": "Pricing (gap-023-pricing-campaigns) consumes evt.campaign.created|updated|deleted from tmf.events, but no service publishes them: the payload contract is defined only by services/pricing/docs/ARCHITECTURE.md. Design the promotion service (TMF671 Promotion Management; TMF677 is Usage Consumption) that owns campaigns and produces these events. Moved here from gap-023-pricing-campaigns-followups, whose two items only make sense once a producer is designed.",
   "status": "closed",
   "milestone": "M3",
-  "area": "docs/design (promotion service TMF677)",
+  "area": "docs/design (promotion service TMF671)",
   "depends_on": [
     "gap-023-pricing-campaigns"
   ],
