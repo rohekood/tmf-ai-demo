@@ -1,7 +1,7 @@
 {
   "title": "Raise the Service Ordering chart items on the tmf-gitops board",
   "description": "releases/charts/service-ordering and the tmf-platform umbrella wiring (service-ordering.enabled, default false) landed in gap-025-service-ordering-chart. Deploying it is configuration in the tmf-gitops repository, which this board must not edit (and which is on hold). This task tracks getting those items onto the tmf-gitops board as a PR there, not a change here. Once the service runs in the cluster, order-decomposition's held cmd.service.order.create rows are delivered (its relay retries every 10s).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -13,20 +13,20 @@
       "done": true
     },
     {
-      "step": "Same tmf-gitops task: the RabbitMQ topology as in scripts/rabbitmq/definitions.json: fanout exchange q.service.ordering.dlx, queue q.service.ordering (x-dead-letter-exchange q.service.ordering.dlx) and queue q.service.ordering.dlq, bindings ex.domain.service -> q.service.ordering for cmd.service.order.create and q.service.ordering.dlx -> q.service.ordering.dlq; the same shape for q.service.ordering.resource (ex.domain.resource, evt.resource.order.completed and .failed), q.service.ordering.activation (ex.domain.service, evt.service.activation.completed and .failed, evt.service.deactivation.completed and .failed) and q.service.ordering.cancel (ex.domain.order, evt.order.management.cancelled), each with its .dlx fanout exchange and .dlq queue; set RABBITMQ_PASSIVE_DECLARE=true under service-ordering.env.extra; run scripts/check-rabbitmq-gitops-sync.sh against the gitops checkout and make it clean",
-      "done": false
+      "step": "MOVED to raise-gitops-service-ordering-chart-items-followups: Same tmf-gitops task: the RabbitMQ topology as in scripts/rabbitmq/definitions.json: fanout exchange q.service.ordering.dlx, queue q.service.ordering (x-dead-letter-exchange q.service.ordering.dlx) and queue q.service.ordering.dlq, bindings ex.domain.service -> q.service.ordering for cmd.service.order.create and q.service.ordering.dlx -> q.service.ordering.dlq; the same shape for q.service.ordering.resource (ex.domain.resource, evt.resource.order.completed and .failed), q.service.ordering.activation (ex.domain.service, evt.service.activation.completed and .failed, evt.service.deactivation.completed and .failed) and q.service.ordering.cancel (ex.domain.order, evt.order.management.cancelled), each with its .dlx fanout exchange and .dlq queue; set RABBITMQ_PASSIVE_DECLARE=true under service-ordering.env.extra; run scripts/check-rabbitmq-gitops-sync.sh against the gitops checkout and make it clean",
+      "done": true
     },
     {
-      "step": "Same tmf-gitops task: service-ordering.enabled=true in clusters/dev/release/apps/tmf-platform.yaml with service-ordering.env.authIssuerUrl and authAudience (the umbrella refuses to render without them) and env.appEnv; Auth0 scopes serviceorder:read:any, :create:any, :update:any and :cancel:any granted to the operators' role and the fulfilment service identity",
-      "done": false
+      "step": "MOVED to raise-gitops-service-ordering-chart-items-followups: Same tmf-gitops task: service-ordering.enabled=true in clusters/dev/release/apps/tmf-platform.yaml with service-ordering.env.authIssuerUrl and authAudience (the umbrella refuses to render without them) and env.appEnv; Auth0 scopes serviceorder:read:any, :create:any, :update:any and :cancel:any granted to the operators' role and the fulfilment service identity",
+      "done": true
     },
     {
-      "step": "Same tmf-gitops task, when networkPolicy is enabled in the cluster: pin networkPolicy.egress.postgres.to and rabbitmq.to (ipBlock) and list any HTTP caller under service-ordering.networkPolicy.ingress.from. No ingress or route for service-ordering",
-      "done": false
+      "step": "MOVED to raise-gitops-service-ordering-chart-items-followups: Same tmf-gitops task, when networkPolicy is enabled in the cluster: pin networkPolicy.egress.postgres.to and rabbitmq.to (ipBlock) and list any HTTP caller under service-ordering.networkPolicy.ingress.from. No ingress or route for service-ordering",
+      "done": true
     },
     {
-      "step": "Link the tmf-gitops PR here and close this task when it is merged",
-      "done": false
+      "step": "MOVED to raise-gitops-service-ordering-chart-items-followups: Link the tmf-gitops PR here and close this task when it is merged",
+      "done": true
     }
   ],
   "questions": [],
@@ -42,6 +42,19 @@
       "recorded_by": "raise-gitops triage agent",
       "decision": "Checklist item 1 (open a PR on the tmf-gitops board adding a task) is delivered by the tmf-gitops board task enable-service-ordering; the manifests and the remaining items stay open.",
       "rationale": "Board policy (orchestrator ruling 2027-01-01): an item that literally asks for a gitops board task is delivered once that task exists on tmf-gitops main. Verified on tmf-gitops origin/main (ad359f5) on 2027-01-01: task/enable-service-ordering.json was added by tmf-gitops PR #31 (merged 2026-12-31, commit edcf83f) and names this task in its description/folded list, covering the content of the item. Every other checklist item asks for manifests, secrets or a merged PR and stays unticked until those are on tmf-gitops main, so this task stays open."
+    },
+    {
+      "timestamp": "2027-01-01T21:26:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 2-5 handed off as MOVED to raise-gitops-service-ordering-chart-items-followups (ticked, original text intact); the follow-up carries them verbatim and unticked.",
+      "rationale": "Verified on tmf-gitops origin/main on 2027-01-01: only task/enable-service-ordering.json (PR #31) exists; clusters/dev/release/apps/tmf-platform.yaml, clusters/dev/release/rabbitmq and clusters/dev/release/infra/network-policies/tmf.yaml have no service-ordering manifests, so no item's deliverable is on gitops main. Open gitops PRs (#33 enable-service-catalog, #40 enable-service-ordering-erasure) do not contain them either. Item 1 stays ticked from the triage decision above. Rejected: leaving items 2-5 open on this task (it would stay open on work that lives on the gitops board) and ticking them without manifests. Not duplicated: the assurance queue (raise-gitops-service-ordering-assurance-queue), the erasure queue/ERASURE_REF_KEY (raise-gitops-service-ordering-erasure-items, and the chart gap in service-ordering-chart-erasure-env) and the gitops task enable-service-ordering itself."
+    },
+    {
+      "timestamp": "2027-01-01T21:26:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Corrections to the moved items live in separate items of the follow-up: Secret name, dev network policy via tmf.yaml, the missing fifth queue, the stale 'no ERASURE_REF_KEY needed'.",
+      "rationale": "gitops enable-service-ordering (on gitops main) says the dev Secret is service-ordering-secrets (SOPS in rainoko/enercon-gitops), not tmf-secrets; dev networkPolicy chart values stay off (dev-network-policies decision) so the policy goes in clusters/dev/release/infra/network-policies/tmf.yaml; scripts/rabbitmq/definitions.json also defines q.service.ordering.assurance (raise-gitops-service-ordering-assurance-queue); services/service-ordering now consumes evt.customer.deleted (q.service-ordering.customer.erasure) and needs ERASURE_REF_KEY, which the chart cannot set yet: known gap, existing task service-ordering-chart-erasure-env, cited not duplicated. Original wording is never changed."
     }
-  ]
+  ],
+  "stage": "in_review"
 }
