@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T16:14:00Z",
@@ -25,5 +25,11 @@
       "decision": "Added the drift script as a step of the existing Scripts job (the self-test was already there), and made scripts/ci-plan.sh run that job when any Dockerfile changes.",
       "rationale": "Without the plan rule, a Dockerfile-only PR (the very thing the guard protects) would skip the Scripts job, so the wiring would not catch drift. Rejected a new job: the Scripts job already has Go and shellcheck and a separate job adds runner cost."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-032-drift-check-ci-wiring",
+    "pr_number": 1150,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1150",
+    "pushed_at": "2027-01-01T16:14:24Z"
+  }
 }
