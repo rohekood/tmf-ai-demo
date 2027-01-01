@@ -1,7 +1,7 @@
 {
   "title": "Raise the Account Payment refund notice items on the tmf-gitops board",
   "description": "gap-025-invoicing-payment-reversal-trigger added an authenticated operator refund of a bill payment to Account Payment and a Billing consumer of its evt.payment.refunded: a new binding ex.domain.order -> q.billing.invoicing for evt.payment.refunded in scripts/rabbitmq/definitions.json, and new REQUIRED env for account-payment (AUTH_ISSUER_URL and AUTH_AUDIENCE: chart env.authIssuerUrl and env.authAudience, enforced by the tmf-platform guard; HTTPS egress 443 to the issuer's JWKS with networkPolicy.egress.auth). The deployment is configuration in the tmf-gitops repository, which this board must not edit (and whose work is on hold). This task tracks getting these items onto the tmf-gitops board through its own pipeline. Complements raise-gitops-account-payment-deployment-items and raise-gitops-billing-invoicing-payment-items, whose checklists are not changed.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -9,24 +9,24 @@
   ],
   "checklist": [
     {
-      "step": "Binding ex.domain.order -> q.billing.invoicing for evt.payment.refunded in clusters/dev/release/rabbitmq, as in scripts/rabbitmq/definitions.json",
-      "done": false
+      "step": "MOVED to raise-gitops-payment-refund-notice-items-followups: Binding ex.domain.order -> q.billing.invoicing for evt.payment.refunded in clusters/dev/release/rabbitmq, as in scripts/rabbitmq/definitions.json",
+      "done": true
     },
     {
-      "step": "account-payment.env.authIssuerUrl (the exact token issuer, trailing slash included) and account-payment.env.authAudience in clusters/dev/release/apps/tmf-platform.yaml (the account-payment chart is 0.5.0 and the umbrella 0.46.0), and with networkPolicies on, networkPolicy.egress.auth.to pinned for the issuer's JWKS on 443",
-      "done": false
+      "step": "MOVED to raise-gitops-payment-refund-notice-items-followups: account-payment.env.authIssuerUrl (the exact token issuer, trailing slash included) and account-payment.env.authAudience in clusters/dev/release/apps/tmf-platform.yaml (the account-payment chart is 0.5.0 and the umbrella 0.46.0), and with networkPolicies on, networkPolicy.egress.auth.to pinned for the issuer's JWKS on 443",
+      "done": true
     },
     {
-      "step": "The Auth0 permission payment:refund:any on the platform API, granted to the named operators' role only (never to a service or customer credential); the role itself is gap-010-jwt-roles-scopes-authorization's",
-      "done": false
+      "step": "MOVED to raise-gitops-payment-refund-notice-items-followups: The Auth0 permission payment:refund:any on the platform API, granted to the named operators' role only (never to a service or customer credential); the role itself is gap-010-jwt-roles-scopes-authorization's",
+      "done": true
     },
     {
-      "step": "Run scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout>: nothing may be reported for billing-invoicing or account-payment",
-      "done": false
+      "step": "MOVED to raise-gitops-payment-refund-notice-items-followups: Run scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout>: nothing may be reported for billing-invoicing or account-payment",
+      "done": true
     },
     {
-      "step": "Link the tmf-gitops PR here and close this task when it is merged",
-      "done": false
+      "step": "MOVED to raise-gitops-payment-refund-notice-items-followups: Link the tmf-gitops PR here and close this task when it is merged",
+      "done": true
     }
   ],
   "questions": [],
@@ -36,6 +36,25 @@
       "recorded_by": "task-worker",
       "decision": "Own task, created by gap-025-invoicing-payment-reversal-trigger.",
       "rationale": "Board rule: another task's checklist is never edited; this follow-up came out of that task's work."
+    },
+    {
+      "timestamp": "2027-01-01T21:16:10Z",
+      "recorded_by": "task-worker",
+      "decision": "All five items are handed off as MOVED to raise-gitops-payment-refund-notice-items-followups (ticked, original text kept); the follow-up, created in this PR and depending on this task, carries them unticked. No new tmf-gitops task or PR was raised.",
+      "rationale": "Checked tmf-gitops origin/main (6fa6bae) and its open PRs (#33-#40) on 2027-01-01: clusters/dev/release/rabbitmq has no account-payment or billing-invoicing folder, no ex.domain.order/q.billing.invoicing/evt.payment.refunded binding, and apps/tmf-platform.yaml has no account-payment values (account-payment and billing-invoicing are not deployed in dev), so no item's exact wording is met on gitops main. The content is already on the gitops board, added by PR #31 (commit edcf83f): task/enable-billing-invoicing.json lists the q.billing.invoicing binding for evt.payment.refunded and names this task in its folded list; task/enable-account-payment.json lists env.authIssuerUrl/env.authAudience, the payment:refund:any Auth0 permission for the named operators' role only, the tmf.yaml HTTPS 443 egress and the check-rabbitmq-gitops-sync.sh validation, and names this task as folded (account-payment part). A duplicate gitops task would conflict with them; rejected."
+    },
+    {
+      "timestamp": "2027-01-01T21:16:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 is technically wrong for the dev cluster as worded and is moved with a corrected check in the follow-up: the networkPolicy.egress.auth.to pin is a chart value, but tmf-gitops keeps the chart networkPolicy values off (dev-network-policies decision) and opens the issuer's JWKS in clusters/dev/release/infra/network-policies/tmf.yaml (allow-bff-auth0-egress pattern, public addresses, HTTPS 443). The parenthetical chart versions (account-payment 0.5.0, umbrella 0.46.0) are also stale.",
+      "rationale": "Read releases/charts/account-payment/values.yaml (networkPolicy.egress.auth: to [] ports [443], 'Auth0 has no fixed IP'), releases/charts/account-payment/Chart.yaml (0.8.0), releases/charts/tmf-platform/Chart.yaml (0.56.0) and releases/charts/tmf-platform/templates/guards.yaml (account-payment.enabled=true fails without env.authIssuerUrl and env.authAudience); tmf-gitops origin/main network-policies/tmf.yaml (allow-bff-auth0-egress) and task/enable-account-payment.json. Item 4 (check-rabbitmq-gitops-sync.sh reports nothing for billing-invoicing or account-payment) is vacuously true today because gitops has no rabbitmq folder for either service; the script's reverse pass only checks services gitops deploys, so the follow-up makes the check meaningful by requiring the folders first."
+    },
+    {
+      "timestamp": "2027-01-01T21:16:10Z",
+      "recorded_by": "task-worker",
+      "decision": "No refund-notice environment variable exists in the account-payment, billing-invoicing or any other chart, and none is needed; no new tmf-ai-demo task was created. Refunds stay on request only (owner decision): the only refund inputs are the operator's authenticated refund (env.authIssuerUrl, env.authAudience, scope payment:refund:any) and the refund of a cancelled order's payment, which the customer's cancel request triggers.",
+      "rationale": "Searched releases/charts and services for refund: account-payment values.yaml and guards.yaml only carry AUTH_ISSUER_URL and AUTH_AUDIENCE for the refund route (services/account-payment/cmd/server/main.go WithOperatorRefund); billing-invoicing only consumes evt.payment.refunded (scripts/rabbitmq/definitions.json binding). There is no notification service and customer-engagement has no refund handling; the customer-facing notice is already an item of the existing task real-payment-refund-on-cancel-followups ('Nothing consumes evt.payment.refunded'), so a new task would duplicate it. No automatic or scheduled refund was found in the charts or services."
     }
-  ]
+  ],
+  "stage": "in_review"
 }

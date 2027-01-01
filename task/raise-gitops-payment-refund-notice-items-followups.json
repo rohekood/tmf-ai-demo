@@ -1,0 +1,41 @@
+{
+  "title": "Follow-ups from raise-gitops-payment-refund-notice-items",
+  "description": "Follow-up of raise-gitops-payment-refund-notice-items. Its five items were handed off here because none is met on tmf-gitops main yet (checked 6fa6bae on 2027-01-01): account-payment and billing-invoicing are not deployed in dev. The content is carried on the tmf-gitops board by enable-account-payment and enable-billing-invoicing (tmf-gitops PR #31), whose manifests PRs the owner merges. Item 2 is corrected here: in dev the issuer egress is a rule in clusters/dev/release/infra/network-policies/tmf.yaml, not the chart's networkPolicy.egress.auth.to (chart networkPolicy stays off), and the chart versions are account-payment 0.8.0 and umbrella 0.56.0. Refunds are on request only (owner decision); there is no refund-notice env.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "raise-gitops-payment-refund-notice-items"
+  ],
+  "checklist": [
+    {
+      "step": "Binding ex.domain.order -> q.billing.invoicing for evt.payment.refunded in clusters/dev/release/rabbitmq, as in scripts/rabbitmq/definitions.json",
+      "done": false
+    },
+    {
+      "step": "account-payment.env.authIssuerUrl (the exact token issuer, trailing slash included) and account-payment.env.authAudience in clusters/dev/release/apps/tmf-platform.yaml (the tmf-platform umbrella guard refuses account-payment.enabled=true without both), and the issuer's JWKS opened for the account-payment pod on HTTPS 443 to public addresses in clusters/dev/release/infra/network-policies/tmf.yaml (chart networkPolicy stays off in dev, so not networkPolicy.egress.auth.to)",
+      "done": false
+    },
+    {
+      "step": "The Auth0 permission payment:refund:any on the platform API, granted to the named operators' role only (never to a service or customer credential); the role itself is gap-010-jwt-roles-scopes-authorization's",
+      "done": false
+    },
+    {
+      "step": "Run scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout>: nothing may be reported for billing-invoicing or account-payment, with clusters/dev/release/rabbitmq/billing-invoicing and clusters/dev/release/rabbitmq/account-payment present (the check is vacuous without those folders)",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR(s) that deliver these (enable-account-payment and enable-billing-invoicing) here and close this task when they are merged",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:16:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Carries the five items of raise-gitops-payment-refund-notice-items unticked; items 2 and 4 are corrected.",
+      "rationale": "See the decisions of raise-gitops-payment-refund-notice-items: the manifests are not on tmf-gitops main, and the dev network policy lives in tmf.yaml, not the chart values. Item 4 would otherwise pass vacuously."
+    }
+  ]
+}
