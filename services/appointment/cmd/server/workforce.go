@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"tmf/pkg/envconfig"
+	"tmf/services/appointment/internal/adapter/repository"
 	"tmf/services/appointment/internal/adapter/workforce/standin"
 	"tmf/services/appointment/internal/core/domain"
 	"tmf/services/appointment/internal/core/ports"
@@ -18,6 +20,39 @@ import (
 
 // wfmStandIn is the APPOINTMENT_WFM_PROVIDER value of the stand-in adapter (internal/adapter/workforce/standin).
 const wfmStandIn = "standin"
+
+// workforceAdapter builds the field workforce adapter of one provider over the service's own
+// repository. localCrew says the crew is this service's own table (only the stand-in's is), so
+// the technician admin API may write it; for any other provider the workforce system owns the
+// crew and that API answers 501 notSupported (usecase.WithLocalCrew is not passed).
+type workforceAdapter func(repo *repository.Repo) (adapter ports.Workforce, localCrew bool)
+
+// workforceAdapters are the providers APPOINTMENT_WFM_PROVIDER may name: the stand-in until a real
+// provider's adapter is written (docs/interfaces/external/wfm.md), which is registered here. A
+// variable so a test can register a provider that is not the stand-in.
+var workforceAdapters = map[string]workforceAdapter{
+	wfmStandIn: func(repo *repository.Repo) (ports.Workforce, bool) { return standin.New(repo), true },
+}
+
+// workforceOptions returns the use case options that follow from the chosen adapter: the local
+// crew only for the stand-in.
+func workforceOptions(localCrew bool, timeout time.Duration) []usecase.Option {
+	opts := []usecase.Option{usecase.WithWorkforceTimeout(timeout)}
+	if localCrew {
+		opts = append(opts, usecase.WithLocalCrew())
+	}
+	return opts
+}
+
+// knownProviders lists the registered provider names, sorted, for the refusal message.
+func knownProviders() string {
+	names := make([]string, 0, len(workforceAdapters))
+	for n := range workforceAdapters {
+		names = append(names, fmt.Sprintf("%q", n))
+	}
+	sort.Strings(names)
+	return strings.Join(names, ", ")
+}
 
 // workforceConfig is the validated choice of the field workforce adapter and the stand-in's
 // test settings.
@@ -53,8 +88,8 @@ func readWorkforceConfig(getEnv func(string) string) (workforceConfig, error) {
 	if cfg.provider == "" {
 		cfg.provider = wfmStandIn
 	}
-	if cfg.provider != wfmStandIn {
-		return cfg, fmt.Errorf("APPOINTMENT_WFM_PROVIDER %q is unknown: the only provider is %q", cfg.provider, wfmStandIn)
+	if _, ok := workforceAdapters[cfg.provider]; !ok {
+		return cfg, fmt.Errorf("APPOINTMENT_WFM_PROVIDER %q is unknown: the providers are %s", cfg.provider, knownProviders())
 	}
 	var err error
 	if cfg.timeout, err = envconfig.PositiveDuration("APPOINTMENT_WFM_TIMEOUT", strings.TrimSpace(getEnv("APPOINTMENT_WFM_TIMEOUT")),
@@ -68,6 +103,13 @@ func readWorkforceConfig(getEnv func(string) string) (workforceConfig, error) {
 		if cfg.clockOffset, err = time.ParseDuration(v); err != nil || cfg.clockOffset < 0 {
 			return cfg, fmt.Errorf("APPOINTMENT_STANDIN_CLOCK_OFFSET must be a non-negative duration such as 72h, got %q", v)
 		}
+	}
+	if cfg.provider != wfmStandIn {
+		// The fixture crew and the moved clock belong to the stand-in: a real system owns its crew.
+		if cfg.seedCrew || cfg.clockOffset != 0 {
+			return cfg, fmt.Errorf("APPOINTMENT_STANDIN_SEED_CREW and APPOINTMENT_STANDIN_CLOCK_OFFSET are for the stand-in only, not for provider %q", cfg.provider)
+		}
+		return cfg, nil
 	}
 	if !isProduction(getEnv("APP_ENV")) {
 		return cfg, nil

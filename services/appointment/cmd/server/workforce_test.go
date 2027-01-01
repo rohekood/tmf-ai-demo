@@ -13,6 +13,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"tmf/services/appointment/internal/adapter/repository"
+	"tmf/services/appointment/internal/adapter/workforce/standin"
 	"tmf/services/appointment/internal/core/domain"
 	"tmf/services/appointment/internal/core/ports"
 	"tmf/services/appointment/internal/usecase"
@@ -238,4 +240,70 @@ func TestRun_FailsWhenTheCrewCannotBeSeeded(t *testing.T) {
 	err := run(context.Background(), envOf(map[string]string{
 		"DB_URL": newDatabase(t), "RABBITMQ_URL": brokerURL, "APPOINTMENT_STANDIN_SEED_CREW": "true"}))
 	assert.ErrorContains(t, err, "seed refused")
+}
+
+// registerProvider makes name a provider whose crew is the service's own table but which is not
+// the stand-in (no local crew), as a real WFM adapter's would be; restored when the test ends.
+func registerProvider(t *testing.T, name string) {
+	t.Helper()
+	workforceAdapters[name] = func(repo *repository.Repo) (ports.Workforce, bool) { return standin.New(repo), false }
+	t.Cleanup(func() { delete(workforceAdapters, name) })
+}
+
+func TestWorkforceOptions_LocalCrewOnlyForTheStandIn(t *testing.T) {
+	standInOpts := workforceOptions(true, time.Second)
+	otherOpts := workforceOptions(false, time.Second)
+	assert.Len(t, standInOpts, len(otherOpts)+1, "the stand-in adds WithLocalCrew")
+
+	_, localCrew := workforceAdapters[wfmStandIn](nil)
+	assert.True(t, localCrew)
+	registerProvider(t, "acme")
+	_, localCrew = workforceAdapters["acme"](nil)
+	assert.False(t, localCrew)
+}
+
+func TestReadWorkforceConfig_ARegisteredProviderIsAcceptedWithoutTheStandInSettings(t *testing.T) {
+	registerProvider(t, "acme")
+	cfg, err := readWorkforceConfig(envOf(map[string]string{"APPOINTMENT_WFM_PROVIDER": "Acme", "APP_ENV": "production"}))
+	require.NoError(t, err)
+	assert.Equal(t, "acme", cfg.provider)
+
+	for _, env := range []map[string]string{{"APPOINTMENT_STANDIN_SEED_CREW": "true"}, {"APPOINTMENT_STANDIN_CLOCK_OFFSET": "1h"}} {
+		env["APPOINTMENT_WFM_PROVIDER"] = "acme"
+		_, err = readWorkforceConfig(envOf(env))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "for the stand-in only")
+	}
+
+	_, err = readWorkforceConfig(envOf(map[string]string{"APPOINTMENT_WFM_PROVIDER": "nope"}))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `the providers are "acme", "standin"`)
+}
+
+// With a provider that is not the stand-in the crew is the workforce system's: the technician
+// admin API reads it but answers 501 notSupported to a write, while the stand-in's writes it.
+func TestRun_TheTechnicianAdminAPIAnswers501WithARealAdapter(t *testing.T) {
+	registerProvider(t, "acme")
+	addr, stop, done, _ := startRunWith(t, map[string]string{"APPOINTMENT_WFM_PROVIDER": "acme"})
+	base := "http://" + addr + "/tmf-api/workOrderManagement/v4/technician"
+	hdr := map[string]string{"Content-Type": "application/json"}
+	tech := `{"id":"TECH-9","name":"Nine","shift":[],"coverageArea":["*"]}`
+
+	code, body := callAs(t, http.MethodPost, base, tech, hdr)
+	assert.Equal(t, http.StatusNotImplemented, code, body)
+	assert.Contains(t, body, "notSupported")
+	code, body = callAs(t, http.MethodPut, base+"/TECH-9", tech, hdr)
+	assert.Equal(t, http.StatusNotImplemented, code, body)
+	assert.Contains(t, body, "notSupported")
+	code, body = call(t, http.MethodGet, base, "")
+	assert.Equal(t, http.StatusOK, code, body)
+	stop()
+	assert.NoError(t, <-done)
+
+	// The stand-in (the default) writes the crew.
+	addr, stop, done, _ = startRunWith(t, nil)
+	code, body = callAs(t, http.MethodPost, "http://"+addr+"/tmf-api/workOrderManagement/v4/technician", tech, hdr)
+	assert.Equal(t, http.StatusCreated, code, body)
+	stop()
+	assert.NoError(t, <-done)
 }

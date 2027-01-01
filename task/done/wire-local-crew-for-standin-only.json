@@ -1,0 +1,42 @@
+{
+  "title": "Wire WithLocalCrew only for the WFM stand-in and test the 501 path",
+  "description": "ErrNotSupported (501 notSupported) for the technician admin API is unreachable from services/appointment/cmd/server because main always passes usecase.WithLocalCrew. When the first real WFM adapter is added, wire WithLocalCrew only for the stand-in. Split from real-wfm-port-followups, which had no real adapter to wire.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/appointment",
+  "depends_on": [
+    "real-wfm-port-followups"
+  ],
+  "checklist": [
+    {
+      "step": "cmd/server: pass WithLocalCrew only when the stand-in is the configured adapter, and add a main-level test that the technician admin API answers 501 notSupported with a real adapter",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T12:38:11Z",
+      "recorded_by": "task-worker",
+      "decision": "No real WFM adapter exists, so cmd/server got a provider registry (workforceAdapters: name -> builder returning the adapter and whether the crew is local). WithLocalCrew is passed only when the builder says so (the stand-in). Stand-in-only settings (seed crew, clock offset) are refused for another provider. The main-level test registers a non-stand-in provider and asserts 501 notSupported on POST/PUT technician.",
+      "rationale": "Rejected: a bare bool flag on provider==standin (cannot be exercised at main level while readWorkforceConfig refuses unknown providers); rejected waiting for the real adapter (the task asks for the wiring and the test now). ARCHITECTURE.md already states the 501 behaviour, so no doc change."
+    }
+  ],
+  "git": {
+    "branch": "task/wire-local-crew-for-standin-only",
+    "pr_number": 1080,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1080",
+    "pushed_at": "2027-01-01T12:40:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T12:48:55Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1080",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full appointment suite by package, coverage gate 100%, golangci-lint 0 issues, vet/gofmt clean. Mutation (WithLocalCrew always passed) fails TestRun_TheTechnicianAdminAPIAnswers501WithARealAdapter and TestWorkforceOptions. 501 uses the existing ErrNotSupported mapping. ARCHITECTURE.md line 420 already states the 501. Non-blocking: see wire-local-crew-for-standin-only-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T12:59:29Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff. Re-ran appointment suite by package with -race -p 1 (pass), coverage gate 100%, golangci-lint 0 issues, validate-task-board clean. Mutations: WithLocalCrew for every provider fails TestWorkforceOptions and TestRun_TheTechnicianAdminAPIAnswers501WithARealAdapter; dropping the seed-crew/clock-offset refusal fails TestReadWorkforceConfig. Reviewer follow-up on the mutable workforceAdapters map: no test in cmd/server uses t.Parallel, the map is package-local, and registerProvider cleans up after the run has stopped, so no race today."
+  }
+}

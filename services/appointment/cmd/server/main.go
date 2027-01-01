@@ -31,7 +31,6 @@ import (
 	"tmf/services/appointment/internal/adapter/publisher"
 	"tmf/services/appointment/internal/adapter/repository"
 	"tmf/services/appointment/internal/adapter/worker"
-	"tmf/services/appointment/internal/adapter/workforce/standin"
 	"tmf/services/appointment/internal/usecase"
 )
 
@@ -176,18 +175,20 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 	defer func() { _ = pub.Close() }()
 
-	// The only workforce adapter is the stand-in (readWorkforceConfig refuses any other), over the
-	// technician tables of the service's own database.
+	// The workforce adapter of the configured provider (readWorkforceConfig refused an unknown one);
+	// the stand-in runs over the technician tables of the service's own database and is the only
+	// one that lets the technician admin API write the crew (the others answer 501 notSupported).
 	repo := repository.NewRepo(db)
+	wfAdapter, localCrew := workforceAdapters[wfm.provider](repo)
 	offset := wfm.clockOffset
 	if offset != 0 {
 		slog.Warn("the clock of the stand-in is moved forward: for smoke runs only", "offset", offset.String())
 	}
 	erasureRepo := repository.NewErasureRepo(db, erasureKeys, retention)
 	tm := repository.NewTransactionManager(db)
-	opts := []usecase.Option{usecase.WithLocalCrew(), usecase.WithWorkforceTimeout(wfm.timeout), usecase.WithErasureGuard(erasureRepo),
-		usecase.WithClock(func() time.Time { return clock().Add(offset) })}
-	uc := usecase.New(repo, tm, publisher.NewOutboxPublisher(), standin.New(repo), opts...)
+	opts := append(workforceOptions(localCrew, wfm.timeout), usecase.WithErasureGuard(erasureRepo),
+		usecase.WithClock(func() time.Time { return clock().Add(offset) }))
+	uc := usecase.New(repo, tm, publisher.NewOutboxPublisher(), wfAdapter, opts...)
 	eraser := usecase.NewEraseCustomer(erasureRepo, tm, uc, erasureKeys, clock)
 	if wfm.seedCrew {
 		if err := seedFixtureCrew(ctx, uc); err != nil {
