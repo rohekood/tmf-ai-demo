@@ -58,6 +58,19 @@ A service that reads its own deliveries (party-management's `Listener`, which ne
 replies to RPC callers) cannot use `Consumer`; it applies the same policy with `rabbitmq.Retry(ctx, done, rabbitmq.DefaultRetryPolicy, fn, onRetry)`,
 which `Consumer` itself is built on, and settles the delivery from the result (`ErrRetryAborted`: leave it unacked).
 
+### Shutdown: a bounded wait for the running handler
+
+`Close` stops dispatching at once (deliveries the client has buffered are left unacked for the broker to requeue, and a
+retry backoff in progress is aborted), then waits up to `WithShutdownGrace(d)` (default `DefaultShutdownGrace`, 5s) for
+the one handler that is running to finish and send its ack, and then closes the channel. A handler that succeeds inside
+the grace is acked, so a deploy no longer redelivers it; one that overruns is abandoned and redelivered as after a crash.
+`WithShutdownGrace(0)` closes without waiting. The wait is also skipped, or cut short, when the channel or connection is
+already closed or dies during it (the ack can no longer be sent and the broker has requeued the message), so a
+`Supervisor` reconnect after connection loss is never delayed by a blocked handler. The wait applies per consumer and only while a handler is running, so the
+worst case for a service that closes several consumers in sequence is one grace each; keep the sum below the pod's
+`terminationGracePeriodSeconds` (30s by default), and a handler's `WithMessageTimeout` already bounds how long it can run.
+A test that calls `Close` and then asserts queue depth is therefore deterministic for a handler that has returned.
+
 ### Queue topology and who creates it
 
 For queue `Q` the consumer declares (non-passive mode, i.e. local/dev):

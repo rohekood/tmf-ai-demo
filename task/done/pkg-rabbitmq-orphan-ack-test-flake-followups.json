@@ -1,0 +1,66 @@
+{
+  "title": "Follow-ups from pkg-rabbitmq-orphan-ack-test-flake review",
+  "description": "Non-blocking findings from the review of PR #1042 (https://github.com/rohekood/tmf-ai-demo/pull/1042), parent task pkg-rabbitmq-orphan-ack-test-flake.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "pkg/rabbitmq",
+  "depends_on": [
+    "pkg-rabbitmq-orphan-ack-test-flake"
+  ],
+  "checklist": [
+    {
+      "step": "Decide whether rabbitConsumer.Close should wait (bounded, e.g. a short grace period) for the in-flight process() call to finish its ack instead of closing the channel immediately: today a handler that has succeeded but whose ack frame is not yet sent is redelivered on every graceful shutdown/deploy (one message per consumer). Record a decision; the contract is at-least-once with idempotent handlers (docs/KUBERNETES.md), so redelivery is correct, but it costs a duplicate run per consumer per deploy. If implemented, Retry must still abort via c.done and the wait must be bounded",
+      "done": true
+    },
+    {
+      "step": "Check whether the same Close-vs-in-flight-ack race makes other pkg/rabbitmq or service tests flaky (grep tests that call Close and then assert readyMessages/queue depth); the task referenced bff-rabbitmq-debug-consumer-test-race, which is not on the board under that id",
+      "done": true
+    },
+    {
+      "step": "Skip the shutdown-grace wait when the consumer's channel or connection is already closed (c.channel.IsClosed()): the ack cannot be sent, the broker has already requeued the delivery, so the wait only delays the Supervisor's reconnect by up to one grace per consumer with a running handler (Supervisor.watch calls stop() on connection loss). Add a test that closes the connection under a blocked handler and asserts Close returns promptly",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T07:55:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Implemented a bounded graceful drain in rabbitConsumer.Close: stop dispatching (done closed under flightMu), abort retry backoff via c.done as before, wait up to WithShutdownGrace (default 5s) for the single running handler to settle, then close the channel. WithShutdownGrace(0) keeps the old immediate close; negative values are ignored.",
+      "rationale": "The dispatch loop handles deliveries serially, so at most one handler is in flight and one wait covers it. 5s is well under the 30s Kubernetes default terminationGracePeriod and is spent only while a handler is running, so idle consumers still close instantly; handlers are further bounded by WithMessageTimeout. Rejected: explicit basic.cancel first (needs a consumer tag, and the loop already stops starting handlers, channel close requeues buffered deliveries anyway); a WaitGroup (Add racing Wait); draining buffered deliveries too (unbounded, contradicts the no-double-processing guard). Service callers (customer-management, mock-billing) call Close in shutdown paths and ignore its latency; none relies on an instant return."
+    },
+    {
+      "timestamp": "2027-01-01T07:55:01Z",
+      "recorded_by": "task-worker",
+      "decision": "Only TestConsumer_SuccessAcksAndLeavesDLQEmpty in pkg/rabbitmq was exposed to the Close-vs-ack race; the drain makes it deterministic, so the assertion stays direct. No service test closes a real consumer and then asserts queue depth (services poll DLQ depth with Eventually, or close only raw test channels), so no service follow-up is needed.",
+      "rationale": "grep of readyMessages/QueueDeclarePassive/.Messages in pkg and services: other pkg assertions either poll with Eventually, follow a settle sleep, or do not Close first. Weakening the assertion to Eventually would hide a regression of the drain."
+    },
+    {
+      "timestamp": "2027-01-01T09:12:15Z",
+      "recorded_by": "task-worker",
+      "decision": "awaitInFlight ends its wait on the channel's close notification (registered once in newConsumer via NotifyClose, buffered 1) and has no separate IsClosed check.",
+      "rationale": "amqp091 closes the notify channel when the channel or connection dies, and a closed channel is always ready, so one select case covers both 'already dead' and 'dies during the wait'. A separate IsClosed fast path was redundant: the mutation removing it survived every test. Rejected: registering NotifyClose inside Close (races the shutdown) and a per-Close goroutine (leak risk)."
+    }
+  ],
+  "git": {
+    "branch": "task/pkg-rabbitmq-orphan-ack-test-flake-followups",
+    "pr_number": 1052,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1052",
+    "pushed_at": "2027-01-01T07:55:16Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T10:15:28Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1052",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking, tracked in followups: `case closeErr := <-c.chClosed: _ = closeErr` can be `case <-c.chClosed:`; long README line."
+      }
+    ],
+    "notes": "Round-1 blocker fixed. amqp091 v1.17.0 verified: NotifyClose closes the passed chan immediately if already shut down, sends *Error then closes on abnormal loss (non-blocking send into buffer 1, background fallback otherwise), closes on graceful close; recovery not enabled. newConsumer is the only NotifyClose site and a consumer is single-use per channel (Close is terminal), so no stale notification reaches a later drain. Healthy Close still waits (select cannot fire before we close the channel ourselves). Mutations: removing the chClosed case fails both dead-connection tests (5s waitFor); forcing skip-drain fails the wait and overrun tests. New tests -race -count=30 pass; pkg/rabbitmq/... -race ok; coverage pkg 100%; golangci-lint 0 issues; vet and standalone modules clean. CI: all 40 non-summary jobs passed on head 73f6d296; only the aggregate 'CI summary' job was still pending for a runner after ~55 min (runner queue starvation, no failures)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T10:26:26Z",
+    "verdict": "merge",
+    "notes": "Re-ran: TestConsumer_Close* -race -count=20 pass; go test -race -p 1 ./rabbitmq/... pass; coverage-gate pkg 100%; golangci-lint 0 issues; go vet; check-modules-standalone; validate-task-board clean. Mutations: chClosed case replaced by dead channel makes both dead-connection tests fail; waiting on c.done instead of finished fails 3 tests. Skimmed full diff (consumer.go, README, tests); services only call Close with default 5s grace, none needs longer (handlers overrunning are abandoned/redelivered as before). CI was still queued/pending at decision time."
+  }
+}

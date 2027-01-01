@@ -71,6 +71,25 @@ func WithPrefetch(n int) ConsumerOption {
 	}
 }
 
+// DefaultShutdownGrace is how long Close waits for the handler that is running to finish and ack.
+// It stays well under the Kubernetes terminationGracePeriodSeconds default of 30s, which a
+// service also spends draining its HTTP server and closing its other consumers.
+const DefaultShutdownGrace = 5 * time.Second
+
+// WithShutdownGrace sets how long Close waits for the handler that is running (one per consumer:
+// deliveries are handled serially) to finish and send its ack, so a message already handled is
+// not redelivered on every deploy. A handler still running after d is abandoned: its message
+// stays unacked and the broker redelivers it, as after a crash. 0 closes immediately, without
+// waiting. Negative values are ignored. Close stops starting new handlers and aborts retry
+// backoff at once; only the attempt in progress is waited for.
+func WithShutdownGrace(d time.Duration) ConsumerOption {
+	return func(c *rabbitConsumer) {
+		if d >= 0 {
+			c.shutdownGrace = d
+		}
+	}
+}
+
 // prefetchFromEnv returns the PrefetchEnv override, or DefaultPrefetch.
 func prefetchFromEnv() int {
 	if n, err := strconv.Atoi(os.Getenv(PrefetchEnv)); err == nil && n >= 0 {
@@ -223,12 +242,23 @@ type rabbitConsumer struct {
 	queueTTL     time.Duration
 	dlqMaxLength int
 
+	shutdownGrace time.Duration
+	// chClosed is the channel's close notification, registered once when the channel is opened
+	// (never per Close, so it cannot race the channel shutting down). amqp091 closes it when the
+	// channel or its connection dies, which is when the in-flight ack can no longer succeed.
+	chClosed <-chan *amqp.Error
+
 	deadLetterHook DeadLetterHook
 	qos            func(prefetch int) error             // channel.Qos; replaceable in tests
 	consume        func() (<-chan amqp.Delivery, error) // channel.Consume on the queue; replaceable in tests
 
 	done      chan struct{}
 	closeOnce sync.Once
+	// flightMu guards closing done and the busy handoff: the dispatch loop either sees done closed
+	// and starts nothing, or has published busy before Close reads it, so Close never misses a
+	// handler that is about to run.
+	flightMu sync.Mutex
+	busy     chan struct{} // closed when the latest delivery is settled; nil before the first
 	// stopped is set when the delivery stream ended without Close: the broker cancelled the
 	// consumer or closed its channel while the connection stayed up. Nothing resubscribes it.
 	stopped atomic.Bool
@@ -281,16 +311,18 @@ func newConsumer(conn *amqp.Connection, exchangeName, queueName string, ownsConn
 	}
 
 	c := &rabbitConsumer{
-		conn:         conn,
-		channel:      ch,
-		exName:       exchangeName,
-		ownsConn:     ownsConn,
-		maxRetries:   DefaultMaxRetries,
-		retryBackoff: DefaultRetryBackoff,
-		dlxName:      queueName + DeadLetterExchangeSuffix,
-		prefetch:     prefetchFromEnv(),
-		done:         make(chan struct{}),
-		qos:          func(n int) error { return ch.Qos(n, 0, false) },
+		conn:          conn,
+		channel:       ch,
+		exName:        exchangeName,
+		ownsConn:      ownsConn,
+		maxRetries:    DefaultMaxRetries,
+		retryBackoff:  DefaultRetryBackoff,
+		dlxName:       queueName + DeadLetterExchangeSuffix,
+		prefetch:      prefetchFromEnv(),
+		shutdownGrace: DefaultShutdownGrace,
+		done:          make(chan struct{}),
+		chClosed:      ch.NotifyClose(make(chan *amqp.Error, 1)),
+		qos:           func(n int) error { return ch.Qos(n, 0, false) },
 	}
 	c.consume = func() (<-chan amqp.Delivery, error) {
 		return ch.Consume(c.queueName, "", false, false, false, false, nil) // manual ack
@@ -388,23 +420,25 @@ func (c *rabbitConsumer) Subscribe(topic string, handler ConsumerHandler) error 
 		close(ready)
 
 		for d := range msgs {
-			// Close does not drain: deliveries the client already buffered must not run their
-			// handler (their ack would fail on the closed channel and the broker would redeliver
-			// them, processing twice). Leave them unacked; the broker requeues them.
-			select {
-			case <-c.done:
+			// Close waits only for the handler already running: deliveries the client already
+			// buffered must not run their handler (their ack would fail on the closed channel and
+			// the broker would redeliver them, processing twice). Leave them unacked; the broker
+			// requeues them.
+			finished, ok := c.beginHandling()
+			if !ok {
 				return
-			default:
 			}
 			slog.Info("[DEBUG] Message received on queue", "queue", c.queueName, "routingKey", d.RoutingKey, "replyTo", d.ReplyTo, "correlationId", d.CorrelationId)
 			handler, found := c.handlerForRoutingKey(d.RoutingKey)
 			if !found {
 				slog.Warn("No handler registered for routing key", "routingKey", d.RoutingKey, "queue", c.queueName)
 				_ = d.Ack(false)
+				close(finished)
 				continue
 			}
 
 			c.process(d, handler)
+			close(finished)
 		}
 		c.streamEnded()
 	}()
@@ -412,6 +446,29 @@ func (c *rabbitConsumer) Subscribe(topic string, handler ConsumerHandler) error 
 	<-ready
 
 	return nil
+}
+
+// beginHandling marks the dispatch loop busy with one delivery. It reports false, starting
+// nothing, once Close has begun. finished must be closed when the delivery is settled.
+func (c *rabbitConsumer) beginHandling() (finished chan struct{}, ok bool) {
+	c.flightMu.Lock()
+	defer c.flightMu.Unlock()
+	select {
+	case <-c.done:
+		return nil, false
+	default:
+	}
+	c.busy = make(chan struct{})
+	return c.busy, true
+}
+
+// markClosing ends new work (and aborts retry backoff) and returns the channel that is closed
+// when the latest delivery is settled, nil when none was ever handled.
+func (c *rabbitConsumer) markClosing() <-chan struct{} {
+	c.flightMu.Lock()
+	defer c.flightMu.Unlock()
+	c.closeOnce.Do(func() { close(c.done) })
+	return c.busy
 }
 
 // process runs the handler for one delivery; its logs carry the delivery's routing key (a queue
@@ -561,11 +618,32 @@ func (c *rabbitConsumer) streamEnded() {
 
 func (c *rabbitConsumer) Close() error {
 	untrackConsumer(c)
-	c.closeOnce.Do(func() { close(c.done) })
+	c.awaitInFlight(c.markClosing())
 	err := c.channel.Close()
 	if c.ownsConn {
 		// Always release a connection we dialed, even if the channel could not be closed cleanly.
 		err = errors.Join(err, c.conn.Close())
 	}
 	return err
+}
+
+// awaitInFlight waits, for at most the shutdown grace, for the handler running when Close began.
+// A channel or connection that is already dead, or dies during the wait, ends it at once: the ack
+// cannot be sent and the broker has requeued the delivery, so waiting would only delay the
+// Supervisor's reconnect by one grace per consumer. c.chClosed covers both cases (amqp091 closes
+// it on shutdown, and a closed channel is always ready), so no separate IsClosed check is needed.
+func (c *rabbitConsumer) awaitInFlight(finished <-chan struct{}) {
+	if finished == nil {
+		return
+	}
+	timer := time.NewTimer(c.shutdownGrace)
+	defer timer.Stop()
+	select {
+	case <-finished:
+	case closeErr := <-c.chClosed: // the channel or connection died during the wait
+		_ = closeErr
+	case <-timer.C:
+		slog.Warn("Consumer closed with a handler still running, its message will be redelivered",
+			"queue", c.queueName, "grace", c.shutdownGrace.String())
+	}
 }
