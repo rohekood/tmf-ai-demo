@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Test-only. usecase tests pass with -race; coverage gate 100% for services/customer-engagement (with TESTCONTAINERS_HOST_OVERRIDE); golangci-lint 0 issues, vet and gofmt clean; board validator clean. Mutation left <= 0 -> left < 0 in lockForDelivery: two tests fail at once with 'asked to pause 0s' (no hang); reverted. No visible surface, no smoke run."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T22:59:04Z",
+    "verdict": "merge",
+    "notes": "Re-ran usecase tests with -race (pass), coverage gate 100% for services/customer-engagement, golangci-lint 0 issues, board validator clean. Repeated mutation left <= 0 -> left < 0 in lockForDelivery: two tests (ARowAnotherTransactionHolds, GivesUpAfterTheLockWait) fail at once with 'asked to pause 0s', no hang; reverted. TheLockWaitCountsQueryTime does not trip under this mutation (its pauses never reach 0), so its guard is a cheap defensive check, not the catcher; the exactness assertions stay intact. Diff is test-only plus task file move; decisions append-only, timestamps ordered (decision 22:52:15 < pushed 22:52:38 < reviewed 22:56:10)."
   }
 }
