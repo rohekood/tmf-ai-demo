@@ -67,5 +67,11 @@
       "rationale": "The period is a business value no document derives (credit-check treats its 24 months the same way). It is bounded 7 to 3650 days so a typo cannot disable or gut the register, and the minimum is well above the one-day touch bucket."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-geo-address-register-retention",
+    "pr_number": 1034,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1034",
+    "pushed_at": "2027-01-01T04:06:32Z"
+  }
 }
