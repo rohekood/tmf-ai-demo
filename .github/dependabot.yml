@@ -42,6 +42,116 @@ updates:
       interval: weekly
 
   - package-ecosystem: gomod
+    directory: /services/account-payment
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: gomod
+    directory: /services/agreement
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: gomod
+    directory: /services/appointment
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: gomod
+    directory: /services/assurance
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: gomod
+    directory: /services/billing-invoicing
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: gomod
+    directory: /services/credit-check
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: gomod
+    directory: /services/customer-engagement
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: gomod
+    directory: /services/geo-address
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: gomod
+    directory: /services/order-decomposition
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: gomod
+    directory: /services/order-management
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: gomod
+    directory: /services/pricing
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: gomod
+    directory: /services/product-configurator
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: gomod
+    directory: /services/product-inventory
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: gomod
+    directory: /services/quote
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: gomod
+    directory: /services/rating
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: gomod
+    directory: /services/recommendation
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: gomod
+    directory: /services/resource-allocation
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: gomod
+    directory: /services/resource-inventory
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: gomod
+    directory: /services/service-activation
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: gomod
+    directory: /services/service-catalog
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: gomod
+    directory: /services/service-inventory
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: gomod
+    directory: /services/service-ordering
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: gomod
     directory: /pkg
     schedule:
       interval: weekly
@@ -167,6 +277,314 @@ updates:
 
   - package-ecosystem: docker
     directory: /services/shopping-cart
+    schedule:
+      interval: weekly
+    ignore:
+      # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
+      # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
+      # rewrite the `ARG GO_VERSION` default behind `FROM golang:${GO_VERSION}`: see the
+      # "Go toolchain patch bumps" section of README.md.
+      - dependency-name: golang
+        update-types:
+          - version-update:semver-minor
+          - version-update:semver-major
+
+  - package-ecosystem: docker
+    directory: /services/account-payment
+    schedule:
+      interval: weekly
+    ignore:
+      # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
+      # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
+      # rewrite the `ARG GO_VERSION` default behind `FROM golang:${GO_VERSION}`: see the
+      # "Go toolchain patch bumps" section of README.md.
+      - dependency-name: golang
+        update-types:
+          - version-update:semver-minor
+          - version-update:semver-major
+
+  - package-ecosystem: docker
+    directory: /services/agreement
+    schedule:
+      interval: weekly
+    ignore:
+      # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
+      # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
+      # rewrite the `ARG GO_VERSION` default behind `FROM golang:${GO_VERSION}`: see the
+      # "Go toolchain patch bumps" section of README.md.
+      - dependency-name: golang
+        update-types:
+          - version-update:semver-minor
+          - version-update:semver-major
+
+  - package-ecosystem: docker
+    directory: /services/appointment
+    schedule:
+      interval: weekly
+    ignore:
+      # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
+      # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
+      # rewrite the `ARG GO_VERSION` default behind `FROM golang:${GO_VERSION}`: see the
+      # "Go toolchain patch bumps" section of README.md.
+      - dependency-name: golang
+        update-types:
+          - version-update:semver-minor
+          - version-update:semver-major
+
+  - package-ecosystem: docker
+    directory: /services/assurance
+    schedule:
+      interval: weekly
+    ignore:
+      # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
+      # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
+      # rewrite the `ARG GO_VERSION` default behind `FROM golang:${GO_VERSION}`: see the
+      # "Go toolchain patch bumps" section of README.md.
+      - dependency-name: golang
+        update-types:
+          - version-update:semver-minor
+          - version-update:semver-major
+
+  - package-ecosystem: docker
+    directory: /services/billing-invoicing
+    schedule:
+      interval: weekly
+    ignore:
+      # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
+      # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
+      # rewrite the `ARG GO_VERSION` default behind `FROM golang:${GO_VERSION}`: see the
+      # "Go toolchain patch bumps" section of README.md.
+      - dependency-name: golang
+        update-types:
+          - version-update:semver-minor
+          - version-update:semver-major
+
+  - package-ecosystem: docker
+    directory: /services/credit-check
+    schedule:
+      interval: weekly
+    ignore:
+      # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
+      # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
+      # rewrite the `ARG GO_VERSION` default behind `FROM golang:${GO_VERSION}`: see the
+      # "Go toolchain patch bumps" section of README.md.
+      - dependency-name: golang
+        update-types:
+          - version-update:semver-minor
+          - version-update:semver-major
+
+  - package-ecosystem: docker
+    directory: /services/customer-engagement
+    schedule:
+      interval: weekly
+    ignore:
+      # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
+      # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
+      # rewrite the `ARG GO_VERSION` default behind `FROM golang:${GO_VERSION}`: see the
+      # "Go toolchain patch bumps" section of README.md.
+      - dependency-name: golang
+        update-types:
+          - version-update:semver-minor
+          - version-update:semver-major
+
+  - package-ecosystem: docker
+    directory: /services/geo-address
+    schedule:
+      interval: weekly
+    ignore:
+      # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
+      # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
+      # rewrite the `ARG GO_VERSION` default behind `FROM golang:${GO_VERSION}`: see the
+      # "Go toolchain patch bumps" section of README.md.
+      - dependency-name: golang
+        update-types:
+          - version-update:semver-minor
+          - version-update:semver-major
+
+  - package-ecosystem: docker
+    directory: /services/order-decomposition
+    schedule:
+      interval: weekly
+    ignore:
+      # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
+      # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
+      # rewrite the `ARG GO_VERSION` default behind `FROM golang:${GO_VERSION}`: see the
+      # "Go toolchain patch bumps" section of README.md.
+      - dependency-name: golang
+        update-types:
+          - version-update:semver-minor
+          - version-update:semver-major
+
+  - package-ecosystem: docker
+    directory: /services/order-management
+    schedule:
+      interval: weekly
+    ignore:
+      # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
+      # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
+      # rewrite the `ARG GO_VERSION` default behind `FROM golang:${GO_VERSION}`: see the
+      # "Go toolchain patch bumps" section of README.md.
+      - dependency-name: golang
+        update-types:
+          - version-update:semver-minor
+          - version-update:semver-major
+
+  - package-ecosystem: docker
+    directory: /services/pricing
+    schedule:
+      interval: weekly
+    ignore:
+      # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
+      # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
+      # rewrite the `ARG GO_VERSION` default behind `FROM golang:${GO_VERSION}`: see the
+      # "Go toolchain patch bumps" section of README.md.
+      - dependency-name: golang
+        update-types:
+          - version-update:semver-minor
+          - version-update:semver-major
+
+  - package-ecosystem: docker
+    directory: /services/product-configurator
+    schedule:
+      interval: weekly
+    ignore:
+      # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
+      # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
+      # rewrite the `ARG GO_VERSION` default behind `FROM golang:${GO_VERSION}`: see the
+      # "Go toolchain patch bumps" section of README.md.
+      - dependency-name: golang
+        update-types:
+          - version-update:semver-minor
+          - version-update:semver-major
+
+  - package-ecosystem: docker
+    directory: /services/product-inventory
+    schedule:
+      interval: weekly
+    ignore:
+      # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
+      # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
+      # rewrite the `ARG GO_VERSION` default behind `FROM golang:${GO_VERSION}`: see the
+      # "Go toolchain patch bumps" section of README.md.
+      - dependency-name: golang
+        update-types:
+          - version-update:semver-minor
+          - version-update:semver-major
+
+  - package-ecosystem: docker
+    directory: /services/quote
+    schedule:
+      interval: weekly
+    ignore:
+      # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
+      # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
+      # rewrite the `ARG GO_VERSION` default behind `FROM golang:${GO_VERSION}`: see the
+      # "Go toolchain patch bumps" section of README.md.
+      - dependency-name: golang
+        update-types:
+          - version-update:semver-minor
+          - version-update:semver-major
+
+  - package-ecosystem: docker
+    directory: /services/rating
+    schedule:
+      interval: weekly
+    ignore:
+      # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
+      # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
+      # rewrite the `ARG GO_VERSION` default behind `FROM golang:${GO_VERSION}`: see the
+      # "Go toolchain patch bumps" section of README.md.
+      - dependency-name: golang
+        update-types:
+          - version-update:semver-minor
+          - version-update:semver-major
+
+  - package-ecosystem: docker
+    directory: /services/recommendation
+    schedule:
+      interval: weekly
+    ignore:
+      # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
+      # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
+      # rewrite the `ARG GO_VERSION` default behind `FROM golang:${GO_VERSION}`: see the
+      # "Go toolchain patch bumps" section of README.md.
+      - dependency-name: golang
+        update-types:
+          - version-update:semver-minor
+          - version-update:semver-major
+
+  - package-ecosystem: docker
+    directory: /services/resource-allocation
+    schedule:
+      interval: weekly
+    ignore:
+      # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
+      # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
+      # rewrite the `ARG GO_VERSION` default behind `FROM golang:${GO_VERSION}`: see the
+      # "Go toolchain patch bumps" section of README.md.
+      - dependency-name: golang
+        update-types:
+          - version-update:semver-minor
+          - version-update:semver-major
+
+  - package-ecosystem: docker
+    directory: /services/resource-inventory
+    schedule:
+      interval: weekly
+    ignore:
+      # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
+      # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
+      # rewrite the `ARG GO_VERSION` default behind `FROM golang:${GO_VERSION}`: see the
+      # "Go toolchain patch bumps" section of README.md.
+      - dependency-name: golang
+        update-types:
+          - version-update:semver-minor
+          - version-update:semver-major
+
+  - package-ecosystem: docker
+    directory: /services/service-activation
+    schedule:
+      interval: weekly
+    ignore:
+      # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
+      # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
+      # rewrite the `ARG GO_VERSION` default behind `FROM golang:${GO_VERSION}`: see the
+      # "Go toolchain patch bumps" section of README.md.
+      - dependency-name: golang
+        update-types:
+          - version-update:semver-minor
+          - version-update:semver-major
+
+  - package-ecosystem: docker
+    directory: /services/service-catalog
+    schedule:
+      interval: weekly
+    ignore:
+      # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
+      # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
+      # rewrite the `ARG GO_VERSION` default behind `FROM golang:${GO_VERSION}`: see the
+      # "Go toolchain patch bumps" section of README.md.
+      - dependency-name: golang
+        update-types:
+          - version-update:semver-minor
+          - version-update:semver-major
+
+  - package-ecosystem: docker
+    directory: /services/service-inventory
+    schedule:
+      interval: weekly
+    ignore:
+      # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
+      # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
+      # rewrite the `ARG GO_VERSION` default behind `FROM golang:${GO_VERSION}`: see the
+      # "Go toolchain patch bumps" section of README.md.
+      - dependency-name: golang
+        update-types:
+          - version-update:semver-minor
+          - version-update:semver-major
+
+  - package-ecosystem: docker
+    directory: /services/service-ordering
     schedule:
       interval: weekly
     ignore:
