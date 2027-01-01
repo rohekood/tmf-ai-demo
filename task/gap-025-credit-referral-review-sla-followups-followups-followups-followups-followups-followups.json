@@ -13,5 +13,11 @@
       "done": true
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-credit-referral-review-sla-followups-followups-followups-followups-followups-followups",
+    "pr_number": 1230,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1230",
+    "pushed_at": "2027-01-01T21:39:32Z"
+  }
 }
