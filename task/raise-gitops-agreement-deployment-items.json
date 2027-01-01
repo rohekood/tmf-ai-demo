@@ -52,5 +52,11 @@
       "rationale": "Verified on tmf-gitops origin/main (b8cd851): only task/enable-agreement.json exists (PR #31); no clusters/dev/release/rabbitmq/agreement, no agreement values, no clusters/dev/images/agreement. Per docs/TASK_BOARD_CONVENTIONS.md a MOVED item keeps its text and the receiving task carries it in full. Item 1 stays ticked (delivered by enable-agreement on gitops main, see the earlier decision). Not duplicated as a gitops task: enable-agreement already folds this task. The chart, secrets and erasure topology items (agreement-secrets, ERASURE_REF_KEY, q.agreement.customer.erasure) are carried by raise-gitops-agreement-chart-items and raise-gitops-agreement-erasure-items, so they are cited, not copied, in the follow-up."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/raise-gitops-agreement-deployment-items",
+    "pr_number": 1223,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1223",
+    "pushed_at": "2027-01-01T21:30:26Z"
+  }
 }
