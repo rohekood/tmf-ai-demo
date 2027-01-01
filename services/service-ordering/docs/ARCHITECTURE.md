@@ -628,7 +628,7 @@ REST `POST serviceOrder` takes the same body.
   nothing to take down (its resources were released and its activations cancelled when it ended): the item is skipped.
   **A failed original is resolved to its retry** (`liveFulfilment`): Assurance's retry (`<orderId>:retry:<ticketId>`, section 9) is another
   order of the same product order that may have completed and created the services. The target is the **newest** order with that
-  `orderId` (`created_at` desc) that is neither `failed` nor `cancelled`; the rest follows from its state like an original (completed: its
+  `orderId` that is neither `failed` nor `cancelled` (`preferredOver`: `created_at` desc; see "Same-instant retries" below); the rest follows from its state like an original (completed: its
   activations are deactivated and its resource requests released; still `acknowledged`/`inProgress`: the delete order fails "not at the end
   of its fulfilment", Order Management refuses the termination, retry it once the order ended). With no such order the failed original is
   the target and the item is skipped. Decisions: the newest, not "the one with live activations", because a second ticket's retry
@@ -636,6 +636,27 @@ REST `POST serviceOrder` takes the same body.
   cancels the live ones, so a cancelled newer retry never hides an older completed one); a running retry fails the termination instead of
   being skipped, because skipping would leave the services it is about to create alive. The lookup runs again when the resources are released, in
   the transaction of the last deactivation result; the retry is final by then.
+* **Same-instant retries (`gap-025-service-ordering-termination-after-retry-followups`).** `ListOrders` sorts `created_at DESC, id` and the
+  `id` is a random uuid, so two orders of one product order created in the same instant come back in no meaningful order. The target does not
+  depend on that order: `liveFulfilment` compares the candidates with `preferredOver` (newest `created_at`; at the same instant the
+  **completed** one, which holds the services, over one still running, which could only fail the termination; then the greater `externalId`,
+  unique and ending in the ticket id). Decision: a rule in the use case, not a sequence column or a migration. Only a tie needs it, a tie
+  needs two tickets resolved for one failed order in the same instant, and every candidate of a tie is a legitimate target for the operator;
+  the rule only has to give the same answer every time. TMF641 does not rank the service orders of one product order (its ServiceOrder
+  carries `externalId`, `orderDate` and `state` as facts, no sequence), so the rule is this service's own; it follows TMF641's `state`: the
+  order in state `completed` is the one whose services exist. Tested with the fake (both list directions) and
+  through the real repository in Postgres (`termination_retry_test.go`: a completed retry, a retry that failed too, a same-instant tie).
+* **Race window (Order Management vs a retry).** Order Management accepts a termination after checking only **its own** record of the
+  fulfilment (the service order's last state it received); it does not ask this service. So a retry that is placed between that check and the
+  delete order reaching this service is invisible to it. If the retry is still `acknowledged`/`inProgress` when the delete order is stored,
+  `resolveTargets` fails the delete order "the service order of product order <id> is inProgress, not at the end of its fulfilment": nothing
+  is touched and the failed delete order is the fallout the operator sees. What the operator does: wait until the retry ends (completed, or
+  failed and cancelled like any order), then place the termination of the product again; a completed retry is then the target, a retry that
+  failed leaves nothing to take down. The other order of events, a retry placed after the delete order completed (the delete order found only
+  the failed original, skipped its items and completed), leaves a retry whose services outlive the terminated product once it completes:
+  the operator terminates the product again, and the retry, now the newest live order, is the target.
+  Closing the window needs Order Management to ask this service before it accepts the termination, or a fulfilment lock a retry respects;
+  neither exists and both are outside this service.
 * **Deactivate.** A completed original with a completed activation for the item gets a deactivation, stored in `activation_requests`
   (externalId `<delete order id>:<item id>`, `target_external_id` = the original activation's) and `cmd.service.deactivation.create` is
   queued in the same transaction (docs/interfaces/service-activation.json). The order stays `inProgress`.

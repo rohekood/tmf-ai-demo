@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-service-ordering-termination-after-retry review",
   "description": "Non-blocking findings from the review of PR 945 (https://github.com/rohekood/tmf-ai-demo/pull/945) of gap-025-service-ordering-termination-after-retry.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/service-ordering",
   "depends_on": [
@@ -10,15 +10,30 @@
   "checklist": [
     {
       "step": "Add a Postgres integration test of the retry-aware termination target resolution (failed original plus a completed retry through the real repository), not only the fake plus the generic ListOrders newest-first test; the newest-first rule then covers the real query for this use",
-      "done": false
+      "done": true
     },
     {
       "step": "created_at ties: ListOrders orders 'created_at DESC, id' and the id is a random uuid, so two orders of one product order created in the same instant resolve non-deterministically; decide and document (or order by a monotonic column) for the termination target",
-      "done": false
+      "done": true
     },
     {
       "step": "Document in services/service-ordering/docs/ARCHITECTURE.md the race window: Order Management checks only its own fulfilment state when the termination is requested, so a retry that starts between the check and the delete order fails the delete order 'not at the end of its fulfilment'; state what the operator does then",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T09:05:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Tie at created_at is resolved by an explicit rule in the use case (preferredOver: newest created_at, at the same instant the completed order over a running one, then the greater externalId), independent of ListOrders' row order. No migration, no sequence column.",
+      "rationale": "TMF641 defines no ranking or sequence between service orders of one product order (ServiceOrder has externalId, orderDate and state as facts), so the rule is service-internal and follows the state: completed is the order whose services exist. Rejected: a monotonic sequence column (a migration and a backfill for a case needing two tickets resolved in the same instant; every tied candidate is a legitimate target, only determinism is required); changing ListOrders' tie-break to externalId (would leave the choice implicit in a query other callers share, and not prefer the completed order); random id tie-break (the bug)."
+    },
+    {
+      "timestamp": "2027-01-01T09:05:24Z",
+      "recorded_by": "task-worker",
+      "decision": "The race window with Order Management is documented (ARCHITECTURE.md, Termination) with the operator's action, not closed in code.",
+      "rationale": "Closing it needs Order Management to ask this service or share a fulfilment lock; services/order-management is off-limits here (open PR). TMF641 leaves the service order state the only shared fact, which is what the existing 'not at the end of its fulfilment' failure already reports."
     }
   ]
 }

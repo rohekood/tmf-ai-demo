@@ -3,6 +3,7 @@ package usecase_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"sort"
 	"testing"
 	"time"
@@ -26,6 +27,8 @@ type fakeRepo struct {
 	orders                             map[string]domain.Order
 	createErr, findErr, saveErr, lsErr error
 	listed                             domain.OrderFilter
+	// listOldestFirst makes ListOrders of one product order answer in the opposite order (ties included).
+	listOldestFirst bool
 	// findErrFrom makes the nth FindOrder call and the later ones fail (0: never).
 	findErrFrom, findCalls int
 	locked                 []bool
@@ -335,6 +338,9 @@ func (r *fakeRepo) ListOrders(_ context.Context, f domain.OrderFilter) ([]domain
 			}
 			return out[i].ID < out[j].ID
 		})
+		if r.listOldestFirst {
+			slices.Reverse(out)
+		}
 		return out, int64(len(out)), nil
 	}
 	return out, 7, nil

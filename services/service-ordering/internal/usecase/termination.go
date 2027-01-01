@@ -96,9 +96,11 @@ func (s *Service) resolveTargets(ctx context.Context, order domain.Order) (targe
 // liveFulfilment is the service order that holds the services of the product order the order
 // named by externalId sold. That is the order itself, unless it failed: a failed order is final, but
 // Assurance's retry of it (domain.RetryExternalID, same orderId) is another order that may have
-// completed and created the services. For a failed order it returns the newest order of the product
-// order that did not fail or get cancelled (the retry, completed or still running); with none it
-// returns the failed order itself, which has nothing to take down. ListOrders answers newest first.
+// completed and created the services. For a failed order it returns the order of the product order
+// that did not fail or get cancelled and that wins preferredOver (the retry, completed or still
+// running); with none it returns the failed order itself, which has nothing to take down. The
+// choice does not depend on the order ListOrders answers in, which ties at created_at break by a
+// random id.
 func (s *Service) liveFulfilment(ctx context.Context, original domain.Order) (domain.Order, error) {
 	if original.State != domain.StateFailed {
 		return original, nil
@@ -107,12 +109,31 @@ func (s *Service) liveFulfilment(ctx context.Context, original domain.Order) (do
 	if err != nil {
 		return domain.Order{}, err
 	}
+	live, found := original, false
 	for _, o := range orders {
-		if o.State != domain.StateFailed && o.State != domain.StateCancelled {
-			return o, nil
+		if o.State == domain.StateFailed || o.State == domain.StateCancelled {
+			continue
+		}
+		if !found || preferredOver(o, live) {
+			live, found = o, true
 		}
 	}
-	return original, nil
+	return live, nil
+}
+
+// preferredOver reports whether the order a is the termination target rather than b, two orders of
+// one product order that neither failed nor were cancelled: the newer one (a second ticket's retry is
+// a deliberate, later act); at the same instant the completed one, which holds the services, over one
+// still running, which would only fail the termination; and then the greater externalId, which is
+// unique and carries the ticket id, so the result is the same whatever order the orders come in.
+func preferredOver(a, b domain.Order) bool {
+	if !a.CreatedAt.Equal(b.CreatedAt) {
+		return a.CreatedAt.After(b.CreatedAt)
+	}
+	if ac, bc := a.State == domain.StateCompleted, b.State == domain.StateCompleted; ac != bc {
+		return ac
+	}
+	return a.ExternalID > b.ExternalID
 }
 
 // startTermination runs in the transaction that stored a new order of delete items. Each delete
