@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-025-credit-referral-review-sla-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-025-credit-referral-review-sla-followups-followups-followups (PR #1033, https://github.com/rohekood/tmf-ai-demo/pull/1033).",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/pocv, docs",
+  "depends_on": [
+    "gap-025-credit-referral-review-sla-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Rewrap the over-long rollback bullet in services/pocv/docs/RELEASE_NOTES.md (000014 entry, 'Rolling back is not a data-free step...').",
+      "done": false
+    },
+    {
+      "step": "Bound releaseNoteSQL in services/pocv/internal/infrastructure/postgres/migrate_test.go to the 'Re-running the cleanup' section (stop at the next heading) so an edit cannot make it pick a later sql block.",
+      "done": false
+    }
+  ]
+}
