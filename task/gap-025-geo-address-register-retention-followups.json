@@ -50,5 +50,11 @@
       "rationale": "Another task is editing PERSONAL_DATA.md now; the chart is a shared area and waits on the owner's retention-period answer."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-geo-address-register-retention-followups",
+    "pr_number": 1050,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1050",
+    "pushed_at": "2027-01-01T07:40:41Z"
+  }
 }
