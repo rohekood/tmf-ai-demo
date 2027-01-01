@@ -3,7 +3,6 @@ package repository_test
 import (
 	"context"
 	"fmt"
-	"log"
 	"os"
 	"strings"
 	"sync/atomic"
@@ -13,11 +12,11 @@ import (
 	"github.com/moby/moby/api/types/network"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
-	pgContainer "github.com/testcontainers/testcontainers-go/modules/postgres"
 	"github.com/testcontainers/testcontainers-go/wait"
 	gormPostgres "gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
+	"tmf/pkg/containertest"
 	"tmf/services/promotion/internal/adapter/repository"
 )
 
@@ -25,38 +24,20 @@ import (
 var adminURL string
 
 func TestMain(m *testing.M) {
-	os.Exit(runTests(m))
+	os.Exit(containertest.Run(m, func(ctx context.Context, s *containertest.Session) (err error) {
+		adminURL, err = s.Postgres(ctx, "admin_db", "postgres", "password", readyWhenQueryable())
+		return err
+	}))
 }
 
-func runTests(m *testing.M) int {
-	ctx := context.Background()
-	pg, err := pgContainer.Run(ctx, "postgres:15",
-		pgContainer.WithDatabase("admin_db"),
-		pgContainer.WithUsername("postgres"),
-		pgContainer.WithPassword("password"),
-		// Ready means a query over the published port succeeds (the initial throw-away server only
-		// listens on a unix socket, and the host mapping can lag the log line), polled until the timeout.
-		testcontainers.WithWaitStrategy(
-			wait.ForSQL("5432/tcp", "pgx", func(host string, port network.Port) string {
-				return fmt.Sprintf("postgres://postgres:password@%s:%s/admin_db?sslmode=disable", host, port.Port())
-			}).WithStartupTimeout(60*time.Second).WithPollInterval(250*time.Millisecond)),
-	)
-	// Terminate even when Run fails: it may still hand back the started container.
-	defer func() {
-		if pg != nil {
-			_ = pg.Terminate(ctx)
-		}
-	}()
-	if err != nil {
-		log.Printf("failed to start postgres: %v", err)
-		return 1
-	}
-	adminURL, err = pg.ConnectionString(ctx, "sslmode=disable")
-	if err != nil {
-		log.Printf("failed to get the postgres connection string: %v", err)
-		return 1
-	}
-	return m.Run()
+// readyWhenQueryable: ready means a query over the published port succeeds (the initial throw-away
+// server only listens on a unix socket, and the host mapping can lag the log line), polled until
+// the timeout.
+func readyWhenQueryable() testcontainers.ContainerCustomizer {
+	return testcontainers.WithWaitStrategy(
+		wait.ForSQL("5432/tcp", "pgx", func(host string, port network.Port) string {
+			return fmt.Sprintf("postgres://postgres:password@%s:%s/admin_db?sslmode=disable", host, port.Port())
+		}).WithStartupTimeout(60 * time.Second).WithPollInterval(250 * time.Millisecond))
 }
 
 var dbCounter atomic.Int64

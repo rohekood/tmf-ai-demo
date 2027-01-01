@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net"
 	"net/http"
 	"os"
@@ -19,12 +18,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
-	"github.com/testcontainers/testcontainers-go/modules/postgres"
 	"github.com/testcontainers/testcontainers-go/wait"
 	gormPostgres "gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
 	"tmf/pkg/apiauth/apiauthtest"
+	"tmf/pkg/containertest"
 	"tmf/pkg/porttest"
 	"tmf/services/promotion/internal/adapter/httpserver"
 )
@@ -40,44 +39,32 @@ func TestMain(m *testing.M) {
 }
 
 func runTests(m *testing.M) int {
-	ctx := context.Background()
-	pg, err := postgres.Run(ctx, "postgres:15",
-		postgres.WithDatabase("admin_db"),
-		postgres.WithUsername("postgres"),
-		postgres.WithPassword("password"),
-		// Ready means a query over the published port succeeds (the initial throw-away server only
-		// listens on a unix socket, and the host mapping can lag the log line), polled until the timeout.
-		testcontainers.WithWaitStrategy(
-			wait.ForSQL("5432/tcp", "pgx", func(host string, port network.Port) string {
-				return fmt.Sprintf("postgres://postgres:password@%s:%s/admin_db?sslmode=disable", host, port.Port())
-			}).WithStartupTimeout(60*time.Second).WithPollInterval(250*time.Millisecond)),
-	)
-	// Terminate even when Run fails: it may still hand back the started container.
-	defer func() {
-		if pg != nil {
-			_ = pg.Terminate(ctx)
+	return containertest.Run(containertest.RunnerFunc(func() int {
+		// HTTP_PORT=0 is never valid configuration, so tests ask for a kernel-assigned port with the
+		// sentinel value, which the listen seam turns into port 0.
+		defaultPort = porttest.Sentinel
+		realListen := listen
+		listen = func(addr string, h http.Handler) (*httpserver.Server, error) {
+			return realListen(porttest.Rewrite(addr), h)
 		}
-	}()
-	if err != nil {
-		log.Printf("failed to start postgres: %v", err)
-		return 1
-	}
-	if adminURL, err = pg.ConnectionString(ctx, "sslmode=disable"); err != nil {
-		log.Printf("failed to get the postgres connection string: %v", err)
-		return 1
-	}
+		var stop func()
+		testIssuer, stop = apiauthtest.Start()
+		defer stop()
+		return m.Run()
+	}), func(ctx context.Context, s *containertest.Session) (err error) {
+		adminURL, err = s.Postgres(ctx, "admin_db", "postgres", "password", readyWhenQueryable())
+		return err
+	})
+}
 
-	// HTTP_PORT=0 is never valid configuration, so tests ask for a kernel-assigned port with the
-	// sentinel value, which the listen seam turns into port 0.
-	defaultPort = porttest.Sentinel
-	realListen := listen
-	listen = func(addr string, h http.Handler) (*httpserver.Server, error) {
-		return realListen(porttest.Rewrite(addr), h)
-	}
-	var stop func()
-	testIssuer, stop = apiauthtest.Start()
-	defer stop()
-	return m.Run()
+// readyWhenQueryable: ready means a query over the published port succeeds (the initial throw-away
+// server only listens on a unix socket, and the host mapping can lag the log line), polled until
+// the timeout.
+func readyWhenQueryable() testcontainers.ContainerCustomizer {
+	return testcontainers.WithWaitStrategy(
+		wait.ForSQL("5432/tcp", "pgx", func(host string, port network.Port) string {
+			return fmt.Sprintf("postgres://postgres:password@%s:%s/admin_db?sslmode=disable", host, port.Port())
+		}).WithStartupTimeout(60 * time.Second).WithPollInterval(250 * time.Millisecond))
 }
 
 var dbCounter atomic.Int64

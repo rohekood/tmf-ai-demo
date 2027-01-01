@@ -1,0 +1,30 @@
+{
+  "title": "Move every remaining Go test package to tmf/pkg/containertest",
+  "description": "Follow-up of gap-045-testcontainers-cleanup, which built pkg/containertest (one helper that starts Postgres and RabbitMQ, labels containers tmf.test-run=<id> and terminates them on pass, fail and panic) and migrated promotion, product-configurator/internal/adapter/repository and service-inventory/internal/adapter/repository. About 100 test packages still start containers directly and are listed in legacyDirs in pkg/containertest/guard_test.go; that list may only shrink. They were left out to avoid conflicts with about 15 open PRs touching the services' test helpers. Migrate module by module once no open PR touches the module's test helpers (check gh pr list --state open --json number,files), removing each migrated package from legacyDirs. Known leak sources first: services/party-management/internal/infrastructure/postgres/party_repository_test.go and services/party-management/internal/transport/rabbitmq/listener_extended_test.go (no cleanup), and TestMain functions that call log.Fatalf or os.Exit before the deferred Terminate.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/*/internal (test helpers), pkg/erasure, pkg/rabbitmq, tests/e2e",
+  "skill": "go-test-coverage-validation",
+  "depends_on": [
+    "gap-045-testcontainers-cleanup"
+  ],
+  "checklist": [
+    {
+      "step": "Every package in legacyDirs (pkg/containertest/guard_test.go) starts its containers through pkg/containertest; legacyDirs is empty and the list and its stale-entry check are replaced by a plain \"no direct container start\" assertion",
+      "done": false
+    },
+    {
+      "step": "party-management test containers are terminated on every path (no container without cleanup)",
+      "done": false
+    },
+    {
+      "step": "Running each module's tests leaves zero containers labelled with the run's TMF_TEST_RUN_ID (docker ps -a before/after attached)",
+      "done": false
+    },
+    {
+      "step": "Touched modules at 100% coverage (scripts/coverage-gate.sh go) and harness:run-checks passes",
+      "done": false
+    }
+  ],
+  "decisions": []
+}

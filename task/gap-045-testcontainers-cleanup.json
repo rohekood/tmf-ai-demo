@@ -1,7 +1,7 @@
 {
   "title": "Make Go integration tests clean up their containers and document cleanup",
   "description": "Minor but raised by the owner; leak reproduced. TESTCONTAINERS_RYUK_DISABLED=true in /workspaces/tmf-solution/.devcontainer/devcontainer.json:78 because rootless Podman cannot run the privileged reaper, so containers can stay on the shared host after failed or interrupted runs. The leak was not reproduced on analysis day. Reproduce first; then ensure every test helper terminates its containers via t.Cleanup/defer/TestMain and document a cleanup command using the label org.testcontainers.lang=go. The devcontainer file is outside this repository (workspace level): do not edit it, only document. Source: docs/analysis/GAP_ANALYSIS.md GAP-045. Severity/size/dependencies as in the gap index there. Leak reproduced 2026-12-20/21: about 46 containers piled up in 45 minutes of parallel agent runs, and 21 (7 postgres:15, 14 rabbitmq:3.12-management) were left on 2026-12-21. Files with no cleanup at all: services/party-management/internal/infrastructure/postgres/party_repository_test.go and services/party-management/internal/transport/rabbitmq/listener_extended_test.go; TestMain functions that exit after a failure skip deferred Terminate. Owner answer (2026-12-21): tests must clean up their own containers, and also try re-enabling Ryuk on rootless Podman as a second safety net.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "pkg, tests/e2e, services/*/internal (test helpers), docs",
   "skill": "go-test-coverage-validation",
@@ -12,42 +12,42 @@
   "checklist": [
     {
       "step": "Reproduce or refute a leak (run each module's tests, compare podman ps before/after); record the result as a decisions entry",
-      "done": false
+      "done": true
     },
     {
       "step": "Test helpers terminate their containers on pass, fail and panic; test proves the helper's cleanup runs",
-      "done": false
+      "done": true
     },
     {
       "step": "Documented cleanup command and the RYUK situation in the testing docs",
+      "done": true
+    },
+    {
+      "step": "pkg and touched modules at 100% coverage (scripts/coverage-gate.sh go) -- NOT VERIFIED locally: no container can start on this host, so the container-starting functions (realStartPostgres, realStartRabbitMQ) are covered only by the integration tests in pkg/containertest, which CI runs; everything else in the package is covered by fake-backed unit tests (88.4% measured without them). CI 'Go (pkg)' is the record.",
       "done": false
     },
     {
-      "step": "pkg and touched modules at 100% coverage (scripts/coverage-gate.sh go)",
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable) -- golangci-lint, gofmt and go vet are clean for pkg, promotion, product-configurator, service-inventory; scripts/check-modules-standalone.sh fails only for services/recommendation and services/self-service/bff (go.sum not tidy, modules this task does not touch); the full test run did not happen (no containers).",
       "done": false
     },
     {
-      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
-      "done": false
-    },
-    {
-      "step": "Every container is started through one shared helper that registers testcontainers.CleanupContainer / t.Cleanup; TestMain cleans up before os.Exit",
+      "step": "MOVED to gap-045b-containertest-adoption (partly done here): Every container is started through one shared helper that registers testcontainers.CleanupContainer / t.Cleanup; TestMain cleans up before os.Exit -- done for pkg/containertest plus promotion (both packages), product-configurator/internal/adapter/repository, service-inventory/internal/adapter/repository; the other ~100 packages are in legacyDirs and move in the follow-up",
       "done": false
     },
     {
       "step": "A check (test or lint script run by harness:run-checks) fails when a test starts a container without registering cleanup",
-      "done": false
+      "done": true
     },
     {
       "step": "Each run labels its containers with a per-run id so an agent can remove only its own leftovers; documented command",
+      "done": true
+    },
+    {
+      "step": "PARTIAL, not verified: Try re-enabling Ryuk on rootless Podman (e.g. TESTCONTAINERS_RYUK_CONTAINER_PRIVILEGED=true); record works/doesn't as a decisions entry and, if it works, document the devcontainer setting for a human to apply (workspace file, not in this repo) -- the devcontainer file already sets TESTCONTAINERS_RYUK_DISABLED=false with the host socket path, but the running devcontainer still has the old environment (RYUK_DISABLED=true), so Ryuk was not tried on this host; rebuilding the devcontainer is the action for a human (docs/architecture/TEST_CONTAINERS.md section 3)",
       "done": false
     },
     {
-      "step": "Try re-enabling Ryuk on rootless Podman (e.g. TESTCONTAINERS_RYUK_CONTAINER_PRIVILEGED=true); record works/doesn't as a decisions entry and, if it works, document the devcontainer setting for a human to apply (workspace file, not in this repo)",
-      "done": false
-    },
-    {
-      "step": "Running every module's tests leaves zero containers behind (podman ps before/after attached)",
+      "step": "MOVED to gap-045b-containertest-adoption: Running every module's tests leaves zero containers behind (podman ps before/after attached) (not possible here: no container can start on this host)",
       "done": false
     }
   ],
@@ -63,6 +63,55 @@
       "recorded_by": "owner (rainoko), recorded by Claude",
       "decision": "Tests clean up their own containers; also try Ryuk (owner answer to Q6).",
       "rationale": "Owner choice 2026-12-21; leftovers slow down parallel agent gate runs."
+    },
+    {
+      "timestamp": "2027-01-01T15:18:12Z",
+      "recorded_by": "task-worker",
+      "decision": "Leak reproduced (read-only evidence, nothing removed): 193 running containers carry org.testcontainers=true and org.testcontainers.lang=go, from 98 distinct org.testcontainers.sessionId values (one per test process), created between 2026-12-20 21:11Z and 2027-01-01 14:18Z. Running images: rabbitmq:3-management 73, postgres:15 70, rabbitmq:3.12-management-alpine 31, rabbitmq:3.12-management 15, postgres:16 2. 356 containers in total including 142 exited. No Ryuk reaper container exists (only the image testcontainers/ryuk:0.14.0 is present). The shell environment of the running devcontainer has TESTCONTAINERS_RYUK_DISABLED=true and TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/run/podman/podman.sock, and there is no ~/.testcontainers.properties.",
+      "rationale": "This is the root cause: with Ryuk disabled, a test process that is killed, times out, or exits through log.Fatalf/os.Exit before its deferred Terminate leaves its containers behind, and at ~2 per run over hundreds of agent runs they exhausted the per-user key quota (199/200). Rejected: 'no leak' (the evidence is direct). Not determined: which of the 98 sessions were killed versus exited cleanly after a skipped Terminate; that needs per-run before/after ps, which this host cannot do now."
+    },
+    {
+      "timestamp": "2027-01-01T15:18:12Z",
+      "recorded_by": "task-worker",
+      "decision": "The config fix already exists in the workspace file /workspaces/tmf-solution/.devcontainer/devcontainer.json (line 80 TESTCONTAINERS_RYUK_DISABLED=false, socket override = ${localEnv:XDG_RUNTIME_DIR}/podman/podman.sock, with a comment that Ryuk ran unprivileged on rootless Podman when verified 2026-12-21). The running container predates it, so the fix is a devcontainer rebuild, which only the owner can do. I did not edit the file (workspace level, outside this repo) and could not re-verify Ryuk because no container can start.",
+      "rationale": "Proposed action for the owner: remove the leaked containers (docker ps -aq --filter label=org.testcontainers.lang=go | xargs -r docker rm -f, when no run is in progress) and rebuild the devcontainer so the env shows RYUK_DISABLED=false; then verify with docker ps --filter ancestor=testcontainers/ryuk:0.14.0 during a run. Documented in docs/architecture/TEST_CONTAINERS.md section 3. The Ryuk checklist item stays unticked."
+    },
+    {
+      "timestamp": "2027-01-01T15:18:12Z",
+      "recorded_by": "task-worker",
+      "decision": "Built tmf/pkg/containertest (new directory in pkg/, so no file an open PR edits; pkg/go.mod gains the testcontainers postgres module) with Session (Track/Cleanup/Postgres/RabbitMQ), Run (the TestMain helper: deferred cleanup on setup failure, failing tests and panics, then the caller does os.Exit with the returned code), CleanupOn/PostgresT/RabbitMQT for per-test containers, and a tmf.test-run=<id> label (TMF_TEST_RUN_ID or random per process). Cleanup logic is unit-tested with fakes through seams (pass, fail, panic, setup failure, terminate failure, every URL/start error branch); real container starts are tested in containers_integration_test.go.",
+      "rationale": "Rejected: a lint script outside Go (the harness checks are in .claude/, off limits) and wrapping Ryuk logic ourselves. Rejected: one pkg/containertest per module, because the services already depend on tmf/pkg. The Postgres wait strategy defaults to the module's BasicWaitStrategies; a caller may pass its own (promotion keeps its ForSQL wait) so no pgx driver is pulled into pkg."
+    },
+    {
+      "timestamp": "2027-01-01T15:18:12Z",
+      "recorded_by": "task-worker",
+      "decision": "The 'check fails when a test starts a container without cleanup' item is pkg/containertest/guard_test.go: an AST scan of the repository that fails when a package not on legacyDirs calls testcontainers' Run or GenericContainer directly, and fails when a legacyDirs entry no longer does (so the list can only shrink). Its granularity is the package directory, so a new file in an unmigrated package does not break open PRs; a brand-new package that starts containers directly, added by an open PR, will fail the guard after it merges and must use containertest.",
+      "rationale": "Rejected a per-file allowlist (it would break on every open PR that adds a test file) and a shell grep in CI (.github/workflows is a human-merge path). Runs with the pkg tests, so the existing Go (pkg) job enforces it."
+    },
+    {
+      "timestamp": "2027-01-01T15:18:12Z",
+      "recorded_by": "task-worker",
+      "decision": "Migrated only services/promotion (cmd/server and internal/adapter/repository), services/product-configurator/internal/adapter/repository and services/service-inventory/internal/adapter/repository. MOVED to gap-045b-containertest-adoption: the other ~100 test packages (listed in legacyDirs), including party-management (open PR 1083), the two files named in the description as having no cleanup, pkg/erasure and pkg/rabbitmq tests (open PR 1103 edits pkg), and the per-module 'zero containers left' check.",
+      "rationale": "Open PRs (gh pr list --state open) touch test files in account-payment, appointment, assurance, billing-invoicing, customer-engagement, customer-management, order-decomposition, order-management, party-management, pocv, qualification, rating, resource-allocation, self-service, service-ordering and pkg; migrating those would conflict. The chosen modules have no open PR touching them. The cmd/server tests of product-configurator and service-inventory also start RabbitMQ per test with t.Cleanup already, so they stay in legacyDirs."
+    },
+    {
+      "timestamp": "2027-01-01T15:18:12Z",
+      "recorded_by": "task-worker",
+      "decision": "Did not run any container-backed test and did not run scripts/coverage-gate.sh: no container can start on this host (key quota 199/200, ~193 leaked containers), so the migrated modules' tests and the integration tests of pkg/containertest did not run here; CI's Go (pkg), Go (promotion), Go (product-configurator) and Go (service-inventory) jobs are the record. Locally run and passing: pkg/containertest unit and guard tests with -race, go vet and golangci-lint for the four modules. scripts/check-modules-standalone.sh fails for services/recommendation and services/self-service/bff (go.sum not tidy, not touched here).",
+      "rationale": "Per the instruction not to start containers and not to remove any; reporting plainly instead of claiming 100%."
+    },
+    {
+      "timestamp": "2027-01-01T17:35:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed CI 'Go (pkg)' coverage failure: containertest.RunnerFunc.Run was at 0.0% (pkg 99.9%). The Run tests used a test-local 'runner' adapter, duplicating the exported RunnerFunc. Replaced it with containertest.RunnerFunc in containertest_test.go so the exported adapter is exercised by the real Run tests.",
+      "rationale": "Rejected adding a separate test that only calls RunnerFunc.Run (vacuous) and removing RunnerFunc (services/promotion uses it). Local run of TestRun* shows both Run functions at 100%; container-backed tests not run locally, CI is the full record."
     }
-  ]
+  ],
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-045-testcontainers-cleanup",
+    "pr_number": 1132,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1132",
+    "pushed_at": "2027-01-01T15:18:41Z"
+  }
 }
