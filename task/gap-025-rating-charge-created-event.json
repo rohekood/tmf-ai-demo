@@ -1,7 +1,7 @@
 {
   "title": "Publish a charge-created event from Rating through an outbox",
   "description": "services/rating publishes nothing in its first slice: no service consumes charges yet (invoicing, gap-025-invoicing, can read the records it needs). When the first consumer needs to be told rather than to poll, add the transactional outbox (migration, relay worker, claim logic, as in services/account-payment or services/pricing) and publish one evt.billing.charge.created per inserted charge in the same transaction as the insert (never for a charge the unique key skipped), with its contract in docs/interfaces/billing.json and the exchange and bindings in scripts/rabbitmq/definitions.json.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/rating",
   "depends_on": [
@@ -24,6 +24,14 @@
     {
       "step": "harness:run-checks passes; touched Go files at 100% coverage",
       "done": true
+    },
+    {
+      "step": "Reword docs/interfaces/billing.json evt.billing.charge.created and the chargeCreated comment in services/rating/internal/adapter/publisher/events.go: the payload is not free of personal data; customerId and billingAccountId are opaque ids treated as D7 personal data in docs/architecture/PERSONAL_DATA.md and the outbox headers carry the acting user; the retention/erasure row stays in the follow-up task",
+      "done": false
+    },
+    {
+      "step": "Reconcile evt.billing.charge.created with TMF678 AppliedCustomerBillingRate / AppliedCustomerBillingRateCreateEvent: either align the payload or record a decision on this task citing the TMF678 source that justifies the flat project shape (no href/@type, amounts as decimal strings not Money, no billingAccount/bill/product refs, like the project's other evt.* payloads), and do not call the payload TMF678's event in billing.json, events.go and docs/ANALYSIS.md unless it is",
+      "done": false
     }
   ],
   "questions": [],
@@ -50,12 +58,16 @@
   "review": {
     "reviewed_at": "2027-01-01T05:23:06Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1040",
-    "verdict": "accepted",
+    "verdict": "needs_work",
     "comments": [
       {
         "summary": "Non-blocking findings tracked in gap-025-rating-charge-created-event-followups: PERSONAL_DATA.md outbox row and erasure scrub; contract 'no personal data' wording; TMF678 payload mapping; shared relay adoption; per-row insert note"
+      },
+      {
+        "summary": "pr-decision: (a) docs/interfaces/billing.json evt.billing.charge.created says 'The payload holds no personal data', false in this PR's own new contract: customerId and billingAccountId are D7 personal data in the erasure inventory and the outbox headers carry the acting user (the same claim is in the chargeCreated comment, services/rating/internal/adapter/publisher/events.go:20). (b) The decision and contract call the event TMF678's AppliedCustomerBillingRateCreateEvent, but the payload is a flat project shape (no href/@type/Money/refs) and no decision justifies the deviation; nothing consumes the event yet, so reconcile now."
       }
     ],
-    "notes": "Rating tests (race, per package), coverage gate 100%, golangci-lint, go vet, modules-standalone and CI summary all pass. Mutations (publish free usage; count skipped rows as inserted) are caught by tests. Whole order insert plus outbox rows run in one TransactionManager.Run transaction. No smoke run: no user-visible surface."
-  }
+    "notes": "Rating tests (race, per package), coverage gate 100%, golangci-lint, go vet, modules-standalone and CI summary all pass. Mutations (publish free usage; count skipped rows as inserted) are caught by tests. Whole order insert plus outbox rows run in one TransactionManager.Run transaction. No smoke run: no user-visible surface. OVERRIDE by pr-decision: the accept did not hold for two items filed as follow-ups; both are pulled into this PR (checklist). The rest of the review (atomicity in one TransactionManager.Run, confirmed by reading the diff) was not re-run."
+  },
+  "stage": "needs_work"
 }
