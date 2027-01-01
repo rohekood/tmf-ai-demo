@@ -1,0 +1,106 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-party-management",
+  "description": "Open items left by task real-gdpr-erasure-party-management, none blocking it.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/party-management",
+  "depends_on": [
+    "real-gdpr-erasure-party-management"
+  ],
+  "checklist": [
+    {
+      "step": "A redelivery after a lost confirmation reports nothing_found for an erase the first delivery performed (the same limitation as product-inventory, credit-check and agreement). Derive the outcome from the ledger or accept it for all services in PERSONAL_DATA.md 4.10",
+      "done": true
+    },
+    {
+      "step": "Audit gap: contact mediums, identifications and the other child tables have no audit trigger (a standards gap, not a privacy risk). Decide whether to audit them and, if so, add them to the audit redaction whitelist in the same migration",
+      "done": true
+    },
+    {
+      "step": "The saga commands cmd.party.finalize_deletion and cmd.party.cancel_deletion are authorised by broker access control only, and finalize is now an irreversible erase: gap-010-backend-scope-enforcement should authorise them by origin before this is exposed to untrusted publishers",
+      "done": true
+    },
+    {
+      "step": "Outbox rows keep headers.user after the scrub (the scrubbed rows keep the payload-less row and the kept evt.party.deleted and stateChange rows keep the user of the command, which can be the person own id; DEAD rows are never pruned). Kit-wide: decide to clear headers.user in the kit scrub statement for every service and add it to PERSONAL_DATA.md 4.9",
+      "done": true
+    },
+    {
+      "step": "Every party erase makes customer-management log a warning \"erasure confirmation for a customer with no request\" (party refs are not customer refs): either let party-management confirmations be recognised as a non-request (outcome or service filter) or document the expected warning so on-call does not chase it",
+      "done": true
+    },
+    {
+      "step": "Sweep on several replicas: each pod lists the Deleted rows and a loser of the per-party lock confirms the erase again (duplicate confirmations). Harmless, but take a pg_try_advisory_lock for the sweep as a whole, or skip a party whose ledger entry exists",
+      "done": true
+    },
+    {
+      "step": "Owner decision 2026-12-31 (decided, to implement in a separate customer-management task after this PR merges): when a customer is erased and the person has no other active customer, the party deletion starts automatically; a person with another active customer keeps the party. Implement it (PERSONAL_DATA.md 4.2 item 3 and docs/ERASURE_RUNBOOK.md section 8.1 change with it: section 8.1 now says the decision is open and the operator starts the deletion by hand, replace that text and the manual steps in the same PR; the data subject answer must wait for the party confirmation)",
+      "done": true
+    },
+    {
+      "step": "docs/ERASURE_RUNBOOK.md section 8.1 (around line 177) still calls the customer-erasure-to-party-erasure link an open owner decision: reword to 'decided 2026-12-31, until task <the customer-management task> lands the operator starts the party deletion by hand' (stale text, not harmful: the manual steps are correct today)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T12:41:27Z",
+      "recorded_by": "task-worker",
+      "decision": "Redelivery after a lost confirmation keeps reporting nothing_found; not derived from the ledger. Documented in services/party-management/docs/ARCHITECTURE.md section 8.",
+      "rationale": "PERSONAL_DATA.md 4.10 already decides (2026-12-31) that a rerun is nothing_found for every service, because the confirmation is queued in the erase transaction (outbox) and the ledger counts any outcome. Rejected: deriving erased from the ledger in this service only, which would diverge from the platform rule."
+    },
+    {
+      "timestamp": "2027-01-01T12:41:27Z",
+      "recorded_by": "task-worker",
+      "decision": "Audit the child tables (migration 000021): party_contact_mediums, identifications, related_parties, party_characteristics, external_references, party_tax_exemptions, party_attachments; not attachment_contents, outbox_events, erased_customers. audit.redact_subject is re-rendered from the kit with their whitelists in the same migration.",
+      "rationale": "POSTGRES_STANDARDS.md s.5 requires a trigger on every public table but the outbox. attachment_contents is the file bytes: an audit copy would duplicate every file into the audit table, and the metadata row is audited. Personal columns (values, addresses, identification numbers, names, references) are dropped from redacted rows; the functions are created before the triggers so no audit row exists that the erase cannot redact. PERSONAL_DATA.md 3.2 audit-gap paragraph edited (small, docs only) so it does not go stale; a shared area, rebase if it conflicts."
+    },
+    {
+      "timestamp": "2027-01-01T12:41:27Z",
+      "recorded_by": "task-worker",
+      "decision": "Saga command authorisation is not done here: already tracked by gap-010-party-saga-commands-system-path (depends on gap-010-backend-scope-enforcement), and ARCHITECTURE.md section 3.1 names the irreversible finalize.",
+      "rationale": "That task exists and covers cmd.party.finalize_deletion and cmd.party.cancel_deletion; editing its checklist is not allowed and a second task would duplicate it. The mechanism (origin authorisation versus service token) is its first checklist step."
+    },
+    {
+      "timestamp": "2027-01-01T12:41:27Z",
+      "recorded_by": "task-worker",
+      "decision": "headers.user clean-up is kit-wide and split into task real-gdpr-erasure-outbox-headers-user-kit (decided: clear the user header key in the kit scrub statement for every service, plus kept rows whose user is the subject, and document it in PERSONAL_DATA.md 4.9).",
+      "rationale": "The scrub statement lives in pkg/erasure and pkg/ is in flight under other tasks; a party-only UPDATE would leave every other service exposed and diverge from the kit. Rejected: a party-local header UPDATE."
+    },
+    {
+      "timestamp": "2027-01-01T12:41:27Z",
+      "recorded_by": "task-worker",
+      "decision": "The customer-management warning 'erasure confirmation for a customer with no request' for a party erase is documented as expected (docs/ERASURE_RUNBOOK.md 8.1 item 1), not filtered.",
+      "rationale": "services/customer-management is in flight and the warning is harmless; the runbook already tells on-call it is expected, and a party ref is by design not a customer ref. Rejected: an outcome/service filter in customer-management (different area, would need a change to the confirmation consumer)."
+    },
+    {
+      "timestamp": "2027-01-01T12:41:27Z",
+      "recorded_by": "task-worker",
+      "decision": "Sweep duplicates are avoided by reading the ledger (IsErased) inside the party's own transaction and skipping a party whose entry exists, not by a pg_try_advisory_lock for the whole sweep.",
+      "rationale": "IsErased takes the per-person xact lock the erase uses, so a loser of the race sees the winner's ledger entry after the winner commits and skips, with no interface change and no session-level lock on a pooled connection. Tests: skip and failing-ledger-read cases in handlers_erasure_test.go."
+    },
+    {
+      "timestamp": "2027-01-01T13:15:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework 1: added SET LOCAL lock_timeout = '5s' as the first statement of migration 000021 up and down, as 000020 and other services do. In the up file it sits before the header comment block, not next to the CREATE FUNCTION, because TestMigrationsAreTheKitsTemplates requires the kit rendering to appear contiguously in the file.",
+      "rationale": "MIGRATIONS.md s.3/s.5 require the lock timeout. Placing it mid-rendering would break the kit-template equality test; editing the test to tolerate it was rejected as weakening it. Each migration file runs as one multi-statement simple query (an implicit transaction), as for the other migrations, so SET LOCAL takes effect."
+    }
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-party-management-followups",
+    "pr_number": 1083,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1083",
+    "pushed_at": "2027-01-01T12:41:54Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T13:18:16Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1083",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review at 5428d013: lock_timeout now first statement of 000021 up and down (as 000020). golang-migrate v4.20.1 postgres driver without x-multi-statement sends each file as one ExecContext simple query (implicit transaction; the BEGINs in the files are inside DO/function bodies), so SET LOCAL applies. TestMigrationsAreTheKitsTemplates passes; postgres package tests 100.0% coverage; golangci-lint 0 issues. Diff since 5e020e33 is only the two migration lines plus task JSON. CI checks were still pending at review time. Follow-ups tracked in real-gdpr-erasure-party-management-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T13:25:36Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff. Mutation: dropped party_tax_exemptions from the 000021 trigger loop; TestAuditWhitelistCoversTheNonPersonalColumns and TestErasePerson_AuditRowsKeepOnlyTheWhitelist failed; reverted. Ran party-management postgres (100%), rabbitmq (99.3%), domain, config, cmd/server (73.5%, untouched main.go) with -race -p 1 -count=1: all pass; EraseDeletedParties and IsErased 100%. golangci-lint 0 issues; validate-task-board clean; merge-tree with origin/main clean. CI Go job still pending at check time."
+  }
+}

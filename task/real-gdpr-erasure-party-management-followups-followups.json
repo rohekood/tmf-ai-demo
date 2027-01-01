@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-party-management-followups review",
+  "description": "Non-blocking findings from the review of PR #1083 (https://github.com/rohekood/tmf-ai-demo/pull/1083) of task real-gdpr-erasure-party-management-followups.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/party-management",
+  "depends_on": [
+    "real-gdpr-erasure-party-management-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Add a postgres-level test of the multi-replica sweep: N goroutines each run IsErased then ErasePerson in one transaction (GormTransactionManager.Run) for the same Deleted party and assert exactly one erase, one confirmation in the outbox and N-1 skips (the reviewer ran such a test ad hoc and it passed; only mocked unit tests pin it today)",
+      "done": false
+    },
+    {
+      "step": "Migration 000021 (and ARCHITECTURE.md audit paragraph) should state MIGRATIONS.md s.1 compatibility: an older image keeps working (the triggers only add audit rows, audit.redact_subject keeps its signature) and that the down file is not LOSSY (existing audit rows stay)",
+      "done": false
+    }
+  ]
+}

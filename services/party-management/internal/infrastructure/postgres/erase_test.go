@@ -139,8 +139,14 @@ func TestErasePerson_RemovesThePersonFromEveryTable(t *testing.T) {
 	assert.True(t, ledgerHas(t, db, id))
 
 	// The erase itself is the system's, never the user of the command.
-	assert.Zero(t, countOf(t, db, `SELECT count(*) FROM audit.logged_actions WHERE action = 'D' AND user_name <> ?`, audituser.SystemUser(serviceName)))
+	// (An update replaces the child rows, so the staff's update also audits deletes of the child tables.)
+	assert.Zero(t, countOf(t, db, `SELECT count(*) FROM audit.logged_actions WHERE action = 'D' AND table_name IN ('parties', 'individuals') AND user_name <> ?`, audituser.SystemUser(serviceName)))
 	assert.Positive(t, countOf(t, db, `SELECT count(*) FROM audit.logged_actions WHERE action = 'D' AND user_name = ?`, audituser.SystemUser(serviceName)))
+	for _, table := range []string{"party_contact_mediums", "identifications", "related_parties", "party_characteristics",
+		"external_references", "party_tax_exemptions", "party_attachments"} {
+		assert.Positive(t, countOf(t, db, `SELECT count(*) FROM audit.logged_actions WHERE action = 'D' AND table_name = ? AND user_name = ?`, table, audituser.SystemUser(serviceName)),
+			"the erase's delete of %s is audited as the system user", table)
+	}
 
 	cs := confirmations(t, db)
 	require.Len(t, cs, 1)

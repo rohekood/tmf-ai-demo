@@ -195,7 +195,7 @@ which in **one transaction**:
    `individuals` and `parties`: no soft-deleted personal data is left;
 3. turns other parties' `related_parties` rows that point at the person into the tombstone id with an empty
    name;
-4. redacts the audit rows (`audit.redact_subject`, migration `000019`, whitelist and actor
+4. redacts the audit rows (`audit.redact_subject`, migration `000021`, whitelist and actor
    pseudonymisation: the person's own writes, `user_name` equal to the party id, become the tombstone; the
    staff's names stay; the erase itself runs as `system.party-management`, never as the command's user);
 5. scrubs the `outbox_events` payloads that name the person (`id` or a `relatedParties[].relatedPartyId`),
@@ -227,8 +227,29 @@ id columns are foreign keys to the canonical parent.
 logged, never fatal); a restart retries the rest.
 
 **Attachments of `ref_type` S3** are a URL only: the object in the external bucket is not deleted by this
-service (follow-up `real-gdpr-erasure-party-management-followups`). **Not audited**: the child tables have
-no audit trigger.
+service (task `real-gdpr-erasure-party-management-s3-attachments`).
+
+**Audited tables.** `parties`, `individuals`, `organizations` (migration `000004`) and, since migration
+`000021`, the child tables `party_contact_mediums`, `identifications`, `related_parties`,
+`party_characteristics`, `external_references`, `party_tax_exemptions` and `party_attachments`
+(POSTGRES_STANDARDS.md s.5: every public table but the outbox). The same migration re-renders
+`audit.redact_subject` with their whitelists (the id columns `party_id`, `owner_id` and
+`related_party_id`, plus non-personal columns such as types, roles and validity dates; contact values,
+addresses, identification numbers, characteristic names and values, related party names, certificate
+numbers, attachment names and references are dropped), so an erase redacts them like the audit rows of
+`parties`. **Not audited, on purpose**: `attachment_contents` (its rows are the file bytes: an audit copy
+would duplicate every file into `audit.logged_actions`; the metadata row in `party_attachments` is
+audited), `outbox_events` and `erased_customers`. A test pins the whitelist against the columns of every
+audited table, so a column added later must be decided.
+
+**Redelivery after a lost confirmation.** The confirmation of the first delivery is queued in the erase
+transaction (outbox), so it cannot be lost after the commit; a redelivery finds the party gone and
+confirms `nothing_found`, as in every service (PERSONAL_DATA.md 4.10, decided 2026-12-31: the outcome of a
+rerun is `nothing_found`, not derived from the ledger).
+
+**Sweep on several replicas.** Each replica lists the `Deleted` parties and runs the sweep. In the party's
+own transaction the sweep first takes the person's lock by reading the ledger (`IsErased`) and skips the
+party when the entry exists: a replica that lost the race does not confirm the erase a second time.
 
 **Configuration.** `ERASURE_REF_KEY` (hex, at least 32 bytes, the same in every service, a Secret delivered
 through gitops) is required unless `APP_ENV` is `dev`, `development`, `test` or `local`; the service stops
