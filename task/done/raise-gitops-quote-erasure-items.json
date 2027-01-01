@@ -1,0 +1,60 @@
+{
+  "title": "Raise the quote GDPR erasure items on the tmf-gitops board",
+  "description": "Split from real-gdpr-erasure-quote-followups (tmf-gitops is on hold and this board must not edit it). The quote erasure (real-gdpr-erasure-quote, chart quote 0.3.0) needs configuration in tmf-gitops; this task tracks getting it onto that board as a PR the owner approves and merges.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "real-gdpr-erasure-quote"
+  ],
+  "checklist": [
+    {
+      "step": "MOVED to raise-gitops-quote-erasure-items-followups: tmf-gitops: mirror the RabbitMQ objects of scripts/rabbitmq/definitions.json in clusters/dev/release/rabbitmq: queue q.quote.customer.erasure with x-dead-letter-exchange q.quote.customer.erasure.dlx, that fanout exchange, the queue q.quote.customer.erasure.dlq and its binding, and the binding customer.events -> q.quote.customer.erasure with evt.customer.deleted; scripts/check-rabbitmq-gitops-sync.sh passes",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-quote-erasure-items-followups: tmf-gitops: add ERASURE_REF_KEY (the same value as every other consumer, docs/PRODUCTION_SECRETS.md) to the tmf-secrets of every environment that enables quote (chart quote 0.3.0 refuses to start the pod without it), through SOPS in rainoko/enercon-gitops, never kubectl create",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-quote-erasure-items-followups: tmf-gitops: set env.appEnv of quote to the real environment name",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-quote-erasure-items-followups: Link the tmf-gitops PR here and close this task when it is merged",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T12:40:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Gitops items of the quote erasure tracked as their own raise-gitops task.",
+      "rationale": "Same pattern as raise-gitops-quote-deployment-items: the parent follow-up task closes with its PR while the gitops work stays open. Rejected: leaving them as the first checklist item of real-gdpr-erasure-quote-followups, which would keep that task open until tmf-gitops resumes."
+    },
+    {
+      "timestamp": "2027-01-01T21:11:00Z",
+      "recorded_by": "task-worker",
+      "decision": "No new tmf-gitops task or PR raised. All four items moved, ticked, to raise-gitops-quote-erasure-items-followups, which carries them verbatim and unticked plus a corrected check for item 2. Items are not ticked as delivered.",
+      "rationale": "Checked tmf-gitops origin/main (3bcb3d6) and open PRs #33-#39 on 2027-01-01. Item 1 (RabbitMQ objects): task/enable-quote.json has the step for q.quote.customer.erasure with .dlx/.dlq bound on customer.events with evt.customer.deleted, listed in the rabbitmq kustomization, and its offline validation runs scripts/check-rabbitmq-gitops-sync.sh; the DLQ alert for every .*\\.dlq is task/rabbitmq-queue-metrics-dlq-alerts.json; clusters/dev/release/rabbitmq/ has no quote directory yet. Item 2 (ERASURE_REF_KEY): it is worded 'tmf-secrets', which dev does not use; enable-quote uses the existing SOPS Secret customer-management-erasure (rainoko/enercon-gitops, nothing in plain text). Also enable-quote says env.erasure.secretName, but releases/charts/quote/values.yaml exposes env.erasureRefKey.secretName (deployment.yaml falls back to env.secretName, i.e. quote-secrets, if unset), so env.erasure.* would be silently ignored and the pod would look for the key in quote-secrets. The original wording is kept, moved, and the correct check is in the follow-up; the gitops task is not edited here, the owner should fix that wording when enable-quote is picked up (noted in the follow-up description). Item 3 (env.appEnv): enable-quote values step sets env.appEnv a non-dev value; gitops main has no quote block. Item 4 (link PR, close): nothing to link until enable-quote merges; the same PR as raise-gitops-quote-deployment-items-followups item 1, kept because it concerns the erasure parts and the items are carried verbatim. A duplicate gitops task would conflict with enable-quote and was rejected. Ticking was rejected: no manifest is on gitops main (enable-quote is open and blocked on a missing quote-v* image, owner checklist item 1 unmet). No tmf-gitops worktree or PR created."
+    }
+  ],
+  "git": {
+    "branch": "task/raise-gitops-quote-erasure-items",
+    "pr_number": 1183,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1183",
+    "pushed_at": "2027-01-01T21:11:07Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:12:11Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1183",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Items verbatim with MOVED prefix, carried unticked in the follow-up; gitops claims verified on tmf-gitops main 3bcb3d6 (no quote rabbitmq dir, enable-quote and rabbitmq-queue-metrics-dlq-alerts tasks exist, no duplicate PR). Non-blocking: quote chart uses env.erasureRefKey while all other charts use env.erasure, and enable-quote says env.erasure.secretName (ignored by the chart today); tracked on the follow-up. Board-only PR, no tests needed; CI analyze jobs were still pending."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:13:05Z",
+    "verdict": "merge",
+    "notes": "Items verbatim vs origin/main with only the MOVED prefix (ticked, same convention as raise-gitops-quote-deployment-items); follow-up carries all four unticked plus correct-check and chart-alignment items; decisions append-only; diff holds only this task's 3 files; validate-task-board clean (1199 files). tmf-gitops origin/main 3bcb3d6 has no quote manifests, only task/enable-quote.json, matching the decision claims; enable-quote says env.erasure.secretName (line 21) while releases/charts/quote/deployment.yaml:48 reads env.erasureRefKey.secretName, confirming the chart-key mismatch, which is tracked as follow-up items 6 and 7. Board-only PR, no code tests needed."
+  }
+}
