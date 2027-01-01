@@ -179,8 +179,12 @@ func TestMigrate_ACancelledItemNeedsItsDateAndOnlyACancelledItemHasOne(t *testin
 func TestMigrate_TheCancelledCheckIsAddedNotValid(t *testing.T) {
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
-	require.NoError(t, repository.Steps(url, -1)) // back to 000007
+	require.NoError(t, repository.Steps(url, -2)) // back to 000006, before the constraint
 	db := openDB(t, url)
+	found, _ := itemCancelledCheck(t, db)
+	assert.False(t, found, "000006 has no constraint yet")
+	// Only 000007 runs: its own effect is read, 000008's down file is not involved.
+	require.NoError(t, repository.Steps(url, 1))
 	found, validated := itemCancelledCheck(t, db)
 	assert.True(t, found)
 	assert.False(t, validated, "000007 adds it NOT VALID, 000008 validates it")
