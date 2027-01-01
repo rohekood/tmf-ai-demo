@@ -1,7 +1,7 @@
 {
   "title": "GDPR erasure: rating erases or anonymises a customer's data on evt.customer.deleted",
   "description": "Priority: P2. rating holds personal data (inventory: docs/architecture/PERSONAL_DATA.md, services section) but does not act on evt.customer.deleted, so an erased customer's data stays here for ever. Rated charges are the source of bill lines (D3). Evidence: docs/architecture/PERSONAL_DATA.md; contract: docs/architecture/PERSONAL_DATA.md section 4; event shapes: docs/interfaces/customer-erasure.json. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/rating",
   "skill": "service-architecture-review",
@@ -12,27 +12,72 @@
   "checklist": [
     {
       "step": "rating consumes evt.customer.deleted from its own durable queue q.rating.customer.erasure (binding in scripts/rabbitmq/definitions.json, dead-letter exchange and DLQ like the other consumers); a malformed body is dead-lettered without retries, a database failure is retried",
-      "done": false
+      "done": true
     },
     {
       "step": "One local transaction erases or anonymises, per docs/architecture/PERSONAL_DATA.md section 4.6: charges: customer_id tombstoned, amounts and order references kept for the legal period; a second delivery changes nothing and still confirms; unknown customer is nothing_found",
-      "done": false
+      "done": true
     },
     {
       "step": "audit.logged_actions rows of the customer are redacted in place (audit.redact_subject from the kit, section 4.8) and outbox_events rows naming the customer are scrubbed or marked DEAD (section 4.9), in the same transaction",
-      "done": false
+      "done": true
     },
     {
       "step": "Tombstone ledger written in the transaction and checked by every handler or command that could recreate the customer's data after the erase (section 4.5); evt.privacy.customer.erased published (section 4.10)",
-      "done": false
+      "done": true
     },
     {
       "step": "Docs updated in the same PR: services/rating/docs/ARCHITECTURE.md (events consumed, erase behaviour) and the rating rows of docs/architecture/PERSONAL_DATA.md",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "in_review",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T13:02:15Z",
+      "recorded_by": "task-worker",
+      "decision": "Charges of an erased customer are anonymised, not deleted, and this task deletes nothing; the deletion is split into real-gdpr-rating-charge-retention with a financial-year-end setting (RATING_FINANCIAL_YEAR_END, default 12-31) that is not hard-coded anywhere.",
+      "rationale": "PERSONAL_DATA.md 4.7 keeps the charges the invoices were built from for 7 years from the end of the financial year of issue and 4.6 makes deletion a retention job. Only the deletion needs the year end; the anonymisation does not, so no date is read here. The year end is a deployer setting (account-payment's ACCOUNT_PAYMENT_FINANCIAL_YEAR_END) and the issue date of a charge is the bill's, which rating does not hold, so the job needs its own decision. Rejected: a hard-coded 31 December (the owner question on the year end is open), pruning by rated_at now (it would delete charges of an invoice issued later)."
+    },
+    {
+      "timestamp": "2027-01-01T13:02:15Z",
+      "recorded_by": "task-worker",
+      "decision": "A usage record for an erased customer is refused (409 customerErased, checked before Pricing is asked) and stores nothing; an order completed for an erased customer is stored under a tombstone id of its own and is not announced (no evt.billing.charge.created).",
+      "rationale": "PERSONAL_DATA.md 4.5 item 3: a late write is stored with a tombstone id when the record is a legal one (D3) and dropped otherwise. A charge of a completed order is a legal record; unbilled usage is not yet one. The charge is not announced because the event names the billing account (the customer id) and no account exists to bill. Rejected: announcing it under the tombstone id (Billing would look for an account that does not exist) and dropping late order charges (it would lose a sold item)."
+    },
+    {
+      "timestamp": "2027-01-01T13:02:15Z",
+      "recorded_by": "task-worker",
+      "decision": "Adopt the audit actor pseudonymisation (PseudonymiseActor: true) in the first audit migration, 000006, and whitelist every non-personal column of charges (a test fails when a column is added without a decision).",
+      "rationale": "Owner decision 2026-12-29 and the task brief. The event consumer's writes carry the X-User-ID of the consumed event (audituser.FromContext), which can be the customer. Rejected: keeping user_name (it would leave the customer id in the audit trail) and a separate later migration (rating has no applied redact function to replace)."
+    },
+    {
+      "timestamp": "2027-01-01T13:02:15Z",
+      "recorded_by": "task-worker",
+      "decision": "Erase matches customer_id exactly as the event carries it (no canonicalisation of a uuid in other forms), like order-management; the ledger ref is canonical through Keys.CustomerRef.",
+      "rationale": "The column is text and filled from the order event's customerId, which comes from the same source as the id customer-management puts in evt.customer.deleted. The kit says a service whose column is not a uuid uses the id as given. Rejected: canonicalising on write (it would hide existing rows stored in another form from the read API) and matching two forms (no service does, and the platform-wide case is the kit's)."
+    },
+    {
+      "timestamp": "2027-01-01T13:02:15Z",
+      "recorded_by": "task-worker",
+      "decision": "The erasure confirmation goes through rating's outbox and the relay now publishes it to privacy.events (worker chooses the exchange by routing key); the outbox headers of rows that name the customer as payload or as acting user are cleared whole.",
+      "rationale": "PERSONAL_DATA.md 4.10: a service with an outbox queues the confirmation in the erase transaction. The relay has one exchange per worker, so the confirmation's key selects erasure.ConfirmationExchange, as order-management does. Rejected: a second relay for one event and keeping the correlation id in the scrubbed headers (order-management clears the whole value; one rule is simpler to verify)."
+    },
+    {
+      "timestamp": "2027-01-01T13:02:15Z",
+      "recorded_by": "task-worker",
+      "decision": "Shared files touched with small hunks: scripts/rabbitmq/definitions.json (q.rating.customer.erasure with its dlx and dlq, bound to customer.events evt.customer.deleted), docker-compose.yml (rating APP_ENV and ERASURE_REF_KEY), docs/KUBERNETES.md (rating row), releases/charts/rating 0.3.0 with env.erasure, and tmf-platform 0.56.0 with a refreshed Chart.lock; the gitops mirror is the new task raise-gitops-rating-erasure-items.",
+      "rationale": "The service now fails closed without ERASURE_REF_KEY and its queue must exist in the provisioned broker, so the compose stack, the chart and the definitions have to change with the code; docs/KUBERNETES.md s.6 requires the umbrella bump and lock refresh. Whoever merges second in these files rebases (the hunks are additive). Rejected: leaving the chart and compose for a later task (the merged service would crash-loop until then)."
+    },
+    {
+      "timestamp": "2027-01-01T23:42:17Z",
+      "recorded_by": "task-worker",
+      "decision": "Umbrella releases/charts/tmf-platform is bumped to 0.60.0 (not 0.56.0 as in the earlier decision); rating chart stays 0.3.0; Chart.lock regenerated with helm dependency update on a temp copy.",
+      "rationale": "Main's umbrella is now 0.57.0 and open PRs #1244 and #1248 claim 0.58.0 and 0.59.0, so 0.60.0 avoids a version collision. Rejected 0.58.0: already claimed. The earlier decision is left unedited (append-only)."
     }
   ]
 }

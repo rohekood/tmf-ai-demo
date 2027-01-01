@@ -214,6 +214,13 @@ func (s *Service) RateUsage(ctx context.Context, u domain.UsageRecord) (ports.Us
 	if err := u.Validate(); err != nil {
 		return ports.UsageResult{}, err
 	}
+	// An erased customer's usage is refused before anything else: its earlier charges carry a
+	// tombstone id now, and Pricing has no customer to price for.
+	if erased, err := s.repo.CustomerErased(ctx, u.CustomerID); err != nil {
+		return ports.UsageResult{}, err
+	} else if erased {
+		return ports.UsageResult{}, domain.ErrCustomerErased
+	}
 	if c, err := s.repo.GetUsageCharge(ctx, u.ID); err == nil {
 		return s.rated(ctx, u, c)
 	} else if !errors.Is(err, domain.ErrNotFound) {

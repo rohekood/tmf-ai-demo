@@ -11,11 +11,14 @@ by Pricing.
 Northbound: the TMF678 `appliedCustomerBillingRate` read API and the TMF635 usage ingest, both behind a
 bearer token (`gap-025-rating-api-auth`, section 4). Southbound: only Pricing, asked for the price of a
 usage record (section 7); the order charges need no call. The service publishes one event, `evt.billing.charge.created`, per stored
-charge through a transactional outbox (section 8), and keeps no replica.
+charge through a transactional outbox (section 8), consumes `evt.customer.deleted` to erase a customer
+(section 9), and keeps no replica.
 
 ```
 ex.domain.order  evt.order.management.completed -> q.rating -> one charge per order item and type
                  (dead letters: q.rating.dlx -> q.rating.dlq)
+customer.events  evt.customer.deleted -> q.rating.customer.erasure -> anonymise the customer's charges (section 9)
+                 (dead letters: q.rating.customer.erasure.dlx -> q.rating.customer.erasure.dlq)
 ```
 
 ## 1. Rating never prices
@@ -339,3 +342,46 @@ instead of polling `appliedCustomerBillingRate`.
   types against `billing.json`; the href equals `handler.ChargePath`), `TestChargeCreatedEventIsTheReadAPIResource`
   (the event carries the read API's resource), and the end-to-end
   `TestRun_EndToEnd` (the relay publishes one event per charge to `ex.domain.billing`).
+
+## 9. Erasure: `evt.customer.deleted` (`real-gdpr-erasure-rating`)
+Rating holds personal data: the customer id (`charges.customer_id`, the billing account id) on every
+charge, in the audit copies and in the outbox rows of `evt.billing.charge.created`
+(`docs/architecture/PERSONAL_DATA.md` s.3.9). It consumes `evt.customer.deleted` from `customer.events` on
+its own durable queue `q.rating.customer.erasure` (dead-letter exchange `q.rating.customer.erasure.dlx`,
+DLQ `q.rating.customer.erasure.dlq`, all in `scripts/rabbitmq/definitions.json`), so the failure of another
+service never blocks this erasure. The kit is `pkg/erasure`: `erasure.Handler` dead-letters a malformed body
+without retries and retries a database failure. The service does not start without `ERASURE_REF_KEY`
+(chart `env.erasure`, `docker-compose.yml`) unless `APP_ENV` is `dev`, `development`, `test` or `local`.
+
+`repository.Eraser.EraseCustomer` is one local transaction, run as `system.rating` whoever is in the context:
+1. **Charges are anonymised, not deleted** (class D3, legal record, s.4.6): `customer_id` becomes a fresh
+   tombstone id (`erased-<uuid>`, one per run and shared by all the customer's charges, recurring, one-time and
+   usage); the amounts, the order id, the item key, the offering and the dates stay. A second delivery finds
+   nothing and reports `nothing_found`; an unknown customer is `nothing_found` too.
+2. **Audit**: `audit.redact_subject` (migration 000006, rendered from the kit) redacts every `charges` audit
+   row of the customer in place, keeping the whitelist of non-personal columns, marking the row `redacted` and
+   clearing the statement text; the actor pseudonymisation is on, so a `user_name` equal to the customer id (the
+   customer's own writes, recorded canonically by `audituser`) becomes the tombstone id, while staff and system
+   names stay.
+3. **Outbox**: the `evt.billing.charge.created` rows whose billing account is the customer lose their payload
+   (`{"redacted": true}`; a row still waiting moves to `DEAD`, so the relay never publishes the empty body)
+   while `PENDING`, `FAILED`, `DEAD` or `PUBLISHED` younger than `RATING_OUTBOX_RETENTION`; their stored headers
+   (the acting user) are cleared, and so are the headers of any row whose acting user is the customer.
+4. **Tombstone ledger** (`erased_customers`, migration 000005): the HMAC of the id, written in the same
+   transaction. The confirmation `evt.privacy.customer.erased` (`service = rating`, counts of `charges`,
+   `audit.logged_actions`, `outbox_events`) is an outbox row of the same transaction; the relay publishes it to
+   `privacy.events` (the only event of the service that does not go to `ex.domain.billing`).
+
+**Late writes** (s.4.5). `CreateCharges` and `CreateUsageCharge` take the customer's advisory lock and read the
+ledger inside the transaction that writes, so a charge racing the erase either commits first and is anonymised by
+it, or waits and sees the tombstone. An **order** completed for an erased customer is still a legal record: its
+charges are stored under a tombstone id of their own and **not announced** (no account exists to bill). A
+**usage record** for an erased customer is refused (`409 customerErased`, checked before Pricing is asked) and
+nothing is stored: unbilled usage is not yet a legal record.
+
+**What is kept and for how long.** The charges are the source of the bill lines, so they follow the invoice:
+**7 years from the end of the financial year of issue** (s.4.7, decided 2026-12-28), anonymised. This task
+deletes nothing: the deletion is a retention job (s.4.6 assigns it to the retention tasks), which needs the end
+of the financial year. That is a deployer setting, not a fact of the business (account-payment reads it from
+`ACCOUNT_PAYMENT_FINANCIAL_YEAR_END`, default `12-31`); rating gets the same kind of setting in
+`real-gdpr-rating-charge-retention`, never a hard-coded date.

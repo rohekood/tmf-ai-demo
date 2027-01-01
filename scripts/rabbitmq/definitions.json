@@ -364,6 +364,15 @@
       "arguments": {}
     },
     {
+      "name": "q.rating.customer.erasure.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
       "name": "q.shopping-cart.customer.erasure.dlx",
       "vhost": "/",
       "type": "fanout",
@@ -1151,7 +1160,23 @@
       }
     },
     {
+      "name": "q.rating.customer.erasure",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.rating.customer.erasure.dlx"
+      }
+    },
+    {
       "name": "q.order-management.customer.erasure.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.rating.customer.erasure.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -2488,9 +2513,25 @@
       "arguments": {}
     },
     {
+      "source": "customer.events",
+      "vhost": "/",
+      "destination": "q.rating.customer.erasure",
+      "destination_type": "queue",
+      "routing_key": "evt.customer.deleted",
+      "arguments": {}
+    },
+    {
       "source": "q.order-management.customer.erasure.dlx",
       "vhost": "/",
       "destination": "q.order-management.customer.erasure.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "q.rating.customer.erasure.dlx",
+      "vhost": "/",
+      "destination": "q.rating.customer.erasure.dlq",
       "destination_type": "queue",
       "routing_key": "",
       "arguments": {}

@@ -693,6 +693,12 @@ for c in */; do
       grep -q 'name: RATING_URL$' "$tmp/rating.default.yaml" && fail "rating default renders RATING_URL"
       grep -q 'key: RATING_DB_URL$' < <(grep -A5 'name: DB_URL$' "$tmp/rating.default.yaml") || fail "rating DB_URL is not from RATING_DB_URL"
       grep -q 'key: RABBITMQ_URL$' < <(grep -A5 'name: RABBITMQ_URL$' "$tmp/rating.default.yaml") || fail "rating RABBITMQ_URL is not from the RABBITMQ_URL secret key"
+      # ERASURE_REF_KEY is always rendered, from the secret (the erasure consumer fails closed without it).
+      grep -q 'key: ERASURE_REF_KEY$' < <(grep -A5 'name: ERASURE_REF_KEY$' "$tmp/rating.default.yaml") || fail "rating ERASURE_REF_KEY is not from the ERASURE_REF_KEY secret key"
+      grep -q 'secretKeyRef:' < <(grep -A3 'name: ERASURE_REF_KEY$' "$tmp/rating.default.yaml") || fail "rating ERASURE_REF_KEY is not a secretKeyRef"
+      helm template r rating --set env.erasure.secretName=other --set env.erasure.secretKey=K >"$tmp/rating.erasure.yaml" || fail "rating env.erasure does not render"
+      grep -q 'name: other$' < <(grep -A5 'name: ERASURE_REF_KEY$' "$tmp/rating.erasure.yaml") || fail "rating env.erasure.secretName not used"
+      grep -q 'key: K$' < <(grep -A5 'name: ERASURE_REF_KEY$' "$tmp/rating.erasure.yaml") || fail "rating env.erasure.secretKey not used"
       helm template r rating --set env.authIssuerUrl=https://t.example/ --set env.authAudience=aud --set env.customerIdClaimKey=https://c.example/cid --set env.appEnv=production >"$tmp/rating.auth.yaml" || fail "rating settings do not render"
       [ "$(env_value "$tmp/rating.auth.yaml" AUTH_ISSUER_URL)" = https://t.example/ ] || fail "rating env.authIssuerUrl not rendered as AUTH_ISSUER_URL"
       [ "$(env_value "$tmp/rating.auth.yaml" AUTH_AUDIENCE)" = aud ] || fail "rating env.authAudience not rendered as AUTH_AUDIENCE"

@@ -22,6 +22,7 @@ import (
 	"tmf/pkg/apiauth"
 	"tmf/pkg/dbpool/gormpool"
 	"tmf/pkg/envconfig"
+	"tmf/pkg/erasure"
 	"tmf/pkg/health"
 	"tmf/pkg/httpport"
 	"tmf/pkg/outbox"
@@ -46,6 +47,12 @@ const (
 	// queue bound to its completed event (scripts/rabbitmq/definitions.json).
 	orderExchange = "ex.domain.order"
 	ratingQueue   = "q.rating"
+	// customerExchange is the exchange Customer Management publishes evt.customer.deleted to, and
+	// erasureQueue this service's own durable queue bound to it, with a dead-letter exchange and DLQ
+	// (docs/architecture/PERSONAL_DATA.md s.4.3; scripts/rabbitmq/definitions.json).
+	customerExchange   = "customer.events"
+	evtCustomerDeleted = "evt.customer.deleted"
+	erasureQueue       = "q.rating.customer.erasure"
 	// defaultOutboxRetention is how long a published outbox row is kept, unless
 	// RATING_OUTBOX_RETENTION says otherwise.
 	defaultOutboxRetention = 7 * 24 * time.Hour
@@ -92,7 +99,8 @@ func main() {
 
 // run wires the service and blocks until ctx is cancelled. It returns an error instead of
 // exiting so every startup failure path is testable. Configuration comes from the environment:
-// DB_URL and RABBITMQ_URL (both required), AUTH_ISSUER_URL and AUTH_AUDIENCE (both required, see
+// DB_URL and RABBITMQ_URL (both required), ERASURE_REF_KEY (required unless APP_ENV is dev, development,
+// test or local), AUTH_ISSUER_URL and AUTH_AUDIENCE (both required, see
 // pkg/apiauth: a service without them does not start), HTTP_PORT (default 8080) and the DB_* pool settings of
 // pkg/dbpool and RATING_OUTBOX_RETENTION (how long published outbox rows are kept, default 168h).
 // Optional: PRICING_URL (usage rating), ACCOUNT_PAYMENT_URL (billing account lookup) and
@@ -126,6 +134,13 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return err
 	}
 
+	// The erasure keys: without ERASURE_REF_KEY the service does not start, unless APP_ENV is one of
+	// dev, development, test or local (then the public development key is used and a warning logged).
+	erasureKeys, err := erasure.LoadConsumerKeys(getEnv)
+	if err != nil {
+		return err
+	}
+
 	db, err := gormpool.Open(gormPostgres.Open(dbURL), getEnv, repository.GormConfig())
 	if err != nil {
 		return fmt.Errorf("failed to connect to database: %w", err)
@@ -155,7 +170,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if err != nil {
 		return err
 	}
-	var opts []usecase.Option
+	opts := []usecase.Option{}
 	if resolver != nil {
 		opts = append(opts, usecase.WithAccounts(resolver))
 	}
@@ -166,7 +181,9 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if orderSrc != nil {
 		opts = append(opts, usecase.WithOrders(orderSrc))
 	}
-	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), pricer, publisher.NewOutboxPublisher(), opts...)
+	uc := usecase.New(repository.NewRepo(db, repository.WithErasureKeys(erasureKeys)), repository.NewTransactionManager(db),
+		pricer, publisher.NewOutboxPublisher(), opts...)
+	eraser := repository.NewEraser(db, erasureKeys, retention)
 	events := handler.NewEvents(uc)
 
 	// The consumer runs on the broker connection and dies with it: the supervisor builds it on the
@@ -180,7 +197,21 @@ func run(ctx context.Context, getEnv func(string) string) error {
 			_ = c.Close()
 			return nil, fmt.Errorf("failed to subscribe %s to %s: %w", ratingQueue, rabbitmq.EvtOrderManagementCompleted, err)
 		}
-		return func() { _ = c.Close() }, nil
+		stop := func() { _ = c.Close() }
+		// evt.customer.deleted: anonymise the customer's charges, redact the audit rows and scrub the
+		// outbox rows in one transaction. A malformed body is dead-lettered without retries, a
+		// database failure is retried.
+		ec, err := newConsumerFunc(conn, customerExchange, erasureQueue, rabbitmq.WithMessageTimeout(30*time.Second))
+		if err != nil {
+			stop()
+			return nil, fmt.Errorf("failed to create consumer %s: %w", erasureQueue, err)
+		}
+		if err := ec.Subscribe(evtCustomerDeleted, erasure.Handler(eraser.EraseCustomer)); err != nil {
+			_ = ec.Close()
+			stop()
+			return nil, fmt.Errorf("failed to subscribe %s to %s: %w", erasureQueue, evtCustomerDeleted, err)
+		}
+		return func() { _ = ec.Close(); stop() }, nil
 	}
 	conn, err := dialRabbit(rabbitURL)
 	if err != nil {

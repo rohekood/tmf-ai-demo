@@ -284,6 +284,8 @@ func writeFailure(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "badRequest", err.Error())
 	case errors.Is(err, domain.ErrUsageConflict):
 		writeError(w, http.StatusConflict, "conflict", err.Error())
+	case errors.Is(err, domain.ErrCustomerErased):
+		writeError(w, http.StatusConflict, "customerErased", err.Error())
 	case errors.Is(err, domain.ErrNoUsagePrice):
 		writeError(w, http.StatusUnprocessableEntity, "noUsagePrice", "the offering has no price for this usage type")
 	case errors.Is(err, domain.ErrPriceUnavailable):
