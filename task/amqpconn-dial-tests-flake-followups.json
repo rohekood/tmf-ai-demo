@@ -25,7 +25,7 @@
       "done": false
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T00:51:54Z",
@@ -33,5 +33,11 @@
       "decision": "Item 1 (roll-out to other services) is not implemented here; it is ticked with its deliverable being the new task amqp-broker-readiness-rollout, whose checklist names every file importing testcontainers-go/modules/rabbitmq outside services/qualification. Qualification's three suites use a per-package copy of awaitBroker. Item 4 stays unticked.",
       "rationale": "Rolling out touches ~30 services in flight in parallel and possibly pkg/ (sharedAreas), which needs its own non-parallel PR; scope for this task is services/qualification. Rejected: leaving item 1 unticked (would block closing the task for work tracked elsewhere) and adding a pkg/ helper now (shared area). Rejected: a shared helper between cmd/server and cmd/mock-gis, as _test.go code cannot be imported across packages. Item 4 is not ticked because no failing log was captured; the root cause is still inferred. The review estimated about 20 services; the import grep finds 27 service areas."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/amqpconn-dial-tests-flake-followups",
+    "pr_number": 1017,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1017",
+    "pushed_at": "2027-01-01T00:52:16Z"
+  }
 }
