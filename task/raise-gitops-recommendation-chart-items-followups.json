@@ -1,17 +1,13 @@
 {
-  "title": "Raise the Recommendation chart items on the tmf-gitops board",
-  "description": "releases/charts/recommendation and the tmf-platform umbrella wiring (recommendation.enabled, default false) landed in gap-025-recommendation-chart. Deploying it is configuration in the tmf-gitops repository, which this board must not edit (and which is on hold). This task tracks getting those items onto the tmf-gitops board as a PR there, not a change here. The service is stateless: no database, no queue of its own.",
+  "title": "Follow-ups from raise-gitops-recommendation-chart-items",
+  "description": "Follow-up of raise-gitops-recommendation-chart-items. Items 2-6 of that task are handed off here, carried verbatim and unticked, because their manifests are not on tmf-gitops main: the board task enable-recommendation (tmf-gitops PR #31) exists but the values, RabbitMQ permissions, Auth0 application and network-policy rules are still to be delivered, and no gitops PR for them is open. Corrections to the carried text are separate items at the end. tmf-ai-demo must not edit tmf-gitops; tick an item only when it is on tmf-gitops main.",
   "status": "open",
   "milestone": "M6",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
-    "gap-025-recommendation-chart"
+    "raise-gitops-recommendation-chart-items"
   ],
   "checklist": [
-    {
-      "step": "Open a PR on the tmf-gitops board adding a task for: the recommendation image (ghcr.io/rohekood/recommendation); the existing RABBITMQ_URL key of tmf-secrets (the key env.rabbitmq.secretKey reads); no database, no ERASURE_REF_KEY",
-      "done": true
-    },
     {
       "step": "Same tmf-gitops task: RabbitMQ user permissions. The service declares no queue, exchange or binding (nothing to add to the topology). Its broker user needs write permission on the exchanges catalog_events and customer.events (it publishes query.catalog.offering.list and query.catalog.category.list to the first, query.customer.get to the second; the existing catalog_rpc_queue and customer_rpc_queue bindings of scripts/rabbitmq/definitions.json answer them) and the right to consume with direct reply-to (the amq.rabbitmq.reply-to pseudo-queue, no queue to provision); product-catalog-management and customer-management must be running to answer. Verify the app user's permissions first (they are not declared in the topology operator's resources); set RABBITMQ_PASSIVE_DECLARE=true under recommendation.env.extra only if the user may not declare exchanges",
       "done": false
@@ -31,21 +27,27 @@
     {
       "step": "Link the tmf-gitops PR here and close this task when it is merged",
       "done": false
+    },
+    {
+      "step": "Correction to the carried items, which say 'tmf-secrets': the dev cluster uses per-service Secrets, so RABBITMQ_URL and RECOMMENDATION_CLIENT_SECRET live in the Secret recommendation-secrets (SOPS-encrypted in rainoko/enercon-gitops, never kubectl create), and env.secretName must be set to it; ERASURE_REF_KEY is not needed",
+      "done": false
+    },
+    {
+      "step": "Correction to the carried items: in dev the chart networkPolicy values stay off (dev-network-policies decision on tmf-gitops), so the network-policy items translate into rules for the recommendation pod in clusters/dev/release/infra/network-policies/tmf.yaml (RabbitMQ egress, HTTPS 443 egress to the issuer, egress to and ingress on product-inventory:8080) instead of networkPolicy.* values; the release name in dev is tmf-platform, so productInventory.url is http://tmf-platform-product-inventory:8080",
+      "done": false
+    },
+    {
+      "step": "Deliver the items above through the tmf-gitops task enable-recommendation (depends on enable-product-inventory; prerequisites: image recommendation-v* release in ghcr.io/rohekood/recommendation, the enercon Secret and image allow-list, broker user, Auth0 application) and verify each against tmf-gitops main before ticking it",
+      "done": false
     }
   ],
   "questions": [],
   "decisions": [
     {
-      "timestamp": "2026-12-30T11:42:00Z",
+      "timestamp": "2027-01-01T21:23:39Z",
       "recorded_by": "task-worker",
-      "decision": "Gitops items tracked as their own raise-gitops task, created by gap-025-recommendation-chart.",
-      "rationale": "This board must not edit tmf-gitops and the repository is on hold; same pattern as raise-gitops-order-decomposition-chart-items."
-    },
-    {
-      "timestamp": "2027-01-01T12:38:08Z",
-      "recorded_by": "raise-gitops triage agent",
-      "decision": "Checklist item 1 (open a PR on the tmf-gitops board adding a task) is delivered by the tmf-gitops board task enable-recommendation; the manifests and the remaining items stay open.",
-      "rationale": "Board policy (orchestrator ruling 2027-01-01): an item that literally asks for a gitops board task is delivered once that task exists on tmf-gitops main. Verified on tmf-gitops origin/main (ad359f5) on 2027-01-01: task/enable-recommendation.json was added by tmf-gitops PR #31 (merged 2026-12-31, commit edcf83f) and names this task in its description/folded list, covering the content of the item. Every other checklist item asks for manifests, secrets or a merged PR and stays unticked until those are on tmf-gitops main, so this task stays open."
+      "decision": "Carries items 2-6 of raise-gitops-recommendation-chart-items verbatim and unticked, with corrections as separate items.",
+      "rationale": "See the decisions of the parent task: the deliverables are not on tmf-gitops main (checked origin/main 11f95f6 and open PRs 2027-01-01). Rejected: a new tmf-gitops task, which would duplicate enable-recommendation."
     }
   ]
 }
