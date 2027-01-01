@@ -1,0 +1,57 @@
+{
+  "title": "Follow-ups from raise-gitops-service-activation-chart-items",
+  "description": "Follow-up of raise-gitops-service-activation-chart-items (items 2-5 are handed off here as MOVED, in full and unticked, with the parent's original wording). The Service Activation items are on the tmf-gitops board as enable-service-activation (tmf-gitops PR #31), but none of the manifests are on tmf-gitops main (checked 2027-01-01: no clusters/dev/release/rabbitmq/service-activation, no clusters/dev/images/service-activation, no service-activation values, no service-activation network-policy rules). The gitops dev cluster and the current chart differ from the wording of several parent items; those corrections are separate items 5-9 below, and the carried items 1-4 are unchanged. Each item is delivered only when it is on tmf-gitops main.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "raise-gitops-service-activation-chart-items"
+  ],
+  "checklist": [
+    {
+      "step": "Same tmf-gitops task: the RabbitMQ topology as in scripts/rabbitmq/definitions.json: fanout exchange q.service.activation.dlx, queue q.service.activation (x-dead-letter-exchange q.service.activation.dlx) and queue q.service.activation.dlq, bindings ex.domain.service -> q.service.activation for cmd.service.activation.create and cmd.service.deactivation.create, and q.service.activation.dlx -> q.service.activation.dlq (ex.domain.service itself already exists there); set RABBITMQ_PASSIVE_DECLARE=true under service-activation.env.extra; run scripts/check-rabbitmq-gitops-sync.sh against the gitops checkout and make it clean",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: service-activation.enabled=true in clusters/dev/release/apps/tmf-platform.yaml with service-activation.env.authIssuerUrl and authAudience (the umbrella refuses to render without them) and optionally env.appEnv and env.outboxRetention; leave env.mockNms.* empty (test hooks). The only network adapter is the mock NMS and the service does not refuse it in production, so enabling it activates nothing on a real network; Auth0 scopes serviceactivation:read:any and servicetest:read:any for operators (no customer claim, no service identity: no service calls the API)",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task, when networkPolicy is enabled in the cluster: pin networkPolicy.egress.postgres.to and rabbitmq.to (ipBlock) and list any HTTP caller under service-activation.networkPolicy.ingress.from. No ingress or route for service-activation",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    },
+    {
+      "step": "Correction to the RabbitMQ item: ex.domain.service does not yet exist on tmf-gitops main; it is created by enable-service-catalog (clusters/dev/release/rabbitmq/service-catalog/exchanges.yaml, tmf-gitops PR #33, open). The service-activation queue bindings need it, so enable-service-activation stays blocked until that PR is merged, and scripts/check-rabbitmq-gitops-sync.sh must be clean for q.service.activation, q.service.activation.dlx and q.service.activation.dlq",
+      "done": false
+    },
+    {
+      "step": "Correction to the secrets item: in the dev cluster the Secret is service-activation-secrets (env.secretName) with keys SERVICE_ACTIVATION_DB_URL and RABBITMQ_URL, not tmf-secrets, delivered through SOPS in rainoko/enercon-gitops as in enable-service-activation. scripts/db-init.sql only runs CREATE DATABASE tmf_service_activation_db and creates no role, so the database role is created gitops-side",
+      "done": false
+    },
+    {
+      "step": "Correction to the values item: the chart networkPolicy values stay off in dev, so the Postgres, broker and Auth0 (HTTPS 443) egress rules for service-activation go in clusters/dev/release/infra/network-policies/tmf.yaml, as enable-service-activation states; there is no in-cluster HTTP caller",
+      "done": false
+    },
+    {
+      "step": "Correction to the values item: the mock NMS is no longer the only network adapter; releases/charts/service-activation/values.yaml has an HTTP NMS adapter that is off by default (service-activation.nms.url empty = the mock NMS). Leave nms.* empty in dev so enabling the service still activates nothing on a real network; if a real NMS is ever configured, nms.url plus a templates file, the bearer token as an existing Secret (nms.token.secretName, key SERVICE_ACTIVATION_NMS_TOKEN, SOPS in rainoko/enercon-gitops) and the egress rule for the NMS in tmf.yaml are needed",
+      "done": false
+    },
+    {
+      "step": "Refresh the stale wording in tmf-gitops task/enable-service-activation.json (image precondition item): it says tmf-ai-demo has no service-activation CI workflow, but .github/workflows/service-activation-ci.yml has a build-and-push job; the precondition is still unmet only because no service-activation-v* tag exists (git tag -l 'service-activation*' is empty), so a first release tag service-activation-v1.0.0 must be cut per docs/RELEASING.md before the image policy can resolve",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:25:55Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 1-4 carried verbatim and unticked from items 2-5 of raise-gitops-service-activation-chart-items; the corrections are separate items 5-9.",
+      "rationale": "docs/TASK_BOARD_CONVENTIONS.md: a MOVED item keeps its full original text and scope on the receiving task. Items that are stale for the dev cluster or the current chart (ex.domain.service existence, tmf-secrets, chart networkPolicy values, the mock NMS being the only adapter, the gitops image-precondition wording) get their own checkable items rather than a reworded carried item."
+    }
+  ]
+}
