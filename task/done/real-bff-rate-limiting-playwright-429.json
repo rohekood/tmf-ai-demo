@@ -44,5 +44,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Ran node smoke/rate-limit.mjs 3 times: both scenarios pass each time (2 attempts with >=1s Retry-After wait then list shown; 4 attempts then 'Could not load customers. Please try again.' + Retry button, no Axios/429 text). Screenshots reviewed. CI green at 03b8869c incl. Self-service UI. Checklist says 'Playwright test'; repo has no Playwright test runner, its Playwright checks are manual smoke scripts (smoke/run.mjs, yarn smoke) and CI wiring is tracked in coverage-100-demo-ui-followups-smoke-wiring (human-merge path), so the script matches repo convention. Follow-ups filed for package.json script and CI wiring."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T20:56:52Z",
+    "verdict": "merge",
+    "notes": "Re-ran node smoke/rate-limit.mjs (both scenarios ok: 2 attempts with >=1s Retry-After wait then list shown; 4 attempts then 'Could not load customers. Please try again.' + Retry button); viewed both screenshots. yarn lint exit 0, tsc -b exit 0, validate-task-board clean. Read smoke/rate-limit.mjs and README diff; manual Playwright smoke script matches repo convention (smoke/run.mjs, no Playwright test runner), CI wiring tracked in the -followups task. Diff since 03b8869c is task JSON only; only this task's own files and its followups task touched, no other checklist edited."
   }
 }
