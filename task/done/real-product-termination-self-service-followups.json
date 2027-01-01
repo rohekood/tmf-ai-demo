@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-product-termination-self-service review",
   "description": "Non-blocking findings of the review of PR #870 (parent task real-product-termination-self-service).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/self-service",
   "depends_on": [
@@ -51,11 +51,17 @@
       "rationale": "Never edit another task's checklist; nothing open remains to close or fold."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/real-product-termination-self-service-followups",
     "pr_number": 1104,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1104",
     "pushed_at": "2027-01-01T13:50:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T15:30:28Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1104",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Wording matches owner decision 2026-12-28 and current billing behaviour; CI (Self-service UI: lint, build, vitest, 100% gate) green at ae1867c6; end-product-confirm smoke passed locally and the screenshot shows the new text. owner-auth0-bff-m2m-order-create-any is well-formed and depends on this task; items 3 and 4 claims verified (ci.yml module matrix includes services/self-service/bff; credit-text task closed in done/). No other task checklist edited. Non-blocking findings tracked in real-product-termination-self-service-followups-followups."
   }
 }
