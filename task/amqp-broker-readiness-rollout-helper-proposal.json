@@ -29,5 +29,11 @@
       "rationale": "TMF has no bearing on test helpers, so this is an engineering call. A pkg/ helper would need its own non-parallel PR in a shared area (pkg/ is in flight) and couple 27 services to one change; the rollout names services/qualification as its reference implementation, itself a per-service copy; an internal/testutil package would ship test code in a production module under the 100% coverage gate; the helper is about 10 lines (poll amqp.Dial). Rejected: shared pkg/rabbitmq helper (the existing pkg/rabbitmq/rabbittest is a candidate home but adds a cross-service dependency and a shared-area PR for 10 lines). The rollout task's own decision record and checklist item are not edited here (another task's checklist); items 1 and 2 are handed off to it as MOVED and stay unticked."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/amqp-broker-readiness-rollout-helper-proposal",
+    "pr_number": 1261,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1261",
+    "pushed_at": "2027-01-01T23:59:31Z"
+  }
 }
