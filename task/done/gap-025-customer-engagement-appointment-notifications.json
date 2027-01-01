@@ -79,5 +79,10 @@
       }
     ],
     "notes": "Ran locally: full customer-engagement tests with -race -p 1 (cmd/server real-broker e2e and repository migration tests included) pass; coverage gate 100%; golangci-lint 0 issues; go vet, gofmt, check-modules-standalone, check-rabbitmq-gitops-sync pass. Compose smoke (customer-engagement with postgres, rabbitmq from definitions.json): consumer starts on the provisioned queue, booked plus completed redelivered twice gave exactly one message each, customerless event logged at Warn and dropped, bad id dead-lettered to the dlq. Item 3 ticked: proven by this run. Decisions match TMF646/TMF681 intent; event field names verified against services/appointment publisher."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T22:08:34Z",
+    "verdict": "merge",
+    "notes": "Re-ran with TESTCONTAINERS_HOST_OVERRIDE: go test -race -p 1 ./... in services/customer-engagement passes (cmd/server real-broker e2e and repository migration tests included); coverage-gate.sh go for services/customer-engagement 100% (one earlier gate run failed cmd/server at 181s while the host was loaded by other agents; two reruns passed at 100%); golangci-lint 0 issues; board validator clean. Read the diff: migration 000010 (expand-only up with lock_timeout, LOSSY down), customer resolution and ValidOrderRef guard, consumer gated on ENGAGEMENT_APPOINTMENT_QUEUE, definitions.json additive block, compose env. Decisions append-only (worker's last decision saying item 3 unticked is superseded by the reviewer's compose smoke; timestamps 21:39 < pushed 21:40:54 < reviewed 21:57:57). Follow-ups: mutation-test task and raise-gitops topology task are well formed. Compose smoke not re-run: the reviewer's claims match the code paths and the real-broker e2e tests that I ran."
   }
 }
