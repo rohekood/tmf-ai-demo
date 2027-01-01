@@ -1,0 +1,22 @@
+{
+  "title": "Follow-ups from gap-025-resource-allocation-delete-action-followups-followups review",
+  "description": "Hand-off from item 1 of gap-025-resource-allocation-delete-action-followups-followups (PR #1235). The deploy-order sentence sits in the description of task/raise-gitops-resource-inventory-chart-items.json; it must reach the tmf-gitops PR when that task runs.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/resource-allocation",
+  "depends_on": [
+    "gap-025-resource-allocation-delete-action-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "The PR added a deploy-order sentence to the description of task/raise-gitops-resource-inventory-chart-items.json, an unrelated task; prefer that a task's own agent carries such a note as a checklist item or decision. Verify the sentence is carried into the tmf-gitops PR when that task runs, and do not repeat the practice",
+      "done": false
+    },
+    {
+      "step": "The check happens when raise-gitops-resource-inventory-chart-items raises its tmf-gitops PR: confirm that PR carries the deploy-order sentence",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

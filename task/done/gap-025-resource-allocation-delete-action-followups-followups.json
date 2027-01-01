@@ -1,0 +1,59 @@
+{
+  "title": "Follow-ups from gap-025-resource-allocation-delete-action-followups review",
+  "description": "Non-blocking finding from the review of PR #1060 (https://github.com/rohekood/tmf-ai-demo/pull/1060), parent task gap-025-resource-allocation-delete-action-followups. The wfm.md citation drift on main is tracked by fix-wfm-doc-citation-drift (PR #1064).",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/resource-allocation",
+  "depends_on": [
+    "gap-025-resource-allocation-delete-action-followups"
+  ],
+  "checklist": [
+    {
+      "step": "MOVED to gap-025-resource-allocation-delete-action-followups-followups-followups: The PR added a deploy-order sentence to the description of task/raise-gitops-resource-inventory-chart-items.json, an unrelated task; prefer that a task's own agent carries such a note as a checklist item or decision. Verify the sentence is carried into the tmf-gitops PR when that task runs, and do not repeat the practice",
+      "done": true
+    },
+    {
+      "step": "TestMigrate_TheCancelledCheckIsAddedNotValid (services/resource-allocation/internal/adapter/repository/migrate_test.go) passes when NOT VALID is dropped from 000007 alone, because it reads the state through the 000008 down file; make it check 000007's own effect (e.g. migrate to version 7 only and assert convalidated = false) so that mutation fails it directly",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:40:49Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 (deploy-order sentence in raise-gitops-resource-inventory-chart-items): left that task's file untouched. The sentence is present in its description, which the agent raising the tmf-gitops PR reads; I did not move it into that task's checklist because another task's checklist is not edited from here. The later check that the tmf-gitops PR carries it belongs to that task's reviewer.",
+      "rationale": "Rejected editing the other task's checklist (forbidden) and rejected deleting the sentence (it would lose the deploy order, which docs/RELEASING.md section 5 requires). No TMF spec applies."
+    },
+    {
+      "timestamp": "2027-01-01T21:40:49Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2: the test now migrates to 000006 and runs only 000007 (Steps +1) before asserting convalidated = false, so dropping NOT VALID from 000007 alone fails it directly.",
+      "rationale": "Rejected reading state after 000008's down file, which re-adds the constraint NOT VALID itself. Not run locally: containers fail with the podman keyring quota error; CI Go (resource-allocation) is the test record."
+    },
+    {
+      "timestamp": "2027-01-01T21:41:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 handed off to new task gap-025-resource-allocation-delete-action-followups-followups-followups (depends_on this task), carrying the original text unticked plus a separate item for the check when raise-gitops-resource-inventory-chart-items raises its tmf-gitops PR. Item 1 stays ticked here as a hand-off.",
+      "rationale": "Coordinator instruction: the check cannot be delivered now, so it must not be ticked as delivered; a follow-up task holds it. Rejected editing the other task's checklist."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-resource-allocation-delete-action-followups-followups",
+    "pr_number": 1235,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1235",
+    "pushed_at": "2027-01-01T21:40:57Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T22:12:36Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1235",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Ran locally (containers up): services/resource-allocation go test -race -p 1 -count=1 ./... all ok; coverage gate 100%; golangci-lint 0 issues; gofmt/vet clean; board validator clean. Mutation: removing NOT VALID from 000007 up.sql alone fails TestMigrate_TheCancelledCheckIsAddedNotValid (convalidated should be false); reverted. Item 1 MOVED verbatim and unticked to gap-025-resource-allocation-delete-action-followups-followups-followups, plus a separate check item. No visible surface, no smoke."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T22:21:29Z",
+    "verdict": "merge",
+    "notes": "Re-ran with containers: go test -race -p 1 -count=1 ./... in services/resource-allocation all ok; coverage gate 100%; golangci-lint 0 issues; board validator clean. Mutation (NOT VALID dropped from 000007 up) fails TestMigrate_TheCancelledCheckIsAddedNotValid at migrate_test.go:190; reverted. Item 2 met as worded (migrates to 6 then steps +1 only). Item 1 MOVED verbatim and unticked to the -followups-followups-followups task, plus a separate check item. Decisions append-only with timestamps before reviewed_at."
+  }
+}
