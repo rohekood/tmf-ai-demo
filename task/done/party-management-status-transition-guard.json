@@ -79,6 +79,12 @@
       "recorded_by": "task-worker",
       "decision": "Normalise the search status filter in Go (domain.CanonicalStatus in SearchParties), SQL stays parties.status = ?; unknown statuses are matched as sent (no validation error, finds nothing, as before).",
       "rationale": "Keeps any index on status usable and reuses the write path's case-insensitive matching over the known statuses. Rejected LOWER(parties.status) = LOWER(?): defeats an index on status and there is no reason the Go mapping cannot work. Rejected 422 on unknown filter values: the API never validated filters and existing behaviour is kept."
+    },
+    {
+      "timestamp": "2027-01-01T07:12:00Z",
+      "recorded_by": "pr-decision",
+      "decision": "SUPERSEDES the rationale of the decision 'The status is matched case-insensitively and normalised...' on one point: the search status filter no longer matches exactly; it is normalised via domain.CanonicalStatus (see the decision of 2027-01-01T06:01:18Z), so ?status=deceased and ?status=Deceased both find the stored Deceased.",
+      "rationale": "Keeps the task record accurate at merge; decisions are append-only so the earlier entry is left unchanged."
     }
   ],
   "git": {
@@ -93,5 +99,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 3: CanonicalStatus normalises the SearchParties status filter (single status read path in party-management; the RabbitMQ search handler passes the criterion to SearchParties). Union of both party types' vocabularies has one spelling per word, so no cross-type mis-mapping. Mutation (raw value instead of CanonicalStatus) fails TestSearchParties_StatusFilterIsCaseInsensitive, reverted. Party-management tests with -race all packages ok, coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone clean; CI summary pass. Non-blocking: follow-ups file."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T07:44:40Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff (guard on update/patch, per-type TMF632 values, normalisation, erasure 409, CanonicalStatus in search). Re-ran party-management tests -race all packages ok, coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone clean. Own mutation (search uses raw value instead of CanonicalStatus) fails TestSearchParties_StatusFilterIsCaseInsensitive, reverted. Stale decision about exact-match search: appended a superseding decision and removed that item from the followups file. CI summary and all jobs pass on the head."
   }
 }

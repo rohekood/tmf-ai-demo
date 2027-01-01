@@ -13,10 +13,6 @@
       "done": false
     },
     {
-      "step": "Decision record 'The status is matched case-insensitively...' (party-management-status-transition-guard.json) still says search status filter matches exactly; stale since the search filter is normalised via domain.CanonicalStatus. Decisions are append-only, so add a superseding note rather than editing, or leave as historical.",
-      "done": false
-    },
-    {
       "step": "Check other services' status filters on party lists (BFF /api/parties passthrough, self-service UI status filter options) send values CanonicalStatus understands (TMF632 lower case or stored capitalised); the filter now accepts both.",
       "done": false
     }
