@@ -59,6 +59,10 @@
     {
       "step": "Correction (f): link the tmf-gitops enable-geo-address PR (the PR that delivers the geo-address manifests) here and close this task when it is merged to tmf-gitops main",
       "done": false
+    },
+    {
+      "step": "Review note (non-blocking): the first decision of this task says the seven items carry corrected wording, and its timestamp (21:25:03Z) precedes the second decision (21:22:37Z). The second decision supersedes the first (originals are verbatim, corrections (a) to (f) are separate items); keep that in mind when reading the decisions, and record any later decision with a timestamp after both",
+      "done": false
     }
   ],
   "questions": [],

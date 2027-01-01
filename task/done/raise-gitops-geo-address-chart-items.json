@@ -1,7 +1,7 @@
 {
   "title": "Raise the Geographic Address deployment items on the tmf-gitops board",
   "description": "services/geo-address and releases/charts/geo-address exist (gap-025-geo-address-chart) and the umbrella has geo-address.enabled: false. Deploying it is configuration in the tmf-gitops repository, which this board must not edit (and whose work is on hold). This task tracks getting these items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here. geo-address replaces mock-gis: the cluster must not run both.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -64,7 +64,6 @@
       "rationale": "Checked code and charts: no gap found beyond the wording drift above. The Secret, queue-argument and strict-default items are already tracked by raise-gitops-geo-address-id-key-secret, raise-gitops-geo-address-rpc-queue-ttl and raise-gitops-geo-address-strict-default; the follow-up references them rather than duplicating their scope."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/raise-gitops-geo-address-chart-items",
     "pr_number": 1200,
@@ -72,16 +71,10 @@
     "pushed_at": "2027-01-01T21:30:00Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T21:21:28Z",
+    "reviewed_at": "2027-01-01T21:23:38Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1200",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Follow-up replaces the wording of all 7 MOVED items (Secret name, queue args, strict default, netpol via tmf.yaml, RABBITMQ_PASSIVE_DECLARE, env.secretName) instead of carrying each original item verbatim and unticked. Carry the 7 originals exactly as in the parent (without the MOVED prefix) and put every correction in SEPARATE new items: (a) Secret geo-address-secrets via SOPS in rainoko/enercon-gitops replaces tmf-secrets, with env.secretName; (b) q.geo.address.rpc x-message-ttl 15000, q.geo.address.rpc.dlq x-max-length 1000, dev Queue objects under clusters/dev/release/rabbitmq/geo-address/; (c) RABBITMQ_PASSIVE_DECLARE=true under env.extra, mock-gis stays off with no values to remove; (d) GEO_GAZETTEER_STRICT defaults to true so an empty gazetteer means out of footprint; (e) dev netpol via allow-rabbitmq-egress/allow-postgres-egress in clusters/dev/release/infra/network-policies/tmf.yaml, chart networkPolicy stays off; (f) link item points at enable-geo-address PR.",
-        "file": "task/raise-gitops-geo-address-chart-items-followups.json",
-        "line": 1
-      }
-    ],
-    "notes": "Parent task is correct: 7 items verbatim with only the MOVED prefix, decisions append-only, no other task edited, diff is two task files. All factual claims in the decisions verified (geo-address-secrets in tmf-gitops enable-geo-address; definitions.json queue args; env.secretName and gazetteerStrict true in chart; RABBITMQ_PASSIVE_DECLARE used by every deployed service in tmf-platform.yaml; dev netpol in tmf.yaml, no geo-address manifest on gitops main, PR #31 commit edcf83f). Only the follow-up wording is blocking."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review at ed0f4109. Parent: 7 items are verbatim with only the MOVED prefix, ticked with decisions; original decision kept (append-only). Follow-up: the 7 originals are verbatim and unticked (checked programmatically vs origin/main), corrections (a)-(f) are separate items, including GEO_GAZETTEER_STRICT default true. Decision claims verified on tmf-gitops main: task/enable-geo-address.json exists and no geo-address manifest is deployed. Diff is only these two task files; no other checklist edited; no duplicate gitops task or PR. One non-blocking item (decision order/wording) added to the follow-up."
   }
 }
