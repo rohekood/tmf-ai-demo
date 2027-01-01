@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-028-mock-images-ci review",
   "description": "Non-blocking findings from the review of gap-028-mock-images-ci (PR https://github.com/rohekood/tmf-ai-demo/pull/1078).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": ".github/workflows",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T15:08:13Z",
@@ -47,5 +46,12 @@
     "pr_number": 1119,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1119",
     "pushed_at": "2027-01-01T15:08:50Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T16:20:02Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1119",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Accepted. PR runs skip ghcr login, push:false, no secret use; other callers have no pull_request trigger; all six SHA pins verified against tags (semantic-release-action pin is v8.1.4, tip of v8 branch); docs match behaviour; CI incl. Workflow lint and both mock build jobs green at 4debe041. Non-blocking items tracked in gap-028-mock-images-ci-followups-followups."
   }
 }
