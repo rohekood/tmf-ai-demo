@@ -1,0 +1,66 @@
+{
+  "title": "Follow-ups from gap-025-customer-engagement-api-auth-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-025-customer-engagement-api-auth-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/996).",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/customer-engagement",
+  "depends_on": [
+    "gap-025-customer-engagement-api-auth-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "The trigger function canonicalise_customer_id() pins search_path to pg_catalog, pg_temp and calls the hard-coded public.canonical_customer_id (same as credit-check 000007 on main). PR #988 (agreement 000009) instead pins pg_catalog, <schema canonical_customer_id lives in, read from the catalog>, pg_temp so a deployment not using the public schema keeps working. Align customer-engagement (and credit-check) with that pattern once #988 is merged, in a migration 000009 (CREATE OR REPLACE of the trigger function only)",
+      "done": true
+    },
+    {
+      "step": "The operator procedure for the failing path of migration 000008 (a redemption reference under two spellings of one customer makes the migration raise, and so the service not start) is only 'resolve them by hand'. Add a short runbook section (which rows to look at: SELECT customer_id, reference, id, points, created_at FROM loyalty_transactions GROUP BY canonical_customer_id(customer_id), reference; what to do: decide which row is the real redemption, delete or re-reference the other and correct the balance in loyalty_accounts, via a reviewed script, never in the app) and link it from the migration header and services/customer-engagement/docs/ARCHITECTURE.md",
+      "done": true
+    },
+    {
+      "step": "The merged loyalty_accounts rows are deleted and re-inserted with the audit trigger disabled, so audit.logged_actions has no record of the merge itself (the surviving id keeps its history, the merged-away account ids keep theirs, only rewritten to the canonical customer id). Note in the migration header or ARCHITECTURE.md that the merge is not audited, or write one explicit audit row per merged account",
+      "done": true
+    },
+    {
+      "step": "Migration 000008 takes SHARE ROW EXCLUSIVE locks on five tables in sequence (disable triggers, then re-enable, then create triggers) with a 5s lock_timeout, while the app's accrual transaction touches loyalty_accounts, loyalty_accruals and loyalty_transactions in its own order; a lock wait during a rolling deploy fails the migration (retried on the next start) rather than deadlocking forever. Acceptable, but add the maintenance-window note to the runbook: stop consumers of the order and bill events before applying, and check the retry on the next pod start",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T22:46:32Z",
+      "recorded_by": "task-worker",
+      "decision": "Migration 000009 for customer-engagement copies agreement 000009 (schema read from the catalog, pin pg_catalog, <schema>, pg_temp, SET LOCAL lock_timeout); body calls canonical_customer_id unqualified. Down restores 000008's function. credit-check is not touched (other service): needs its own follow-up task.",
+      "rationale": "Area limited to services/customer-engagement. Rejected hard-coding public (the point of the item)."
+    },
+    {
+      "timestamp": "2026-12-31T22:46:32Z",
+      "recorded_by": "task-worker",
+      "decision": "The loyalty_accounts merge is documented as not audited (migration 000008 header and ARCHITECTURE.md 8.1), no explicit audit row written.",
+      "rationale": "An audit row per merged account would have to be written by hand into audit.logged_actions in an already-applied migration (000008 cannot be changed safely for deployed databases, a new migration cannot know which accounts were merged), and the history of both ids is kept. Documenting is accurate and cheap."
+    },
+    {
+      "timestamp": "2026-12-31T23:01:30Z",
+      "recorded_by": "pr-reviewer",
+      "decision": "Checklist item 1 named customer-engagement and credit-check; this PR aligns customer-engagement only. Accepted with the credit-check half split into the open task gap-025-credit-check-canonicalise-search-path-pin (area services/credit-check, depends on this task).",
+      "rationale": "Area of this task is services/customer-engagement; ticking item 1 without that follow-up would have dropped the credit-check half."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-customer-engagement-api-auth-followups-followups-followups",
+    "pr_number": 1004,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1004",
+    "pushed_at": "2026-12-31T22:47:03Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T23:01:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1004",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Mutation check: with the pin removed and the pin-text assertion deleted, the hostile-schema insert stores 'hijacked' and the test fails, so the behavioural half is not vacuous. Down migration matches 000008's function exactly. Customer-engagement tests (-race), coverage gate 100%, golangci-lint, go vet, check-modules-standalone all pass; CI summary passed. No visible surface. Non-blocking findings: gap-025-customer-engagement-api-auth-followups-followups-followups-followups (runbook sign of the balance correction, approximate fallback); credit-check half: gap-025-credit-check-canonicalise-search-path-pin."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T23:41:17Z",
+    "verdict": "merge",
+    "notes": "Re-ran customer-engagement tests (-race -p 1, all packages ok), coverage gate 100%, golangci-lint 0 issues, check-modules-standalone, validate-task-board clean; CI green incl. CI summary. Read full diff. Reproduced the mutation: pin removed plus pin-text assertion and proconfig scan removed makes the hostile-schema insert store 'hijacked' (behavioural half can fail). Credit-check half of item 1 is honestly split into open task gap-025-credit-check-canonicalise-search-path-pin with a decision. Balance-correction wording in section 8.1 lacks an explicit sign but states the invariant (balance stays the sum of the signed ledger; redemptions are negative), requires backup and a reviewed reversible script by a person, never the app; the sign worked example is tracked in the open follow-up task gap-025-customer-engagement-api-auth-followups-followups-followups-followups, so non-blocking."
+  }
+}

@@ -43,6 +43,10 @@ func TestMigrations_DownAndUpAgain(t *testing.T) {
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
 	require.NoError(t, repository.Steps(url, -1))
+	var pinned int64
+	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM pg_proc WHERE proname = 'canonicalise_customer_id' AND proconfig::text LIKE '%public%'`).Scan(&pinned).Error)
+	assert.Zero(t, pinned, "the search_path pin migration is reverted on its own: the function is back to 000008's")
+	require.NoError(t, repository.Steps(url, -1))
 	var triggers int64
 	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM pg_trigger WHERE tgname = 'a_canonical_customer_id'`).Scan(&triggers).Error)
 	assert.Zero(t, triggers, "the canonical customer id migration is reverted on its own")
@@ -223,7 +227,7 @@ func TestMessageTable_HoldsExactlyOneSubjectAndMigration6DropsBillMessagesOnTheW
 	require.NoError(t, insert(o, ""))
 	require.NoError(t, insert("", b))
 
-	require.NoError(t, repository.Steps(url, -3), "the canonical ids migration, the dead-lettered completions one, then the bill messages one")
+	require.NoError(t, repository.Steps(url, -4), "the search_path pin, the canonical ids migration, the dead-lettered completions one, then the bill messages one")
 	var n int64
 	require.NoError(t, db.Raw(`SELECT count(*) FROM communication_messages`).Scan(&n).Error)
 	assert.EqualValues(t, 1, n, "only the order message is left: order_id is NOT NULL again")

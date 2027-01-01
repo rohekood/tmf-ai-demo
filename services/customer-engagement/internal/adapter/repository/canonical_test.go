@@ -154,3 +154,32 @@ func TestMigration_RefusesADuplicateRedemptionReference(t *testing.T) {
 	assert.NotContains(t, err.Error(), "duplicate key")
 	assert.EqualValues(t, 1, scalar(t, db, `SELECT count(*) FROM loyalty_transactions WHERE customer_id = ?`, canonUpper), "nothing was rewritten")
 }
+
+// Migration 000009: the trigger function runs with the search_path pinned to pg_catalog, the schema of
+// canonical_customer_id and pg_temp, so a same-named function in a schema the session puts first is
+// not called. The hostile function would store a marker instead of the canonical id.
+func TestMigration000009_TriggerIgnoresAHostileSearchPath(t *testing.T) {
+	url := newDatabaseURL(t)
+	require.NoError(t, repository.Migrate(url))
+	db := openDB(t, url)
+	require.NoError(t, db.Exec(`CREATE SCHEMA hostile`).Error)
+	require.NoError(t, db.Exec(`CREATE FUNCTION hostile.canonical_customer_id(id text) RETURNS text LANGUAGE sql AS $$ SELECT 'hijacked' $$`).Error)
+	var cfg []string
+	require.NoError(t, db.Raw(`SELECT proconfig FROM pg_proc WHERE proname = 'canonicalise_customer_id'`).Scan(&cfg).Error)
+	assert.Contains(t, strings.Join(cfg, ","), "search_path=pg_catalog, public, pg_temp")
+
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	conn, err := sqlDB.Conn(t.Context())
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	_, err = conn.ExecContext(t.Context(), `SET search_path = hostile, public`)
+	require.NoError(t, err)
+	id := uuid.NewString()
+	_, err = conn.ExecContext(t.Context(), `INSERT INTO loyalty_accounts (id, customer_id, balance) VALUES ($1, $2, 1)`, id, canonUpper)
+	require.NoError(t, err)
+
+	var stored string
+	require.NoError(t, conn.QueryRowContext(t.Context(), `SELECT customer_id FROM public.loyalty_accounts WHERE id = $1`, id).Scan(&stored))
+	assert.Equal(t, canonLower, stored, "the trigger called the real function, not the one first on the path")
+}

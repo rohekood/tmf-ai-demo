@@ -15,7 +15,8 @@
 -- balances, the latest updated_at; the points ledger loyalty_transactions is untouched, so the balance
 -- stays the sum of it). loyalty_transactions is unique per customer and reference: the same
 -- redemption reference under two spellings of one customer cannot be merged (it spent twice), so the
--- migration fails with a message for an operator to resolve by hand. The others carry no unique key on
+-- migration fails with a message for an operator to resolve by hand (procedure: docs/ARCHITECTURE.md
+-- section 8.1). The others carry no unique key on
 -- the customer and are only renamed.
 --
 -- Irreversible data change (MIGRATIONS.md s.3): deploy in a maintenance window agreed with the owner,
@@ -27,7 +28,13 @@
 -- again) and the audit copies are rewritten in place instead, so audit.redact_subject-style matching on
 -- the exact id finds them. ALTER TABLE ... DISABLE TRIGGER takes a SHARE ROW EXCLUSIVE lock on the
 -- tables for the whole transaction, and the audit UPDATEs scan audit.logged_actions once each (no
--- index on table_name): measure on a realistic volume before the maintenance window.
+-- index on table_name): measure on a realistic volume before the maintenance window. Lock order, the
+-- maintenance window and the retry: docs/ARCHITECTURE.md section 8.1.
+--
+-- The merge of the loyalty_accounts rows is not itself audited: the rows are deleted and re-inserted
+-- with the audit trigger off, so audit.logged_actions holds no row saying "accounts A and B were merged".
+-- The history of the surviving id and of each merged-away id is kept (only rewritten to the canonical
+-- customer id); the merge is recorded here and in docs/ARCHITECTURE.md section 8.1 instead.
 
 -- Fail fast instead of stalling every replica's startup behind a long transaction (MIGRATIONS.md s.3).
 SET LOCAL lock_timeout = '5s';
