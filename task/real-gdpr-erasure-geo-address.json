@@ -31,7 +31,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T12:52:30Z",
@@ -63,5 +63,11 @@
       "decision": "Retention item is satisfied by the merged #1063 (GEO_ADDRESS_RETENTION_DAYS, default 365, covers the register, stored validations and checks); no code change for it.",
       "rationale": "Owner decision: 365 days; the task only needed to confirm and document it in PERSONAL_DATA.md 3.8 and the service ARCHITECTURE.md."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-geo-address",
+    "pr_number": 1086,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1086",
+    "pushed_at": "2027-01-01T12:58:00Z"
+  }
 }
