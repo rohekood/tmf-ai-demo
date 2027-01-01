@@ -1,0 +1,67 @@
+{
+  "title": "Raise the BFF to Order Management wiring items on the tmf-gitops board",
+  "description": "releases/charts/bff now has env.orderManagement and the order-management chart has networkPolicy.ingress.bffPods (gap-008-bff-order-read-chart-wiring). Configuring them in the cluster is in the tmf-gitops repository, which this board must not edit; this task tracks getting the items onto the tmf-gitops board (a task file there, done through its own pipeline).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-008-bff-order-read-chart-wiring"
+  ],
+  "checklist": [
+    {
+      "step": "MOVED to raise-gitops-bff-order-management-wiring-items-followups: Open a PR on the tmf-gitops board for: Auth0 machine-to-machine application for the BFF allowed only order:read:any and order:cancel:any on the Order Management API audience (it may be the same application as the BFF's appointment client if the audience matches)",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-bff-order-management-wiring-items-followups: Same tmf-gitops task: secret key ORDER_MANAGEMENT_CLIENT_SECRET in tmf-secrets (the key bff env.orderManagement.clientSecretKey reads)",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-bff-order-management-wiring-items-followups: Same tmf-gitops task: values in clusters/dev/release/apps/tmf-platform.yaml: bff.env.orderManagement.url (http://<release>-order-management:8080), clientId; and, when networkPolicy is enabled, order-management.networkPolicy.ingress.bffPods=true (the umbrella refuses bffPods without the bff url, and the url without bffPods, once order-management.networkPolicy.enabled); then drop the ORDER_MANAGEMENT_* entries from bff.env.extra if set there for the appointment routes",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-bff-order-management-wiring-items-followups: Link the tmf-gitops PR here and close this task when it is merged",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T12:38:08Z",
+      "recorded_by": "raise-gitops triage agent",
+      "decision": "Checklist item 1 (open a PR on the tmf-gitops board adding a task) is delivered by the tmf-gitops board task enable-order-management; the manifests and the remaining items stay open.",
+      "rationale": "Board policy (orchestrator ruling 2027-01-01): an item that literally asks for a gitops board task is delivered once that task exists on tmf-gitops main. Verified on tmf-gitops origin/main (ad359f5) on 2027-01-01: task/enable-order-management.json was added by tmf-gitops PR #31 (merged 2026-12-31, commit edcf83f) and names this task in its description/folded list, covering the content of the item. Every other checklist item asks for manifests, secrets or a merged PR and stays unticked until those are on tmf-gitops main, so this task stays open."
+    },
+    {
+      "timestamp": "2027-01-01T21:20:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 2, 3 and 4 are handed off as MOVED to raise-gitops-bff-order-management-wiring-items-followups (created in this PR, depends_on this task, carrying them unticked). Item 2 (secret key in tmf-secrets) and item 3 (networkPolicy bffPods value) are technically wrong for the dev cluster, so the follow-up carries the correct checks.",
+      "rationale": "Verified on tmf-gitops origin/main (2027-01-01): the manifests are not there; clusters/dev/release/apps/tmf-platform.yaml has no bff.env.orderManagement, and only the board task enable-order-management (PR #31) exists; its open items cover the BFF wiring. Item 2 says tmf-secrets, but the dev cluster uses bff-secrets, SOPS-encrypted in rainoko/enercon-gitops (enable-order-management description, memory rule: never kubectl create). Item 3 sets order-management.networkPolicy.ingress.bffPods=true, but tmf-gitops keeps chart networkPolicy off (dev-network-policies decision); the equivalent is rules in clusters/dev/release/infra/network-policies/tmf.yaml (egress on bff, ingress on order-management:8080). The guard in releases/charts/tmf-platform/templates/guards.yaml (lines 181-185) only applies if the chart policy is on. Item 4 waits on the manifests PR. Ticked as MOVED per the board-only raise-gitops siblings; the work is done only when the follow-up delivers it. Rejected: leaving them unticked, which would keep this task open on work the gitops board already tracks."
+    },
+    {
+      "timestamp": "2027-01-01T21:20:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 stays ticked as recorded by the triage decision, and its scope wording (read:any and cancel:any only) is corrected in the follow-up rather than edited here.",
+      "rationale": "Item 1 is delivered as a board task (enable-order-management). But releases/charts/bff/values.yaml (env.orderManagement comment) and services/self-service/bff/cmd/server/main.go:65 (orderManagementTerminateScope = order:create:any) show the BFF client also needs order:create:any for product termination; the owner task owner-auth0-bff-m2m-order-create-any tracks the grant. No new tmf-ai-demo code task: no code or chart gap found, only the gitops board wording; the follow-up carries the check. No new gitops task: enable-order-management already folds this task."
+    },
+    {
+      "timestamp": "2027-01-01T21:21:54Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 is now handed off as MOVED to raise-gitops-bff-order-management-wiring-items-followups (ticked as a hand-off), with its original wording carried verbatim and unticked there. This supersedes the earlier decision that kept item 1 ticked with its wording corrected only in the follow-up.",
+      "rationale": "Review round 1: the original wording (BFF client allowed only order:read:any and order:cancel:any) is false now that the BFF needs order:create:any (services/self-service/bff/cmd/server/main.go:65; owner-auth0-bff-m2m-order-create-any), so a plain tick would claim something untrue. Rejected: unticking it, because the board task enable-order-management exists and the remaining work is tracked in the follow-up."
+    }
+  ],
+  "review": {
+    "reviewed_at": "2027-01-01T21:23:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1194",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after round 1: all four parent items are MOVED with the original text verbatim (ticked as hand-off, decisions appended, none edited); the follow-up carries items 1-4 verbatim and unticked (reviewer removed a trailing period added to follow-up items 2 and 3); corrections (bff-secrets, dev network policy via tmf.yaml, order:create:any in enable-order-management) are separate unticked items. Verified on tmf-gitops origin/main 7cc7792: tmf-platform.yaml has bff-secrets and no bff.env.orderManagement; network-policies/tmf.yaml and rabbitmq dir exist; task/enable-order-management.json lists only order:read:any and order:cancel:any, and its BFF wiring item is open. BFF needs order:create:any at services/self-service/bff/cmd/server/main.go:65; owner-auth0-bff-m2m-order-create-any exists. Diff is only this task's two files; no duplicate gitops task or PR. Board-only, no CI wait."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:23:38Z",
+    "verdict": "merge",
+    "notes": "Re-checked after rework round 1. All four parent items equal origin/main wording with only the MOVED prefix; ticks are hand-off per board practice. Follow-up carries items 1-4 verbatim and unticked (item 1 no longer claimed as delivered), with corrections as separate unticked items, including enable-order-management gaining order:create:any; owner-auth0-bff-m2m-order-create-any exists. Decisions are append-only against earlier branch commits. Checked on tmf-gitops origin/main 11f95f6: no bff.env.orderManagement in tmf-platform.yaml, bff-secrets is the dev Secret, enable-order-management lists only read:any and cancel:any. tmf-ai-demo main.go:65 has orderManagementTerminateScope=order:create:any. Diff is only this task's files; validate-task-board passes."
+  }
+}
