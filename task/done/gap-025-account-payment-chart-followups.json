@@ -34,5 +34,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Board-only PR. Verified on origin/main: .github/workflows/account-payment-ci.yml:20-32 calls _service-ci-template.yml (service_name account-payment, image_name account-payment, docker_context_path .), which builds and pushes ghcr.io/<owner>/account-payment (template lines 189-209); services/account-payment/Dockerfile exists; added by 0921716e (#1011). Decision records evidence with a real timestamp. Only this task file changed; board validator clean. No code, so no coverage/smoke."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T23:54:03Z",
+    "verdict": "merge",
+    "notes": "Re-verified on origin/main: account-payment-ci.yml uses _service-ci-template.yml with image_name account-payment; template publishes ghcr.io/<owner>/<image_name> (line 190); added by 0921716e (#1011). Recent main runs of the workflow: two success, latest queued. PR changes only the task file (moved to done/). Board validator clean (1268 files). Board-only, no code, so no coverage or smoke."
   }
 }
