@@ -172,6 +172,11 @@ type fakeStore struct {
 	scrubbed   []string
 	stripped   []string
 	locked     []string
+	lockedRefs []string
+	pruned     []time.Time
+	pruneN     int64
+	onLock     func()
+	onPrune    func()
 	voids      [][]string
 	customers  []string
 	attempts   []error
@@ -319,6 +324,22 @@ func (s *fakeStore) StripOutboxIdentity(_ context.Context, id string) (int64, er
 func (s *fakeStore) LockParty(_ context.Context, partyID string) error {
 	s.locked = append(s.locked, partyID)
 	return s.errs["LockParty"]
+}
+
+func (s *fakeStore) LockCustomer(_ context.Context, ref string) error {
+	s.lockedRefs = append(s.lockedRefs, ref)
+	if s.onLock != nil {
+		s.onLock()
+	}
+	return s.errs["LockCustomer"]
+}
+
+func (s *fakeStore) PruneLedger(_ context.Context, cutoff time.Time) (int64, error) {
+	s.pruned = append(s.pruned, cutoff)
+	if s.onPrune != nil {
+		s.onPrune()
+	}
+	return s.pruneN, s.errs["PruneLedger"]
 }
 
 func (s *fakeStore) ScrubOutbox(_ context.Context, id string, _ time.Duration) (int64, error) {

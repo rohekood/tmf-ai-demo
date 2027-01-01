@@ -19,6 +19,7 @@ import (
 const (
 	envExpectedServices = "ERASURE_EXPECTED_SERVICES"
 	envRetryInterval    = "ERASURE_RETRY_INTERVAL"
+	envLedgerRetention  = "ERASURE_LEDGER_RETENTION"
 )
 
 // erasureSettings is the erasure configuration read at start-up.
@@ -27,7 +28,12 @@ type erasureSettings struct {
 	journal       privacy.Journal
 	expected      []string
 	retryInterval time.Duration
+	// ledgerRetention is how long a completed or voided request is kept; zero means not set (kept).
+	ledgerRetention time.Duration
 }
+
+// ledgerPruneInterval is how often the ledger pruner runs.
+const ledgerPruneInterval = 24 * time.Hour
 
 // loadErasureSettings fails closed: without the keys (outside an allowlisted APP_ENV), the journal
 // credentials or the list of services whose confirmation completes a request, the service does not
@@ -56,7 +62,14 @@ func loadErasureSettings(getEnvFn func(string, string) string) (erasureSettings,
 	if err != nil {
 		return erasureSettings{}, err
 	}
-	return erasureSettings{keys: keys, journal: kit.NewWriter(keys, store), expected: expected, retryInterval: interval}, nil
+	retention, err := envconfig.NonNegativeDuration(envLedgerRetention, getenv(envLedgerRetention), 0, "2880h")
+	if err != nil {
+		return erasureSettings{}, err
+	}
+	if retention > 0 && retention < privacy.MinLedgerRetention {
+		return erasureSettings{}, fmt.Errorf("%s %s is under the floor of %s (PERSONAL_DATA.md 4.5): at least the backup retention plus 30 days, never under 90 days", envLedgerRetention, retention, privacy.MinLedgerRetention)
+	}
+	return erasureSettings{keys: keys, journal: kit.NewWriter(keys, store), expected: expected, retryInterval: interval, ledgerRetention: retention}, nil
 }
 
 // splitServices parses a comma-separated list, trimming blanks and dropping empty and repeated entries.

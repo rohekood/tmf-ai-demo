@@ -80,6 +80,26 @@ func TestLoadErasureSettingsFailsClosed(t *testing.T) {
 	}
 }
 
+func TestLedgerRetentionIsOptionalAndNeverUnderTheNinetyDayFloor(t *testing.T) {
+	cfg, err := loadErasureSettings(envOf(nil))
+	require.NoError(t, err)
+	assert.Zero(t, cfg.ledgerRetention, "unset: the ledger is kept and the deployer is warned")
+
+	cfg, err = loadErasureSettings(envOf(map[string]string{"ERASURE_LEDGER_RETENTION": "2880h"}))
+	require.NoError(t, err)
+	assert.Equal(t, 2880*time.Hour, cfg.ledgerRetention)
+	cfg, err = loadErasureSettings(envOf(map[string]string{"ERASURE_LEDGER_RETENTION": "2160h"}))
+	require.NoError(t, err)
+	assert.Equal(t, privacy.MinLedgerRetention, cfg.ledgerRetention, "exactly 90 days is allowed")
+
+	_, err = loadErasureSettings(envOf(map[string]string{"ERASURE_LEDGER_RETENTION": "2159h"}))
+	assert.ErrorContains(t, err, "under the floor of 2160h0m0s")
+	_, err = loadErasureSettings(envOf(map[string]string{"ERASURE_LEDGER_RETENTION": "soon"}))
+	assert.ErrorContains(t, err, "ERASURE_LEDGER_RETENTION")
+	_, err = loadErasureSettings(envOf(map[string]string{"ERASURE_LEDGER_RETENTION": "-1h"}))
+	assert.ErrorContains(t, err, "ERASURE_LEDGER_RETENTION")
+}
+
 func TestSplitServices(t *testing.T) {
 	assert.Equal(t, []string{"a", "b"}, splitServices("a, b ,a,,"))
 	assert.Empty(t, splitServices(""))

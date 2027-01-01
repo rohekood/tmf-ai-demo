@@ -1,0 +1,29 @@
+{
+  "title": "GDPR erasure: map the token subject to the customer id so actor pseudonymisation and requested_by match real Auth0 callers",
+  "description": "Moved from real-gdpr-erasure-customer-management-followups (items: settle whether audit user_name holds the Auth0 sub or the customer id; requested_by reads 'staff' for a self-service erasure whose token subject differs from the customer id). Settled: the BFF publishes X-User-ID = the token subject (services/self-service/bff/internal/auth/middleware.go), so audit.logged_actions.user_name and the `user` header of a customer's own writes hold the identity provider's subject, which differs from the customer id for a real Auth0 token; the exact-match pseudonymisation (migration 18) and RequesterKind (self) only match where subject == customer id (the dev issuer). Fix: when the token carries the customer_id claim (real-auth0-customer-id-app-metadata-sync writes app_metadata.customer_id), the BFF forwards the customer id as the acting user for customer-scoped calls, or customer-management maps the subject to the customer id at erase time, so one mapping finds every row. Lives in the BFF and the identity provider contract, outside customer-management's area, and needs the claim to be emitted first.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/self-service/bff, services/customer-management",
+  "depends_on": [
+    "real-gdpr-erasure-customer-management-followups",
+    "real-auth0-customer-id-app-metadata-sync"
+  ],
+  "checklist": [
+    {
+      "step": "Decide and record where the mapping lives (BFF forwards the customer id as the acting user, or customer-management maps subject to customer id), with the TMF/GDPR reasoning",
+      "done": false
+    },
+    {
+      "step": "Implement it so a self-service write's audit user_name and the outbox `user` header equal the customer id, and the erase pseudonymises them; test with an Auth0-shaped subject (auth0|...) that differs from the customer id",
+      "done": false
+    },
+    {
+      "step": "RequesterKind compares the mapped customer id so requested_by is 'self' for a self-service erasure with an Auth0 subject; remove the 'documented limit' from docs/architecture/PERSONAL_DATA.md and the runbook",
+      "done": false
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage; harness:run-checks passes",
+      "done": false
+    }
+  ]
+}

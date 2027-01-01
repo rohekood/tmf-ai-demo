@@ -176,10 +176,11 @@ func TestProcessErrors(t *testing.T) {
 	assert.Equal(t, domain.ErasureCommitted, r.store.rows[id].State)
 
 	for name, mod := range map[string]func(*rig, error){
-		"redact":  func(r *rig, e error) { r.store.errs["RedactAudit"] = e },
-		"scrub":   func(r *rig, e error) { r.store.errs["ScrubOutbox"] = e },
-		"publish": func(r *rig, e error) { r.events.err = e },
-		"lock":    func(r *rig, e error) { r.runner.lockErr = e },
+		"redact":        func(r *rig, e error) { r.store.errs["RedactAudit"] = e },
+		"scrub":         func(r *rig, e error) { r.store.errs["ScrubOutbox"] = e },
+		"publish":       func(r *rig, e error) { r.events.err = e },
+		"lock":          func(r *rig, e error) { r.runner.lockErr = e },
+		"customer lock": func(r *rig, e error) { r.store.errs["LockCustomer"] = e },
 	} {
 		r.repo.delErr = nil
 		r.repo.customers["cust-1"] = true

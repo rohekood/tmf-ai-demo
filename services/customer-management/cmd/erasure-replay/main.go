@@ -70,13 +70,19 @@ func run(ctx context.Context, args []string, getenv func(string) string, out io.
 		return exitFailed
 	}
 
-	rejected, ids, skipped, err := rc.replay(ctx, *lost)
+	rejected, ids, skipped, unmatched, err := rc.replay(ctx, *lost)
 	if err != nil {
 		_, _ = fmt.Fprintln(out, "erasure-replay: replay failed:", err)
 		return exitFailed
 	}
 	_, _ = fmt.Fprintf(out, "replayed %d erasure request(s), skipped %d voided, ignored %d object(s)\n", len(ids), len(skipped), rejected)
 
+	if len(unmatched) > 0 {
+		_, _ = fmt.Fprintf(out, "%d journal customer_ref(s) matched no restored customer: erased before the backup, check the other services' restored databases for them (runbook section 6)\n", len(unmatched))
+		for _, ref := range unmatched {
+			_, _ = fmt.Fprintln(out, "unmatched customer_ref", ref)
+		}
+	}
 	if *wait > 0 && len(ids) > 0 {
 		wctx, cancel := context.WithTimeout(ctx, *wait)
 		defer cancel()
@@ -137,21 +143,22 @@ func openReplay(getenv func(string) string, lost bool) (*replayContext, error) {
 }
 
 // replay reads the journal and re-erases. It returns how many objects the reader ignored, the ledger
-// rows to wait for and the requests skipped as voided.
-func (rc *replayContext) replay(ctx context.Context, lost bool) (rejected int, ids, skipped []string, err error) {
+// rows to wait for, the requests skipped as voided and (without the ledger key) the journal refs that
+// matched no restored customer.
+func (rc *replayContext) replay(ctx context.Context, lost bool) (rejected int, ids, skipped, unmatched []string, err error) {
 	if lost {
-		ids, skipped, err = rc.svc.Service.ReplayWithoutLedgerKey(ctx, rc.reader)
-		return 0, ids, skipped, err
+		ids, skipped, unmatched, err = rc.svc.Service.ReplayWithoutLedgerKey(ctx, rc.reader)
+		return 0, ids, skipped, unmatched, err
 	}
 	set, err := kit.NewReader(rc.keys, rc.reader, nil).Replay(ctx)
 	if err != nil {
-		return 0, nil, nil, err
+		return 0, nil, nil, nil, err
 	}
 	for _, v := range set.Voided {
 		skipped = append(skipped, v.RequestID)
 	}
 	ids, err = rc.svc.Service.ReplayAll(ctx, set)
-	return len(set.Rejected), ids, skipped, err
+	return len(set.Rejected), ids, skipped, nil, err
 }
 
 // readOnlyJournal is the journal of a command that must never append.

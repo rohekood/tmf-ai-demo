@@ -113,4 +113,12 @@ type ErasureStore interface {
 	// the other's delete committed, and exactly one of them finds none. It is released at commit or
 	// rollback and needs the transaction of the context.
 	LockParty(ctx context.Context, partyID string) error
+	// LockCustomer takes a transaction-scoped lock on the customer_ref: the recording of an intent and
+	// the delete transaction of one customer queue on it, so an intent is never recorded for a customer
+	// whose delete commits in between (an extra request, voided because the customer is gone). It is
+	// released at commit or rollback and needs the transaction of the context.
+	LockCustomer(ctx context.Context, customerRef string) error
+	// PruneLedger deletes the requests that ended (completed or voided) before the cutoff, and returns
+	// how many. A request that is committed or deleted is never deleted, however old: it is pending.
+	PruneLedger(ctx context.Context, cutoff time.Time) (int64, error)
 }

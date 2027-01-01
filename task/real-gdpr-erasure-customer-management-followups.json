@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-gdpr-erasure-customer-management",
   "description": "Non-blocking items found while implementing real-gdpr-erasure-customer-management. (1) The lost-ledger-key fallback only matches customers that the restored database still holds; erasures made before the newest backup are reachable only through each consumer service ledger: each real-gdpr-erasure-<service> task should expose its own replay so the incident procedure can run it. (2) The second approver of erasure-void is an operational two-person rule, not authenticated: replace it with an authenticated approval when the platform has an identity-backed operator flow. (3) A customer-facing self-service erasure endpoint (BFF) and the data subject answer are outside this task; the owner chose (2026-12-29) that leftover credit is paid back when the customer asks, or automatically at GDPR erasure (payout task).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/customer-management",
   "depends_on": [
@@ -9,40 +9,85 @@
   ],
   "checklist": [
     {
-      "step": "Decide and record how each consumer service ledger takes part in the lost-key incident procedure (docs/ERASURE_RUNBOOK.md s.6)",
-      "done": false
+      "step": "Decide and record how each consumer service ledger takes part in the lost-key incident procedure (docs/ERASURE_RUNBOOK.md s.6) [Decided and recorded (decision 1). Deliverable in this task: `erasure-replay -ledger-key-lost` prints the unmatched refs (tests in replay_test.go and cmd/erasure-replay/main_test.go) and runbook s.6. The per-consumer match is MOVED to real-gdpr-erasure-consumer-ref-match.]",
+      "done": true
     },
     {
-      "step": "Authenticated second approver for erasure-void, or a recorded decision that the operational rule is enough",
-      "done": false
+      "step": "Authenticated second approver for erasure-void, or a recorded decision that the operational rule is enough [Recorded decision: the operational rule is enough (decision 2); same-person check hardened (privacy.Service.Void, test TestOperatorVoidRefusesTheSamePersonWhateverTheSpelling).]",
+      "done": true
     },
     {
       "step": "Failing tests first; every Go file touched at 100% statement coverage; harness:run-checks passes",
-      "done": false
+      "done": true
     },
     {
-      "step": "No retention job exists for erasure_requests rows and their sealed ids (documented as 'as long as the tombstone ledger'): implement the pruner when the tombstone period is decided, or open the task; the audit copies of erasure_requests rows follow the 13 month audit period",
-      "done": false
+      "step": "No retention job exists for erasure_requests rows and their sealed ids (documented as 'as long as the tombstone ledger'): implement the pruner when the tombstone period is decided, or open the task; the audit copies of erasure_requests rows follow the 13 month audit period [Decided period (PERSONAL_DATA.md 4.5 item 4) and pruner implemented: privacy.Service.PruneLedger and LedgerPruner, ErasureStore.PruneLedger, ERASURE_LEDGER_RETENTION with a 90 day floor. The audit copies follow the platform audit period: MOVED to real-audit-log-retention (decision 3); the deployment figure is MOVED to real-gdpr-erasure-ledger-retention-deploy (which carries the owner question).]",
+      "done": true
     },
     {
-      "step": "Owner decision 2026-12-29 (pseudonymise audit.user_name for the customer's own writes, a separate kit task): pre-erase audit.logged_actions.user_name values equal to the customer are pseudonymised; the erase itself no longer writes the customer's id (its audit rows are system.customer-management and the outbox user headers of the customer's rows are stripped), so the task covers only older rows; settle whether user_name holds the Auth0 sub or the customer id (real-auth0-customer-id-claim) so one mapping finds them all",
-      "done": false
+      "step": "Owner decision 2026-12-29 (pseudonymise audit.user_name for the customer's own writes, a separate kit task): pre-erase audit.logged_actions.user_name values equal to the customer are pseudonymised; the erase itself no longer writes the customer's id (its audit rows are system.customer-management and the outbox user headers of the customer's rows are stripped), so the task covers only older rows; settle whether user_name holds the Auth0 sub or the customer id (real-auth0-customer-id-claim) so one mapping finds them all [Pseudonymisation of user_name equal to the customer id is in place (migration 18); sub versus id settled (decision 4). The mapping for Auth0 subjects is MOVED to real-gdpr-erasure-actor-subject-mapping.]",
+      "done": true
     },
     {
-      "step": "Two concurrent cmd.customer.delete of one existing customer can leave an extra committed request that is voided because the customer is gone (one more request row and a void journal entry). Harmless, but a Record that re-checks existence under the intent transaction, or a note in the runbook, would remove the noise",
-      "done": false
+      "step": "Two concurrent cmd.customer.delete of one existing customer can leave an extra committed request that is voided because the customer is gone (one more request row and a void journal entry). Harmless, but a Record that re-checks existence under the intent transaction, or a note in the runbook, would remove the noise [Fixed with a per-customer lock (decision 5): TestRecordChecksTheCustomerUnderTheLockOfTheDeleteTransaction, TestRecordAnswersWithTheDeleteThatCommittedWhileItWaitedForTheLock, TestErasureStore_LockCustomerSerialisesTransactionsOfOneRef; runbook s.2 note.]",
+      "done": true
     },
     {
-      "step": "evt.customer.created|updated messages already relayed before an erasure keep the header user = the customer's id (self-service) in queues and DLQs until consumed or purged: make the pseudonymisation kit task or the runbook queue purge cover the user header, not only audit.user_name",
-      "done": false
+      "step": "evt.customer.created|updated messages already relayed before an erasure keep the header user = the customer's id (self-service) in queues and DLQs until consumed or purged: make the pseudonymisation kit task or the runbook queue purge cover the user header, not only audit.user_name [Runbook s.4 purge step now covers the user and X-User-ID headers (decision 6).]",
+      "done": true
     },
     {
-      "step": "requested_by reads 'staff' for a self-service erasure whose token subject differs from the customer id: when real-auth0-customer-id-claim lands, compare the mapped customer id so 'self' is accurate (documented limit)",
-      "done": false
+      "step": "requested_by reads 'staff' for a self-service erasure whose token subject differs from the customer id: when real-auth0-customer-id-claim lands, compare the mapped customer id so 'self' is accurate (documented limit) [MOVED to real-gdpr-erasure-actor-subject-mapping (needs the customer id claim in tokens; decision 4).]",
+      "done": true
     },
     {
-      "step": "Revert the go.work.sum churn the PR commits (13 lines: removes go-spew 1.1.1, objx, testify 1.7.1/1.8.0/1.8.4/1.11.1, x/net 0.60.0, zeebo/assert, x/time 0.12.0 and yaml.v3 3.0.1 go.mod hashes and adds x/time 0.15.0 h1); it belongs to no change of this task. Restore origin/main's file and let a dependency task own any tidy.",
-      "done": false
+      "step": "Revert the go.work.sum churn the PR commits (13 lines: removes go-spew 1.1.1, objx, testify 1.7.1/1.8.0/1.8.4/1.11.1, x/net 0.60.0, zeebo/assert, x/time 0.12.0 and yaml.v3 3.0.1 go.mod hashes and adds x/time 0.15.0 h1); it belongs to no change of this task. Restore origin/main's file and let a dependency task own any tidy. [Reverted (decision 7); scripts/check-modules-standalone.sh passes.]",
+      "done": true
     }
-  ]
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T07:32:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Consumer ledgers in the lost-key procedure: customer-management's `erasure-replay -ledger-key-lost` now prints the journal customer_refs that matched no restored customer; the per-service match against each consumer's own restored database is MOVED to real-gdpr-erasure-consumer-ref-match (kit helper in pkg/erasure plus one command per service). Until then the runbook (s.6) says to restore all services from backups of the same window and to compare refs by hand for an older consumer.",
+      "rationale": "A consumer's tombstone ledger is restored to its own backup time, so it cannot name erasures made after that backup; the journal's refs are the only source, and the only place that can match them to ids is each service's database. A ref-match helper lives in pkg/ and touches every service, outside this task's area. Rejected: asking consumers to publish their ledgers (a tombstone holds only an HMAC, the same information as the journal) and replaying from the customer-management ledger (its restored rows cannot hold erasures after its backup either)."
+    },
+    {
+      "timestamp": "2027-01-01T07:32:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Second approver of erasure-void stays an operational two-person rule, not an authenticated approval; hardened so the same person cannot approve under another spelling (case and surrounding spaces are ignored), documented in runbook s.5 and the service ARCHITECTURE.",
+      "rationale": "GDPR gives no rule on how a controller evidences four-eyes control; the controller's ticket is the evidence. The platform has no identity-backed operator flow (erasure-void is a CLI run with service credentials) and TMF has no operator-approval API for it. An authenticated approval needs such a flow first: building one here would invent an auth system. Rejected: dropping the second approver (less control) and a shared secret per approver (more secrets to custody with no identity behind them)."
+    },
+    {
+      "timestamp": "2027-01-01T07:32:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Ledger retention implemented: ERASURE_LEDGER_RETENTION (optional Go duration) drives a daily pruner of completed and voided erasure_requests rows older than it (by completed_at or voided_at); a value under 2160h (90 days) stops the service; unset keeps the rows and logs a warning. committed and deleted rows are never pruned. No migration (the table is small, one row per erasure, and a sequential scan once a day is cheap), so no down file or LOSSY marker is involved.",
+      "rationale": "The period is already decided in PERSONAL_DATA.md 4.5 item 4 (2026-12-28): the backup retention plus 30 days, never under 90 days. Only the figure for a deployment depends on its backup retention, which the repo does not record, so a default would be a guess: a default too low would delete the proof while a backup still holds the customer. The figure is MOVED to real-gdpr-erasure-ledger-retention-deploy (chart value and owner's figure, with a question). The audit copies of erasure_requests rows follow the platform audit period owned by real-audit-log-retention (no per-service audit pruner exists yet)."
+    },
+    {
+      "timestamp": "2027-01-01T07:32:08Z",
+      "recorded_by": "task-worker",
+      "decision": "audit.user_name pseudonymisation and requested_by: the exact-match pseudonymisation for rows whose user_name equals the customer id is already in place (migration 18, tests in erasure_migration_test.go and erasure_store_test.go); settled that user_name holds the token subject (the BFF sets X-User-ID from the subject, services/self-service/bff/internal/auth/middleware.go), so for a real Auth0 token it differs from the customer id and only the dev issuer matches. The mapping (and RequesterKind 'self' for such a token) is MOVED to real-gdpr-erasure-actor-subject-mapping, which depends on real-auth0-customer-id-app-metadata-sync (the claim is defined but nothing writes app_metadata.customer_id yet).",
+      "rationale": "The fix lives in the BFF or in the identity contract, outside customer-management, and needs the claim to exist in tokens. Rejected: storing the Auth0 subject on the customer record here (a new personal datum kept to find personal data, and the provisioning call is the BFF's)."
+    },
+    {
+      "timestamp": "2027-01-01T07:32:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Concurrent cmd.customer.delete: Record now takes a per-customer_ref advisory lock (ErasureStore.LockCustomer) and checks the customer under it, and the delete transaction takes the same lock first, so a delete that commits first is seen (the reply is that request) and none commits between the check and the insert. No extra request row and no void journal entry.",
+      "rationale": "A re-check without a lock only narrows the window. An advisory lock on the ref needs no migration and no customer-row lock (DELETE locks the row anyway but a shared lock in Record would not stop a delete committing between check and insert under read committed without FOR UPDATE on a row that may be gone). The runbook note alone was rejected since the code fix is small."
+    },
+    {
+      "timestamp": "2027-01-01T07:32:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Message headers of relayed evt.customer.* events: the runbook purge procedure (s.4) now says to search the headers user and X-User-ID as well as the payload, and that the header holds the token subject (the customer id for the dev issuer, the identity provider's subject for Auth0). No kit change.",
+      "rationale": "The kit task only strips identity from what the service publishes after the erase; a message already in a queue or DLQ cannot be rewritten, so the operator's purge is the control. The kit has no queue access, so a kit change cannot cover it."
+    },
+    {
+      "timestamp": "2027-01-01T07:32:08Z",
+      "recorded_by": "task-worker",
+      "decision": "go.work.sum: origin/main still carried the churn of PR #822 (commit 357b5302: 12 go.mod hashes removed, x/time 0.15.0 h1 added). Reverted that commit's hunk only (keeping later additions); scripts/check-modules-standalone.sh passes, so nothing depended on the churn.",
+      "rationale": "The change belongs to no erasure work; a dependency task owns any tidy."
+    }
+  ],
+  "stage": "implementing"
 }

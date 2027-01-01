@@ -274,6 +274,22 @@ func TestReplayWithoutTheLedgerKeyMatchesTheRefs(t *testing.T) {
 	assert.False(t, customerExists(t, "replay-lost"))
 }
 
+func TestReplayWithoutTheLedgerKeyListsTheRefsThatMatchedNoCustomer(t *testing.T) {
+	j := useSeams(t)
+	journaled(t, j, "replay-lost-present")
+	journaled(t, j, "erased-before-backup")
+	require.NoError(t, gormDB(t).Exec(`DELETE FROM customers WHERE id = 'erased-before-backup'`).Error)
+
+	env := replayEnv(map[string]string{kit.EnvLedgerKey: ""})
+	code, out := runReplay(t, env, "-ledger-key-lost", "-wait", "0")
+
+	assert.Equal(t, exitOK, code, out)
+	assert.Contains(t, out, "1 journal customer_ref(s) matched no restored customer")
+	assert.Contains(t, out, "unmatched customer_ref "+testKeys(t).CustomerRef("erased-before-backup"))
+	assert.NotContains(t, out, "unmatched customer_ref "+testKeys(t).CustomerRef("replay-lost-present"))
+	assert.NotContains(t, out, "erased-before-backup", "only the HMAC is printed, never the id")
+}
+
 func TestReplayReportsAFailedReplay(t *testing.T) {
 	j := useSeams(t)
 	j.listErr = errors.New("bucket unreachable")
