@@ -92,5 +92,11 @@
       "rationale": "Chosen over logging without serviceOrderId/state on a failed re-read: in Postgres a failed statement aborts the surrounding transaction, so the following RecordProductCancel would fail anyway; removing the read removes the failure mode."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-product-order-cancel-followups",
+    "pr_number": 1242,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1242",
+    "pushed_at": "2027-01-01T22:33:14Z"
+  }
 }
