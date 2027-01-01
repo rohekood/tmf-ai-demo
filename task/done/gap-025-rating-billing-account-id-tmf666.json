@@ -1,7 +1,7 @@
 {
   "title": "Rating: charges name the TMF666 billing account (its id and href), not the customer id",
   "description": "Moved from gap-025-rating-charge-created-event-followups (its billingAccount.id item). TMF678 AppliedCustomerBillingRate.billingAccount is a BillingAccountRef, and a BillingAccountRef refers to a TMF666 BillingAccount by that account's id (with href /accountManagement/v4/billingAccount/<id>). Account Payment's account has its own uuid id (relatedParty: the customer); Rating's read API, its evt.billing.charge.created event and billing-invoicing use the customer id as billingAccount.id instead. Rating cannot resolve the account id today, and changing the convention touches services/account-payment (a lookup of the account by customer, or the account id on an event) and services/billing-invoicing (which filters charges by billingAccount.id), so it is not done in the rating follow-up PR. Until this task lands the convention stays as documented in docs/interfaces/billing.json and services/rating/docs/ARCHITECTURE.md.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/rating",
   "depends_on": [
@@ -86,9 +86,14 @@
       "recorded_by": "task-worker",
       "decision": "Item 4 delivered in this task: billingAccount.href is optional ('href?') in docs/interfaces/billing.json, and TestChargeCreatedPayloadMatchesTheInterfaceDocument now also publishes a charge with an AccountID and checks its billingAccount id and href against the document and the TMF666 path. The touched service is services/rating only (account-payment and billing-invoicing are untouched, their parts are the handed-off items 1 and 3).",
       "rationale": "Containers run again. With TESTCONTAINERS_HOST_OVERRIDE set, go test -race -p 1 -count=1 ./... in services/rating passes, COVERAGE_MODULES=services/rating scripts/coverage-gate.sh go prints 100%, golangci-lint reports 0 issues. Supersedes the earlier hand-off of item 4; nothing needs another service."
+    },
+    {
+      "timestamp": "2027-01-01T22:05:21Z",
+      "recorded_by": "pr-reviewer",
+      "decision": "Accepted after rework round 1: item 4 is delivered and proven; items 1 and 3 stay handed off.",
+      "rationale": "Reran with TESTCONTAINERS_HOST_OVERRIDE: go test -race -p 1 -count=1 ./... in services/rating passes, coverage gate 100%, golangci-lint 0 issues, gofmt/vet clean. A mutation (wrong account href in the publisher) fails TestChargeCreatedPayloadMatchesTheInterfaceDocument."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-rating-billing-account-id-tmf666",
     "pr_number": 1240,
@@ -96,21 +101,10 @@
     "pushed_at": "2027-01-01T21:46:00Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T21:56:30Z",
+    "reviewed_at": "2027-01-01T22:05:21Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1240",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "TestChargeCreatedPayloadMatchesTheInterfaceDocument fails: docs/interfaces/billing.json documents billingAccount.href as required, but the test's charges carry no AccountID, so the event (correctly) omits href. Mark the key 'href?' in the document and add an AccountID charge to the test so the href path of the event is checked against the document (the publisher package then also reaches 100%; it is at 96.3% and the services/rating coverage gate fails).",
-        "file": "docs/interfaces/billing.json",
-        "line": 87
-      },
-      {
-        "summary": "Item 4 was moved on the ground that containers could not run; they run, and the PR touches only services/rating, so item 4 is deliverable here and is restored to this task unticked (see the reviewer decision). Items 1 and 3 hand-offs are accepted on substance.",
-        "file": "task/gap-025-rating-billing-account-id-tmf666.json",
-        "line": 1
-      }
-    ],
-    "notes": "Full services/rating tests (-race -p 1 -count=1) pass except the publisher test above; cmd/server, accounts, handler, repository, worker, usecase, domain at 100%; golangci-lint 0 issues, go vet and gofmt clean. Design (lookup at read, TMF678 BillingAccountRef with TMF666 id and href, 422 noBillingAccount for a customer without an account, 502 when Account Payment is unreachable, optional ACCOUNT_PAYMENT_URL) is sound and follows TMF; the non-blocking concerns are tracked in the follow-up task. No smoke run: no UI; the service answers over HTTP and is covered by handler and cmd/server tests."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Both earlier blockers fixed: billingAccount.href is optional in docs/interfaces/billing.json and the payload test covers a charge with an AccountID (mutation-checked). Item 4 (run-checks, standalone modules, touched services at 100%) holds: the only touched service is services/rating. Items 1 and 3 are moved verbatim and unticked to gap-025-rating-billing-account-id-tmf666-followups and gap-025-billing-invoicing-account-id-tmf666; decisions are append-only. Non-blocking concerns are already checklist items in the follow-up. No smoke run: no UI surface."
   }
 }
