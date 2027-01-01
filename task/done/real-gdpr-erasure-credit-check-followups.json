@@ -1,0 +1,100 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-credit-check review",
+  "description": "Non-blocking findings from the review of PR 941 (task real-gdpr-erasure-credit-check).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/credit-check",
+  "depends_on": [
+    "real-gdpr-erasure-credit-check"
+  ],
+  "checklist": [
+    {
+      "step": "Actor pseudonymisation (owner decision 2026-12-29) is not adopted: audit.redact_subject migration 000006 is rendered with PseudonymiseActor off, and the real-gdpr-erasure-audit-user-pseudonymise-services task covers only the five older services, so credit-check is tracked nowhere. The worker's premise (no write is made under a customer id) holds today (events write with no app.current_user, erase and retention run as system.credit-check, exemptions as the operator subject), but nothing pins it. Either adopt the opt-in in a new migration (CREATE OR REPLACE from erasure.AuditRedactMigration with PseudonymiseActor: true, plus a pinning test) so the service meets the owner decision by construction, or add a test that fails if a customer id can become audit user_name, and record the choice in PERSONAL_DATA.md s.5 -- DONE: migration 000011 (adopts PseudonymiseActor; TestMigration000011_IsTheKitsTemplateWithTheOptIn, TestErase_PseudonymisesTheCustomersOwnActorName), recorded in services/credit-check/docs/ARCHITECTURE.md 2d. MOVED: the PERSONAL_DATA.md record (a shared doc) to real-gdpr-erasure-credit-check-personal-data-doc",
+      "done": true
+    },
+    {
+      "step": "A redelivery after a lost confirmation (commit succeeded, publish failed, message redelivered) reports nothing_found for a history that the first delivery deleted, because the outcome is derived from the rows deleted in that run. product-inventory behaves the same. Derive the outcome from the ledger (customer already ledgered: keep the first outcome) or accept and document it in ARCHITECTURE.md and customer-erasure.json; add a use-case test for the publish-failure-then-redelivery path -- DONE: outcome derived from the ledger (migration 000012 adds erased_customers.outcome; TestErase_RedeliveryReportsTheFirstOutcomeFromTheLedger, TestEraseCustomer_RedeliveryAfterALostConfirmationReportsTheFirstOutcome)",
+      "done": true
+    },
+    {
+      "step": "The statements of the erase (credit_history, credit_exemptions, audit redaction) use the customer id as delivered, while the ledger ref uses erasure.CanonicalCustomerID. An evt.customer.deleted whose id differs in case or form from the id stored by evt.customer.created would be ledgered but leave the rows. Canonicalise the id at the handler (as shopping-cart does) for the event writes and the erase, with a test for an uppercase id",
+      "done": true
+    },
+    {
+      "step": "Retention job: the interval is a ticker from process start in every replica, so two replicas run the same DELETE; harmless (idempotent) but add a note to ARCHITECTURE.md, or take a pg_try_advisory_lock to run it once",
+      "done": true
+    },
+    {
+      "step": "Migration 000007 audit rewrite runs two unindexed sequential scans of audit.logged_actions with a function call per row, under ACCESS EXCLUSIVE-ish locks on the data tables held for the whole transaction; on a large audit table consider doing the audit rewrite as a batched job or a separate migration, and measure on a realistic volume -- DONE as documentation and measurement, no code change to an applied migration: cost measured (51 s for 600 000 audit rows) and the window guidance is in services/credit-check/docs/ARCHITECTURE.md 2d. MOVED: the ongoing per-erase scan of audit.logged_actions by the kit's audit.redact_subject (a pkg/ template, 2.9 s per call at 600 000 rows) to real-gdpr-erasure-audit-redact-scan-cost",
+      "done": true
+    },
+    {
+      "step": "Migration canonical_customer_id uses btrim (spaces only) while domain.CanonicalCustomerID uses strings.TrimSpace (tabs, newlines, Unicode spaces); and uuid.Parse accepts quirky 38-char forms the regex does not. Align by using regexp_replace(id, '^\\s+|\\s+$', '') and add a test row with a tab-padded id",
+      "done": true
+    },
+    {
+      "step": "Migration 000007's trigger function calls public.canonical_customer_id with a hard-coded schema, while the tables and every other migration use the unqualified search_path. Harmless while the service runs in public; create the function in the table's schema (or resolve it without the prefix, the function has a pinned search_path of its own) so a deployment with a non-public schema does not fail every write -- DONE earlier by migrations 000009 and 000010 (unqualified call under a pinned search_path; TestMigration000009_NonPublicApplicationSchema); documented in ARCHITECTURE.md 2d",
+      "done": true
+    },
+    {
+      "step": "During a rolling deploy a pod of the previous release still looks up a customer by the id as it arrived (upper case, braced); the rows are now canonical, so that lookup finds nothing and the credit check treats the customer as a clean record until the old pods are gone. Writes are safe (trigger), reads are not. Say so in services/credit-check/docs/ARCHITECTURE.md (deploy section for 000007) and in the maintenance-window note, or drain old pods before migrating. Also note that session_replication_role = replica and ALTER TABLE ... DISABLE TRIGGER bypass the safety-net trigger -- DONE: services/credit-check/docs/ARCHITECTURE.md 2d (rolling deploy window, drain first, trigger bypass by session_replication_role and DISABLE TRIGGER)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T04:48:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 3, 4 and 6 were already delivered by earlier work (use case and store canonicalise every statement; retention replicas documented with a concurrency test; the SQL canonical function trims the full Unicode white-space set, proved by TestCanonicalCustomerID_SQLAgreesWithGo, and 000008 dropped the quirky 38-byte forms); item 7 by migrations 000009/000010 (non-public schema test). Verified, not redone.",
+      "rationale": "The checks in those items are already pinned by tests in canonical_test.go and canonical_sql_test.go; redoing them would duplicate. Item 7 was unticked though delivered, so it is now ticked with the pointers."
+    },
+    {
+      "timestamp": "2027-01-01T04:48:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 adopts PseudonymiseActor in a new migration 000011 (down = 000006's up), not the alternative of a test only.",
+      "rationale": "The owner decision 2026-12-29 is that erasure replaces audit user_name = customer by a tombstone; the other services (quote 000008, agreement 000007, product-inventory 000008) did it by a re-rendered migration, so credit-check matches. Rejected: a test-only pin, because it would leave a forged or future customer-id actor unredacted. The PERSONAL_DATA.md record is a shared doc, so it is moved to real-gdpr-erasure-credit-check-personal-data-doc."
+    },
+    {
+      "timestamp": "2027-01-01T04:48:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2: the outcome comes from the tombstone ledger, stored in a new nullable erased_customers.outcome column (migration 000012) with a CHECK on the three outcomes; the store writes it on the first erase and a redelivery reads it under the per-customer lock. A ledger row without an outcome (written before 000012) is derived from the run and not written back.",
+      "rationale": "Derive-from-ledger keeps confirmations identical on redelivery, which customer-management's completion ledger and TMF-style idempotent event replay expect, rather than documenting a known wrong nothing_found. The kit's ledger has no outcome column and pkg/ is off limits, so the column is service-local and the insert is the service's own statement with the kit's ON CONFLICT DO NOTHING. Rejected: guessing an outcome for legacy rows (it would become the record); recomputing from current rows (retained would turn into nothing_found after the retention purge)."
+    },
+    {
+      "timestamp": "2027-01-01T04:48:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 4: no advisory lock for the retention job; documented in ARCHITECTURE.md (already present) with the concurrency test.",
+      "rationale": "The purge is one idempotent DELETE ... RETURNING; a second replica waits on row locks and finds nothing. A pg_try_advisory_lock would add a failure mode (a holder that dies mid-run, a session-pooling connection) for no correctness gain."
+    },
+    {
+      "timestamp": "2027-01-01T04:48:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 5: 000007 is applied and cannot be edited; a new migration cannot lower its cost. Measured 51 s for 600 000 audit rows (300 000 upper-case ids rewritten in both data columns) in one transaction, and 2.9 s for one no-hit audit.redact_subject scan of that table. Recorded the numbers and a window sizing query in ARCHITECTURE.md; the ongoing per-erase scan is a kit-wide design in pkg/, moved to real-gdpr-erasure-audit-redact-scan-cost.",
+      "rationale": "Batching a run-once migration would only add a new file that rewrites history differently, and a per-service index on the audit table would diverge from the kit template (shared area). Measuring and documenting is what can be done here honestly."
+    },
+    {
+      "timestamp": "2027-01-01T04:48:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 8: documented the rolling-deploy read window (old pods read by the as-arrived id and see a clean record) with drain-before-migrate as the recommendation, plus the session_replication_role and DISABLE TRIGGER bypass.",
+      "rationale": "A read-compatible shim (a view or a second lookup) would change the lookup SQL of a release that is already deployed, so the fix available here is operational. The window is inherent to rewriting ids in place; draining old pods removes it."
+    }
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-credit-check-followups",
+    "pr_number": 1041,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1041",
+    "pushed_at": "2027-01-01T04:50:04Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T05:30:16Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1041",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests (split by package, -race), coverage gate 100%, golangci-lint, go vet, standalone modules and CI (all jobs incl. CI summary) pass. Claims for items 3,4,6,7 verified against tests on main. Mutations (ignore ledger outcome, write wrong outcome, drop actor pseudonymisation in 000011) each fail tests. 000011 equals the kit template with the opt-in and matches quote 000008 except the table config; down equals 000006 up. 000012 CHECK values match erasure.Outcome constants. Non-blocking findings in real-gdpr-erasure-credit-check-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T06:24:26Z",
+    "verdict": "merge",
+    "notes": "Re-ran credit-check tests per package (-race -p 1), coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone, validate-task-board: all clean. Skimmed the diff. CI green on head incl. CI summary (41 pass, 5 skipped). Non-blocking findings judged: (1) 000011 lacks lock_timeout: MIGRATIONS.md s.3 requires it only for DDL needing ACCESS EXCLUSIVE; CREATE OR REPLACE FUNCTION does not, 000012 (ALTER TABLE) has it, quote 000008 and agreement 000007 lack it too, so follow-up is fine. (2) MOVED wording: no validator or doc rule requires the literal form; done tasks use both, follow-up fine. (3) NULL outcome on pre-000012 ledger rows: documented and decided, follow-up fine. (4) Item 7 tick verified: TestMigration000009_NonPublicApplicationSchema in canonical_test.go:321, migrations 000009/000010 on main (fafac3f1, #1028)."
+  }
+}

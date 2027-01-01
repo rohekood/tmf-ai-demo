@@ -104,7 +104,7 @@ One row per customer, `customer_id` the key:
   `gap-025-credit-history-admin-api`. Writes are audited like every table (`audit.logged_actions`,
   migration `000002_add_audit`).
 
-## 2d. Erasure (`evt.customer.deleted`, migrations `000004` to `000007`)
+## 2d. Erasure (`evt.customer.deleted`, migrations `000004` to `000012`)
 Credit Check consumes `evt.customer.deleted` (`customer.events`) from its **own durable queue
 `q.credit-check.customer.erasure`** (dead-letter exchange `q.credit-check.customer.erasure.dlx`, DLQ `.dlq`, all in
 `scripts/rabbitmq/definitions.json`, pinned by `cmd/server/topology_test.go`) and erases the customer
@@ -125,11 +125,29 @@ advisory lock that late writes take too):
 3. the audit rows of both tables are redacted in place (`audit.redact_subject`, migration `000006`, whitelist in
    `erase_test.go`: `customer_since`, `reason`, `granted_by` and `revoked_by` are never kept);
 4. the customer is written to the tombstone ledger `erased_customers` (migration `000004`, `customer_ref` = HMAC of the id with
-   `ERASURE_REF_KEY`). The service has no outbox, so there is nothing to scrub.
+   `ERASURE_REF_KEY`) together with the outcome of this first erase (`outcome`, migration `000012`). The service has no outbox,
+   so there is nothing to scrub.
+
+**Actor pseudonymisation is adopted** (`PseudonymiseActor`, owner decision 2026-12-29, migration `000011`, a new file because
+`000006` is applied; its down restores `000006`'s body; `TestMigration000011_IsTheKitsTemplateWithTheOptIn`). An audit row whose
+`user_name` equals the erased customer id (exact, case-sensitive; the id is canonical, as `audituser.FromContext` writes it) gets the
+tombstone id as `user_name`, also a row about another customer (it keeps its data and loses only the actor and the statement
+text); an operator subject and `system.credit-check` are kept. No code path writes a customer id as actor today: the customer events
+write as the system user (no `app.current_user`), the erase and the retention job as `system.credit-check`, the exemption admin API
+as the operator's token subject. So this is by construction and for whatever writes a customer id as actor later; the test forges
+such rows with the setting the audit trigger reads (`TestErase_PseudonymisesTheCustomersOwnActorName`). A row changed with
+`session_replication_role = replica` or with the audit trigger disabled carries whatever the session set and is not covered.
 
 The confirmation `evt.privacy.customer.erased` (`docs/interfaces/customer-erasure.json`) is published after the commit and on
 every redelivery: outcome **`retained`** when a history row is kept, **`erased`** when something was deleted, **`nothing_found`**
-otherwise; counts `credit_history`, `credit_history_kept`, `credit_exemptions`, `audit.logged_actions`.
+otherwise; counts `credit_history`, `credit_history_kept`, `credit_exemptions`, `audit.logged_actions`. **A redelivery reports the
+first outcome**: the outcome is written to the ledger row by the first erase and read back, under the per-customer lock, by every
+later one (`TestErase_RedeliveryReportsTheFirstOutcomeFromTheLedger`, `TestEraseCustomer_RedeliveryAfterALostConfirmationReportsTheFirstOutcome`).
+So a confirmation lost after the commit (commit succeeded, publish failed, message redelivered) is published with `erased` or
+`retained`, not `nothing_found` because the redelivery itself deleted nothing; `retained` also survives the retention job deleting the
+kept row. The counts are those of the run that publishes. A ledger row written before `000012` has no outcome: its redelivery
+derives the outcome from the run and does not write it back (a guess would become the record). The ledger insert is the service's
+own statement (the kit's `LedgerInsertSQL` has no outcome column); it keeps the kit's `ON CONFLICT DO NOTHING`.
 
 **Late writes never recreate data** (PERSONAL_DATA.md 4.5): `RecordCustomerSince` (the `evt.customer.created|updated` handler's
 store) takes the lock and checks the ledger first and writes nothing for an erased customer (the row itself also refuses an
@@ -173,7 +191,34 @@ agreed with the owner, and note that **rollback means restore** from that backup
 data (the old forms of the ids and the merged rows are not kept; the canonical ids are valid for the previous release); it only
 drops the trigger and the functions so a developer's database can walk down and up again.
 
-**Several replicas run the retention job** (`usecase.PurgeRestricted` runs in every replica). That is harmless without a lock:
+*Cost of 000007 (measured, not changeable: the file is applied).* The rewrite of the audit copies is two sequential scans of
+`audit.logged_actions` with a function call per row, in the one transaction that also holds the locks of the data tables (the audit
+trigger is disabled for it, which takes a `SHARE ROW EXCLUSIVE` lock on both tables), so writes to them wait for the whole run
+(`lock_timeout` bounds only the wait to get the locks, not the run). Measured on PostgreSQL 15 in a container with 300 000 upper-case
+`credit_history` ids and 600 000 audit rows (all rewritten): **51 s**. Linear in the audit table, so **size `audit.logged_actions`
+before the window** (`SELECT count(*) FROM audit.logged_actions WHERE table_name IN ('credit_history', 'credit_exemptions')`) and plan
+about 1 minute per 600 000 such rows. An index cannot help a migration that has already shipped, and batching it would mean a new
+design of a file that runs once, so it stays one transaction in the window; what remains open is the cost of every later erase:
+`audit.redact_subject` (a kit function) scans the whole audit table too, 2.9 s for a call that matches nothing over 600 000 rows, inside
+the erase transaction. That is a kit-wide design question (an index rendered by `AuditRedactMigration`, in `pkg/`), moved to task
+`real-gdpr-erasure-audit-redact-scan-cost`.
+
+*Rolling deploy window (000007).* Writes are safe: a pod of the previous release that writes an id in another form (upper case, braced,
+`urn:uuid:`) is canonicalised by the trigger. **Reads are not**: that pod looks a customer up by the id as it arrived, the rows are now
+canonical, so the lookup finds nothing, and its credit check treats the customer as a clean record (no defaults, no arrears) and its
+exemption lookup finds no exemption, until the last old pod is gone. Either **drain the old pods before migrating** (preferred: scale
+the release to zero, migrate, start the new one) or accept the window and keep it inside the maintenance window the migration
+already needs; do not migrate while the old release takes credit checks for customers with arrears. The safety-net trigger is a plain
+row trigger: `session_replication_role = replica` and `ALTER TABLE ... DISABLE TRIGGER` bypass it (as they bypass the audit trigger), so
+a restore or a bulk load run that way must canonicalise the ids itself; migration `000008` fails if a junk-wrapped id is found.
+
+*Trigger function and schema (000009, 000010).* The trigger function's first version called `public.canonical_customer_id`; a
+deployment whose application schema is not `public` would have failed every write. `000009` and `000010` replaced it by an
+unqualified call resolved by the function's own pinned `search_path`, tested with an application schema `app`
+(`TestMigration000009_NonPublicApplicationSchema`).
+
+**Several replicas run the retention job** (`usecase.PurgeRestricted` runs in every replica, a ticker from process start; no
+advisory lock, decided: the job is idempotent and a lock would add a way to skip a run if its holder dies mid-run). That is harmless without a lock:
 the purge is one `DELETE ... RETURNING` in a transaction, a concurrent `DELETE` waits for the row locks of the first and then
 finds the rows gone, so each row is deleted and its audit rows redacted by exactly one replica and no run fails
 (`TestPurgeRestricted_ConcurrentReplicasDeleteEachRowOnce`); `audit.redact_subject` is idempotent.

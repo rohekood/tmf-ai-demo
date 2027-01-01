@@ -232,7 +232,7 @@ func TestErase_ReplayIsIdempotent(t *testing.T) {
 func TestErase_FailureAtAnyStepRollsBack(t *testing.T) {
 	for _, step := range []string{
 		"set_config", "pg_advisory_xact_lock", "DELETE FROM credit_exemptions", "DELETE FROM credit_history",
-		"UPDATE credit_history", "SELECT count(*) FROM credit_history", "audit.redact_subject", "INSERT INTO erased_customers",
+		"SELECT outcome FROM erased_customers", "UPDATE credit_history", "SELECT count(*) FROM credit_history", "audit.redact_subject", "INSERT INTO erased_customers",
 	} {
 		t.Run(step, func(t *testing.T) {
 			db := migrated(t, "erase_fail_"+strings.NewReplacer(" ", "_", "(", "", ")", "", "*", "", ".", "_").Replace(strings.ToLower(step)))
@@ -585,4 +585,140 @@ func TestMigrations000004To000006RoundTrip(t *testing.T) {
 	assert.True(t, exists("erased_customers"))
 	assert.True(t, hasColumn())
 	assert.True(t, hasFunc())
+}
+
+// A redelivery after a lost confirmation (the commit succeeded, the publish failed) reports the
+// outcome of the first delivery, read from the tombstone ledger, not what the redelivery itself
+// deleted (nothing). Each outcome is pinned, including retained after the retention job deleted the
+// kept row, and a ledger row written before migration 000012 (no stored outcome) is derived from the run.
+func TestErase_RedeliveryReportsTheFirstOutcomeFromTheLedger(t *testing.T) {
+	ctx := context.Background()
+	for name, tc := range map[string]struct {
+		seed func(db *gorm.DB)
+		want erasure.Outcome
+	}{
+		"erased":        {func(db *gorm.DB) { seedHistory(t, db, "c", 0, 0) }, erasure.OutcomeErased},
+		"exemption":     {func(db *gorm.DB) { seedExemption(t, db, "c") }, erasure.OutcomeErased},
+		"retained":      {func(db *gorm.DB) { seedHistory(t, db, "c", 0, 5) }, erasure.OutcomeRetained},
+		"nothing_found": {func(db *gorm.DB) {}, erasure.OutcomeNothingFound},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db := migrated(t, "erase_outcome_"+strings.ReplaceAll(name, "_", ""))
+			tc.seed(db)
+			store := repository.NewErasureStore(db, testKeys)
+
+			first, err := store.EraseCustomer(ctx, "c")
+			require.NoError(t, err)
+			again, err := store.EraseCustomer(ctx, "c")
+			require.NoError(t, err)
+
+			assert.Equal(t, tc.want, first.Outcome)
+			assert.Equal(t, tc.want, again.Outcome, "a redelivery reports the first outcome")
+		})
+	}
+
+	t.Run("retained survives the retention purge", func(t *testing.T) {
+		db := migrated(t, "erase_outcome_purged")
+		seedHistory(t, db, "c", 0, 5)
+		store := repository.NewErasureStore(db, testKeys)
+		first, err := store.EraseCustomer(ctx, "c")
+		require.NoError(t, err)
+		setRequested(t, db, "c", "5 years")
+		n, err := store.PurgeRestricted(ctx, 24)
+		require.NoError(t, err)
+		require.EqualValues(t, 1, n)
+
+		again, err := store.EraseCustomer(ctx, "c")
+
+		require.NoError(t, err)
+		assert.Equal(t, erasure.OutcomeRetained, first.Outcome)
+		assert.Equal(t, erasure.OutcomeRetained, again.Outcome, "the row is gone but the first outcome stands")
+		assert.Zero(t, again.HistoryRetained)
+	})
+
+	t.Run("a ledger row without an outcome is derived from the run", func(t *testing.T) {
+		db := migrated(t, "erase_outcome_legacy")
+		seedHistory(t, db, "c", 0, 5)
+		store := repository.NewErasureStore(db, testKeys)
+		_, err := store.EraseCustomer(ctx, "c")
+		require.NoError(t, err)
+		require.NoError(t, db.Exec(`UPDATE erased_customers SET outcome = NULL`).Error)
+
+		again, err := store.EraseCustomer(ctx, "c")
+
+		require.NoError(t, err)
+		assert.Equal(t, erasure.OutcomeRetained, again.Outcome, "the kept row is still there")
+		assert.Zero(t, count(t, db, `SELECT count(*) FROM erased_customers WHERE outcome IS NOT NULL`), "an unknown first outcome is not guessed into the ledger")
+	})
+}
+
+// The ledger keeps the outcome as a closed set, and the outcome is no personal data.
+func TestMigration000012_LedgerOutcomeColumn(t *testing.T) {
+	db, m := freshDB(t, "ledger_outcome_col")
+	hasColumn := func() bool {
+		var ok bool
+		require.NoError(t, db.Raw(`SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'erased_customers' AND column_name = 'outcome')`).Scan(&ok).Error)
+		return ok
+	}
+	require.NoError(t, m.Up())
+	require.True(t, hasColumn())
+	require.Error(t, db.Exec(`INSERT INTO erased_customers (customer_ref, outcome) VALUES ('x', 'bogus')`).Error)
+	require.NoError(t, db.Exec(`INSERT INTO erased_customers (customer_ref, outcome) VALUES ('x', 'retained'), ('y', NULL)`).Error)
+
+	require.NoError(t, m.Steps(-1))
+	assert.False(t, hasColumn(), "down drops the column")
+	assert.EqualValues(t, 2, count(t, db, `SELECT count(*) FROM erased_customers`))
+	require.NoError(t, m.Steps(1))
+	assert.True(t, hasColumn())
+	assert.EqualValues(t, 2, count(t, db, `SELECT count(*) FROM erased_customers`))
+	require.NoError(t, db.Exec(migrationText(t, "000012_erased_customers_outcome.up.sql")).Error, "the up file is idempotent")
+}
+
+// 000011 re-creates audit.redact_subject with PseudonymiseActor (PERSONAL_DATA.md 4.8, owner
+// decision 2026-12-29): the same whitelist rendered with the opt-in, as a new migration because
+// 000006 is applied. Its down restores the body 000006 created, so it is 000006's up.
+func TestMigration000011_IsTheKitsTemplateWithTheOptIn(t *testing.T) {
+	cfg := auditRedactConfig()
+	cfg.PseudonymiseActor = true
+	up, _, err := erasure.AuditRedactMigration(cfg)
+	require.NoError(t, err)
+	assert.Equal(t, up, migrationText(t, "000011_audit_redact_pseudonymise_actor.up.sql"))
+	assert.Contains(t, up, "PseudonymiseActor is on")
+	assert.Equal(t, migrationText(t, "000006_audit_redact_subject.up.sql"), migrationText(t, "000011_audit_redact_pseudonymise_actor.down.sql"), "down restores the previous body")
+}
+
+// The erase replaces an audit user_name equal to the customer by the tombstone id, on every audit
+// row, also one about another customer; an operator or the system user stays. Nothing in the
+// service writes a customer id as the actor today (events write as the system user, exemptions as
+// the operator), so this row is forged with the setting the audit trigger reads: it pins that the
+// service meets the owner decision by construction, whatever writes a customer id as actor later.
+func TestErase_PseudonymisesTheCustomersOwnActorName(t *testing.T) {
+	db := migrated(t, "erase_actor")
+	const customer = "0a1b2c3d-0000-4000-8000-abcdef012345"
+	seedHistory(t, db, "someone-else", 0, 5)
+	seedHistory(t, db, customer, 0, 5)
+	seedExemption(t, db, customer)
+	actAs := func(actor, sql string, args ...any) {
+		t.Helper()
+		require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+			if err := tx.Exec("SELECT set_config('app.current_user', ?, true)", actor).Error; err != nil {
+				return err
+			}
+			return tx.Exec(sql, args...).Error
+		}))
+	}
+	actAs(customer, `UPDATE credit_history SET arrears_amount = 6 WHERE customer_id = 'someone-else'`)
+	actAs(customer, `UPDATE credit_history SET arrears_amount = 6 WHERE customer_id = ?`, customer)
+	actAs("staff.bob", `UPDATE credit_history SET arrears_amount = 7 WHERE customer_id = 'someone-else'`)
+	require.EqualValues(t, 2, count(t, db, `SELECT count(*) FROM audit.logged_actions WHERE user_name = ?`, customer))
+
+	_, err := repository.NewErasureStore(db, testKeys).EraseCustomer(context.Background(), customer)
+
+	require.NoError(t, err)
+	assert.Zero(t, auditMentionsFold(t, db, customer), "the id is gone from user_name, data and statement text")
+	assert.EqualValues(t, 2, count(t, db, `SELECT count(*) FROM audit.logged_actions WHERE user_name LIKE 'erased-%'`))
+	assert.EqualValues(t, 1, count(t, db, `SELECT count(*) FROM audit.logged_actions WHERE user_name = 'staff.bob'`), "an operator name is kept")
+	assert.Positive(t, count(t, db, `SELECT count(*) FROM audit.logged_actions WHERE user_name = 'system.credit-check'`), "the system user is kept")
+	assert.EqualValues(t, 1, count(t, db, `SELECT count(*) FROM audit.logged_actions WHERE new_data ->> 'customer_id' = 'someone-else' AND user_name LIKE 'erased-%' AND query IS NULL AND new_data ->> 'redacted' IS NULL`),
+		"the other customer's row keeps its data and loses only the actor and the statement")
 }

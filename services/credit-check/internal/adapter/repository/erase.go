@@ -42,6 +42,26 @@ func actAsSystem(tx *gorm.DB) error {
 	return tx.Exec("SELECT set_config('app.current_user', ?, true)", systemUser).Error
 }
 
+// ledgerInsertSQL records the erase with its outcome; a rerun does nothing (erasure.LedgerInsertSQL
+// plus the outcome column of migration 000012, so a redelivery reports the first outcome).
+const ledgerInsertSQL = `INSERT INTO erased_customers (customer_ref, outcome) VALUES (?, ?) ON CONFLICT (customer_ref) DO NOTHING`
+
+// ledgerOutcome reads the ledger row of the customer: whether it exists and, for a row written
+// before migration 000012, an empty outcome.
+func ledgerOutcome(tx *gorm.DB, ref string) (found bool, outcome erasure.Outcome, err error) {
+	var rows []struct{ Outcome *string }
+	if err := tx.Raw("SELECT outcome FROM erased_customers WHERE customer_ref = ?", ref).Scan(&rows).Error; err != nil {
+		return false, "", err
+	}
+	if len(rows) == 0 {
+		return false, "", nil
+	}
+	if rows[0].Outcome == nil {
+		return true, "", nil
+	}
+	return true, erasure.Outcome(*rows[0].Outcome), nil
+}
+
 // customerErased reports whether the tombstone ledger holds the customer (4.5).
 func customerErased(tx *gorm.DB, ref string) (bool, error) {
 	var erased bool
@@ -70,6 +90,11 @@ func (r *erasureRepo) EraseCustomer(ctx context.Context, customerID string) (dom
 		if err := lockCustomer(tx, ref); err != nil {
 			return err
 		}
+		// Under the lock: a customer already in the ledger keeps the outcome of the first erase.
+		ledgered, first, err := ledgerOutcome(tx, ref)
+		if err != nil {
+			return err
+		}
 		ex := tx.Exec("DELETE FROM credit_exemptions WHERE customer_id = ?", customerID)
 		if ex.Error != nil {
 			return ex.Error
@@ -93,7 +118,17 @@ func (r *erasureRepo) EraseCustomer(ctx context.Context, customerID string) (dom
 		if err := tx.Raw(erasure.AuditRedactSQL, customerID, tombstone).Scan(&res.AuditRows).Error; err != nil {
 			return err
 		}
-		return tx.Exec(erasure.LedgerInsertSQL, ref).Error
+		res.Outcome = res.RunOutcome()
+		if ledgered {
+			// A redelivery (a lost confirmation): the rows of this run say nothing_found for a
+			// history the first delivery deleted. A row from before migration 000012 has no
+			// outcome; this run's is then the best there is, and it is not written back.
+			if first != "" {
+				res.Outcome = first
+			}
+			return nil
+		}
+		return tx.Exec(ledgerInsertSQL, ref, res.Outcome).Error
 	})
 	if err != nil {
 		return domain.ErasureResult{}, fmt.Errorf("db erase customer failed: %w", err)
