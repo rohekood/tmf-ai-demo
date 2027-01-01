@@ -93,11 +93,24 @@
       "rationale": "PR #1018 edits PERSONAL_DATA.md (orchestrator instruction). An unresolvable depends_on fails validate-task-board, which would fail this PR."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/real-bill-collection-consent",
     "pr_number": 1030,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1030",
     "pushed_at": "2027-01-01T02:55:04Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T03:32:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1030",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "BLOCKING: erasing a customer fails (23505 idx_consents_standing) when the account has two standing consents for different payment methods with the same text_version and order_id (including the empty order_id of a consent given outside an order): the erasure UPDATE sets every payment_method_ref to 'erased', so the partial unique index (account_id, payment_method_ref, text_version, order_id) WHERE withdrawn_at IS NULL collides, the whole erasure transaction rolls back and a GDPR erasure can never complete for that customer. Reproduced with a throwaway test (seed + SaveConsent of a second token with same text version and order, then EraseCustomer). Fix so the erasure cannot violate the index (e.g. replace the ref with a per-row value such as 'erased:'||id, or make the unique index not depend on a column erasure rewrites) and add a test for two standing consents of one account.",
+        "file": "services/account-payment/internal/adapter/repository/erase.go",
+        "line": 199
+      }
+    ],
+    "notes": "Everything else verified: tests for both modules pass with -race; coverage gate 100% for both; golangci-lint, go vet, gofmt, check-modules-standalone clean; mutations (consent check dropped, >= instead of >, withdrawn ignored) each fail tests; consent read under the payment lock with FOR SHARE and a real-DB test that the withdrawal waits; billIssuedAt is billing's own BillDate; replay answered before the consent check; only CollectBill sets OffSession. CI was still running (customer-engagement, resource-inventory, tests/e2e) at review time."
   }
 }

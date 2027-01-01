@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from real-bill-collection-consent review",
+  "description": "Non-blocking findings from the review of PR #1030 (task real-bill-collection-consent).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/account-payment, services/billing-invoicing, docs/interfaces",
+  "depends_on": [
+    "real-bill-collection-consent"
+  ],
+  "checklist": [
+    {
+      "step": "docs/interfaces/billing-invoicing.json: the collection.failureReason list (line ~67) names noPaymentMethod, unknownAccount, ... but not the new skipped reasons noConsent, consentWithdrawn, consentAfterBill (nor predatesCollection); add them and say that state skipped carries them",
+      "done": false
+    },
+    {
+      "step": "billIssuedAt (billing's clock, bills.bill_date) is compared with given_at (account-payment's clock): the two services' clocks may differ by seconds, so a bill issued just before a consent could be judged covered. Document the assumed clock sync in both ARCHITECTURE.md files, or decide a tolerance/explicit rule, and pin it with a test",
+      "done": false
+    },
+    {
+      "step": "SaveConsent's read-back of the standing consent fails with a plain 500 when the standing row was withdrawn between the insert and the read (consent.go comment says the caller records again); map gorm.ErrRecordNotFound there to a retry (loop once) so a BFF retry is not shown an error",
+      "done": false
+    },
+    {
+      "step": "A consent can be recorded for any payment method token by a token with paymentconsent:write for the own customer, without Account Payment checking that the method was ever used on that account; harmless for charging (the method on file comes from the account's own payments) but record it as an accepted property or validate it, and say which in the ARCHITECTURE.md",
+      "done": false
+    }
+  ]
+}

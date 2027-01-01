@@ -1,11 +1,12 @@
 {
   "title": "Checkout consent to recurring charges (text, tick box, record, withdraw)",
-  "description": "Priority: P1. Second half of the owner decision (2026-12-31) \"Build consent first\": the checkout must show the customer the text that says the saved card will be charged automatically for later bills, the customer must tick it to save a card for later bills, and the bff records the consent through the API built by real-bill-collection-consent (which stores the text version id as proof). The customer can see and withdraw the consent. Until a customer has ticked it, automatic collection (BILL_COLLECTION_ENABLED) charges nothing for them. It is the customer-facing part of item 1 of real-recurring-bill-collection-followups (left open there for the owner/legal wording; this task does the checkout part). Area: services/self-service (ui and bff). The consent wording itself is a question for the owner (see questions): the UI reads the current text and its version id from one place so the owner's wording can be dropped in without changing the backend. Also wait for bff-payment-method-refusal-echo-test-flake (PR #1020, not merged when this task was added, so the board validator cannot resolve it yet): add it to depends_on once it is merged.",
+  "description": "Priority: P1. Second half of the owner decision (2026-12-31) \"Build consent first\": the checkout must show the customer the text that says the saved card will be charged automatically for later bills, the customer must tick it to save a card for later bills, and the bff records the consent through the API built by real-bill-collection-consent (which stores the text version id as proof). The customer can see and withdraw the consent. Until a customer has ticked it, automatic collection (BILL_COLLECTION_ENABLED) charges nothing for them. It is the customer-facing part of item 1 of real-recurring-bill-collection-followups (left open there for the owner/legal wording; this task does the checkout part). Area: services/self-service (ui and bff). The consent wording itself is a question for the owner (see questions): the UI reads the current text and its version id from one place so the owner's wording can be dropped in without changing the backend. It also waits for bff-payment-method-refusal-echo-test-flake (PR #1020, merged), which is in depends_on.",
   "status": "open",
   "milestone": "M5",
   "area": "services/self-service",
   "depends_on": [
-    "real-bill-collection-consent"
+    "real-bill-collection-consent",
+    "bff-payment-method-refusal-echo-test-flake"
   ],
   "checklist": [
     {
