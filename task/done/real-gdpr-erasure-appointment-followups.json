@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-gdpr-erasure-appointment",
   "description": "Open items left by task real-gdpr-erasure-appointment. The definitions.json and chart items are needed before the new appointment version can start in a deployment that provisions the broker from definitions.json (RABBITMQ_PASSIVE_DECLARE=true) or in a chart deployment; they are outside the task's area (shared files) and were not edited by it.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/appointment",
   "depends_on": [
@@ -71,11 +71,17 @@
       "rationale": "Each depends on something not yet decided or built (the first real WFM provider's API, the retention period of real-data-retention-policy, a consumer of the cancel events). TMF697 and TMF646 define no erase operation on a work order or appointment and no retention, so TMF does not settle them; wfm.md section 9 already states the provider retention (at most 90 days)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/real-gdpr-erasure-appointment-followups",
     "pr_number": 1018,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1018",
     "pushed_at": "2027-01-01T00:53:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T01:38:45Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1018",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Appointment tests (-race, split by package), coverage gate 100%, golangci-lint, go vet, check-modules-standalone, check-helm-charts, jq all pass. Mutations caught: cancels moved into the erase tx fails TestEraseCustomer_CancelsRunOutsideTheEraseTransaction; dropping the re-read fails the late-booking test. Non-blocking findings tracked in real-gdpr-erasure-appointment-followups-followups (cancel-event relay window, no erasure-in-progress booking guard, unbounded time per delivery, cancelled count across deliveries). CI: appointment job passed, none failed, 7 unrelated Go jobs still pending at review time."
   }
 }
