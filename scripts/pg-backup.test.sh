@@ -223,6 +223,11 @@ else
         if [ "$3" = zero ]; then [ "$n" = 0 ]; else [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -gt 0 ]; fi
         check "real object_count of a $1 database is $3 (got $n)" $?
       }
+      expect_count() { # expect_count <name> <setup sql> <exact count>: the reported N must be accurate
+        local n; n="$(count_of "$1" "$2")"
+        [ "$n" = "$3" ]
+        check "real object_count of a $1 database is exactly $3 (got $n)" $?
+      }
       # a custom extension that owns its own schema and one object of every kind object_count counts
       ext_dir="$(docker exec "$cid" sh -c 'echo "$(pg_config --sharedir)/extension"')"
       docker exec -i "$cid" sh -c "cat > $ext_dir/tmfext.control" <<'CTL'
@@ -250,6 +255,12 @@ SQL
       expect composite_only "CREATE TYPE c AS (a int)" positive
       expect domain_only "CREATE DOMAIN d AS int" positive
       expect range_only "CREATE TYPE r AS RANGE (subtype = int)" positive
+      # a range type is 1 object: its constructor functions (and the multirange's) are not counted on top
+      expect_count range_exact "CREATE TYPE r AS RANGE (subtype = int)" 1
+      expect_count range_and_function "CREATE TYPE r AS RANGE (subtype = int); CREATE FUNCTION f() RETURNS int LANGUAGE sql AS 'SELECT 1'" 2
+      # user functions that take and/or return the range type carry a normal (n) dependency on it and must still be counted
+      expect_count range_fn_takes_and_returns "CREATE TYPE r AS RANGE (subtype = int); CREATE FUNCTION g(x r) RETURNS r LANGUAGE sql AS 'SELECT x'" 2
+      expect_count range_fn_takes_only "CREATE TYPE r AS RANGE (subtype = int); CREATE FUNCTION g(x r) RETURNS int LANGUAGE sql AS 'SELECT 1'" 2
       expect schema_only "CREATE SCHEMA extra" positive
       expect table_only "CREATE TABLE t (id int)" positive
       expect extension_only "CREATE EXTENSION pgcrypto; CREATE EXTENSION hstore; CREATE EXTENSION cube; CREATE EXTENSION earthdistance" zero

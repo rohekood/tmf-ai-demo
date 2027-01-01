@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"tmf/pkg/erasure"
 	"tmf/services/qualification/internal/core/domain"
 	"tmf/services/qualification/internal/core/ports"
 
@@ -14,7 +15,8 @@ import (
 )
 
 type sessionRepository struct {
-	db *sql.DB
+	db   *sql.DB
+	keys *erasure.Keys // nil: no ledger check (the erasure consumer is off)
 }
 
 // nullableCustomerID maps an empty customer ID to a SQL NULL so anonymous
@@ -27,18 +29,27 @@ func nullableCustomerID(customerID string) any {
 }
 
 // NewSessionRepository creates a new PostgreSQL-backed session repository
-func NewSessionRepository(db *sql.DB) ports.SessionRepository {
-	return &sessionRepository{db: db}
+func NewSessionRepository(db *sql.DB, opts ...Option) ports.SessionRepository {
+	return &sessionRepository{db: db, keys: apply(opts).keys}
 }
 
 // CreateIfAbsent stores the session unless one with its ID exists, which means an earlier
 // attempt already committed it (and the outbox event written with it) and only the ack was
 // lost: inserted is false, provided it really is the same request. A session ID that exists
-// with a different customer or address is domain.ErrSessionConflict.
+// with a different customer or address is domain.ErrSessionConflict. A session of an erased
+// customer (the tombstone ledger) is not stored: domain.ErrCustomerErased.
 func (r *sessionRepository) CreateIfAbsent(ctx context.Context, session *domain.QualificationSession) (bool, error) {
 	tx, err := WriteTx(ctx)
 	if err != nil {
 		return false, err
+	}
+	// The check holds the customer's lock until the commit, so it cannot race the erase.
+	gone, err := erased(ctx, r.keys, tx, session.CustomerID)
+	if err != nil {
+		return false, err
+	}
+	if gone {
+		return false, domain.ErrCustomerErased
 	}
 	inserted, err := insertSession(ctx, tx, session)
 	if err != nil || inserted {

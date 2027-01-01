@@ -220,9 +220,9 @@ order-management consumes the event (`q.order-management.customer.erasure`, `rea
 
 | Table | Personal data | Class | Retention today | Erase |
 |---|---|---|---|---|
-| `qualification_sessions` (`qualification/000001_init_schema.up.sql:4`; `customer_id` nullable `000004_customer_id_nullable.up.sql:3`) | `customer_id`, `address` JSONB (the street address typed), `qualified_offers` | D1, D2 | `expires_at` is set to 24 hours; **no job deletes expired sessions** | delete |
-| `outbox_events` (`000005_create_outbox_events.up.sql:3`) | payload, `headers` | D7 | PUBLISHED pruned after 7 days (`cmd/server/main.go:81`) | scrub |
-| `audit.logged_actions` | loop `000003_enable_auditing.up.sql:9` (copies sessions including the address) | D6 | none | redact |
+| `qualification_sessions` (`qualification/000001_init_schema.up.sql:4`; `customer_id` nullable `000004_customer_id_nullable.up.sql:3`) | `customer_id`, `address` JSONB (the street address typed), `qualified_offers` | D1, D2 | `expires_at` is set to 24 hours; **no job deletes expired sessions** (`real-qualification-session-expiry-retention`) | delete. **Done** (`real-gdpr-erasure-qualification`): the customer's sessions are deleted in the erase transaction; a late command of an erased customer stores neither session nor event |
+| `outbox_events` (`000005_create_outbox_events.up.sql:3`) | payload, `headers` | D7 | PUBLISHED pruned after 7 days (`cmd/server/main.go:81`) | scrub. **Done**: rows whose stored `X-User-ID` or `user` header is the customer lose their payload and the user, relayable ones (`PENDING`, `FAILED`, `IN_FLIGHT`) become `DEAD`; the confirmation is queued here and relayed to `privacy.events` |
+| `audit.logged_actions` | loop `000003_enable_auditing.up.sql:9` (copies sessions including the address) | D6 | none | redact. **Done**: `audit.redact_subject` (migration 000010): `qualification_sessions` rows are found by `customer_id` and keep `id`, `status`, `created_at`, `expires_at` (`address` and `qualified_offers` are dropped); `user_name` equal to the customer becomes the tombstone |
 | `addresses` (`geo-address/000001_init_schema.up.sql:6`) | `street`, `number`, `city`, `zip`, `country`; **shared register keyed by a fingerprint, no customer column** | D1 | none | cannot be driven by a customer id (task `gap-025-geo-address-register-retention` owns the register) |
 | `address_validations` (`000004_stored_checks.up.sql:7`) | the typed address and the validation result | D1 | none | same: no customer link |
 | `service_qualification_items` (`000004_stored_checks.up.sql:37`) | the typed address per item | D1 | none | same |
@@ -897,7 +897,7 @@ concurrent transactions.
 | order-management | yes (3.7) | yes: anonymises orders, redacts audit, scrubs outbox, confirms | `real-gdpr-erasure-order-management` |
 | quote | yes (3.7) | yes: deletes unaccepted quotes and priced carts, anonymises accepted quotes, redacts audit, scrubs outbox, confirms | `real-gdpr-erasure-quote` |
 | shopping-cart | yes (3.7) | yes: deletes carts and items, redacts audit, scrubs outbox, confirms | `real-gdpr-erasure-shopping-cart` |
-| qualification | yes (3.8) | no | `real-gdpr-erasure-qualification` |
+| qualification | yes (3.8) | yes, when `QUALIFICATION_ERASURE_QUEUE` is set (off until the chart, compose and gitops set it, `real-gdpr-erasure-qualification-followups`): deletes the customer's sessions, redacts audit, scrubs outbox, confirms through the outbox; a late command is dropped | `real-gdpr-erasure-qualification` |
 | geo-address | yes, not customer-keyed (3.8) | cannot | `real-gdpr-erasure-geo-address` (with `gap-025-geo-address-register-retention`) |
 | rating | yes (3.9) | no | `real-gdpr-erasure-rating` |
 | billing-invoicing | outbox only (3.9) | no | `real-gdpr-erasure-billing-invoicing` |
@@ -926,6 +926,7 @@ service that has not adopted it keeps `user_name` in its audit rows. Status per 
 | shopping-cart | yes: `user_name` equal to the customer becomes the tombstone | `real-gdpr-erasure-audit-user-pseudonymise-services` |
 | agreement | yes: `user_name` equal to the customer becomes the tombstone (migration `000007`; the creation runs with the `X-User-ID` of the consumed event and the signature with the request's identity) | `real-gdpr-erasure-agreement` |
 | party-management | yes: `user_name` equal to the party (the person's own writes) becomes the tombstone (migration `000019`); the staff's names are kept; the erase itself is audited as `system.party-management` | `real-gdpr-erasure-party-management` |
+| qualification | yes: `user_name` equal to the customer becomes the tombstone (migration `000010`; a write whose acting user is an erased customer is audited as `system.qualification`) | `real-gdpr-erasure-qualification` |
 | other services | not erasing yet; each adopts it with its own erasure task | |
 
 The subject access export task `real-gdpr-subject-access-export` depends on this inventory; it
