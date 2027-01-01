@@ -10,7 +10,7 @@ dependencies:
   version: 0.2.0
 - name: assurance
   repository: file://../assurance
-  version: 0.3.0
+  version: 0.4.0
 - name: bff
   repository: file://../bff
   version: 0.11.0
@@ -95,5 +95,5 @@ dependencies:
 - name: shopping-cart
   repository: file://../shopping-cart
   version: 0.7.0
-digest: sha256:ea84979b96d2edacbebc622da9dd92b0329605a59f8556cf17d07ead47e2d991
-generated: "2027-01-01T23:24:34.920850406Z"
+digest: sha256:295ed0d46e6fe70a2096f8683eda70a32fe9cd272462bcce5e70c4237c02548f
+generated: "2027-01-02T01:52:45.934381016Z"

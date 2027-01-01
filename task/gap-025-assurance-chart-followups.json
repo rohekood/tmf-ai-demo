@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-assurance-chart review",
   "description": "Non-blocking findings from the review of PR #832 (https://github.com/rohekood/tmf-ai-demo/pull/832) for gap-025-assurance-chart.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "releases/charts, scripts",
   "depends_on": [
@@ -10,15 +10,42 @@
   "checklist": [
     {
       "step": "Track the pre-existing drift reported by scripts/check-rabbitmq-gitops-sync.sh against tmf-gitops (53 findings on main: bff, customer-management, pocv, catalog, qualification, shopping-cart, ...); rabbitmq-gitops-sync-check-wiring tracks only wiring the check into CI, no task owns fixing the drift itself (raise a raise-gitops item per service)",
-      "done": false
+      "done": true
     },
     {
       "step": "releases/charts/assurance/values.yaml: note RABBITMQ_PASSIVE_DECLARE=true under env.extra for a GitOps-provisioned broker (as account-payment's values.yaml does), since the consumers and publisher read it in pkg/rabbitmq and raise-gitops-assurance-chart-items says the broker topology comes from gitops",
-      "done": false
+      "done": true
     },
     {
       "step": "scripts/check-helm-charts.sh: the comment 'Appointment's API is authenticated...' now sits above the assurance line of the umbrella flags loop; reword it to cover both services",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T23:47:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 (53 drift findings) ticked as already resolved: no fix task or raise-gitops items needed.",
+      "rationale": "Ran scripts/check-rabbitmq-gitops-sync.sh against the tmf-gitops checkout at main (b8cd851, in sync with origin/main) on 2027-01-01; it prints 'definitions.json and gitops cover each other for every deployed service' with no findings. Wiring the check into CI stays with rabbitmq-gitops-sync-check-wiring. Rejected: filing per-service raise-gitops tasks for findings that no longer exist."
+    },
+    {
+      "timestamp": "2027-01-01T23:47:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3 (reword 'Appointment's API is authenticated...' comment in scripts/check-helm-charts.sh) ticked as already resolved; the script is not edited.",
+      "rationale": "No such comment exists on main: the comment above the umbrella flags loop now reads 'The authenticated APIs (appointment, assurance, customer-engagement): ...' (scripts/check-helm-charts.sh line ~430), covering all services. Keeps this PR clear of #1251, which also edits that script."
+    },
+    {
+      "timestamp": "2027-01-01T23:47:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 documented as a comment in the values.yaml env.extra block (with a commented example) rather than setting the env by default; assurance 0.3.0 -> 0.4.0 and tmf-platform 0.57.0 -> 0.62.0.",
+      "rationale": "Default must stay working for a self-declaring broker, as in account-payment's values. Umbrella uses 0.62.0 because open PRs #1244, #1248, #1091, #1251 claim 0.58.0-0.61.0; the later merger rebases. Chart.lock regenerated from a temp copy."
+    },
+    {
+      "timestamp": "2027-01-02T01:52:49Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-bumped tmf-platform umbrella 0.62.0 -> 0.58.1 after rebase onto main (0.58.0).",
+      "rationale": "Assigned version in the rebase batch; Chart.lock regenerated from a temp copy (assurance 0.4.0, bff 0.11.0 from main)."
     }
   ]
 }

@@ -2,5 +2,5 @@ apiVersion: v2
 name: assurance
 description: TMF621 Trouble Ticket (Assurance) service
 type: application
-version: 0.3.0
+version: 0.4.0
 appVersion: "latest"
