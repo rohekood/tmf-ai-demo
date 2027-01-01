@@ -21,7 +21,7 @@
       "done": false
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T21:02:29Z",
@@ -29,5 +29,11 @@
       "decision": "Migrations 000012 to 000014 are the kit's three index files (original_data customer_id, new_data customer_id, user_name); 000015 re-renders audit.redact_subject with IndexedLookup and keeps the 'SET LOCAL lock_timeout' prefix the service's other function files carry. Its down is the 000010 up rendering (CREATE OR REPLACE, idempotent). Checklist items 2 and 3 are left unticked: the containers cannot start on this host (keyring quota), so the new migration test and the coverage gate have not run locally; CI's Go (qualification) job is the record.",
       "rationale": "Ticking container-verified items without evidence is not allowed. Rejected: a down that drops the function (would break erase on rollback), and omitting the lock prefix on 000015 (harmless, but consistent with 000010/000011)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-audit-redact-index-qualification",
+    "pr_number": 1174,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1174",
+    "pushed_at": "2027-01-01T21:04:00Z"
+  }
 }
