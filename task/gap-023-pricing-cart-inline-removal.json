@@ -34,5 +34,13 @@
       "decision": "Split out of gap-023-pricing-cart-reactive.",
       "rationale": "Kept that PR to one reviewable, rollout-safe slice (the CART_PRICING_SOURCE switch, customer, net/tax/rate)."
     }
+  ],
+  "questions": [
+    {
+      "timestamp": "2027-01-01T23:43:42Z",
+      "raised_by": "task-worker",
+      "question": "Blocked: the first checklist item's precondition is unmet, so nothing was removed. When enable-pricing (tmf-gitops task/enable-pricing.json, still open on tmf-gitops origin/main) is merged and rolled out, re-queue this task.",
+      "context": "On tmf-gitops origin/main (checked 2027-01-01) no clusters/ file sets shopping-cart env.pricingSource=pricing or pricing.enabled=true; enable-pricing is an open task (not in task/done). raise-gitops-pricing-deployment-items is closed only because its items were raised/MOVED, not delivered in the cluster. Flipping the default and deleting the inline path now would make cluster carts fail or lose tier discounts, since Pricing is not deployed. TMF does not settle rollout order, so this is a sequencing block, not a product question."
+    }
   ]
 }
