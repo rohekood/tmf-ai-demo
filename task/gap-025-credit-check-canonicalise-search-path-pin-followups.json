@@ -11,10 +11,6 @@
     {
       "step": "The 000009 catalog lookup (SELECT n.nspname INTO fn_schema ... WHERE proname = 'canonical_customer_id' AND pg_function_is_visible(p.oid)) takes the first row silently if more than one visible function of that name exists (e.g. an overload in another schema on the search_path), and raises only when none is visible. Same pattern in customer-engagement and agreement 000009. Restrict to the (text) signature (p.proargtypes = 'text'::regtype::oid::text::oidvector or to_regprocedure('canonical_customer_id(text)')) and raise a clear error on more than one schema, in all three services, with a test for the missing-function message",
       "done": false
-    },
-    {
-      "step": "The hostile-search-path test only proves the pin is present and resolves the real function in public; it does not prove the catalog-derived schema is what fixes a non-public application schema (000007's public.-qualified call passes the same test). Add a test that migrates into a non-public schema (search_path set to an app schema on the migration connection) and inserts under a hostile path, to pin the reason for 000009",
-      "done": false
     }
   ]
 }
