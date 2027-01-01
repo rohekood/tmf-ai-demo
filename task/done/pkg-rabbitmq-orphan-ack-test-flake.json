@@ -58,5 +58,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Reproduced with a 30ms delay before the success ack: old test fails (expected 0, actual 1), new passes. Removing the orphan Ack makes the new test fail. Orphan ack precedes delivery of 'ok' to the handler (sequential loop, Ack frame written before process(); prefetch 10 does not matter). -race -count=200 passes; pkg rabbitmq tests, coverage gate 100%, vet, golangci-lint, standalone modules pass. Follow-ups in pkg-rabbitmq-orphan-ack-test-flake-followups (Close non-draining redelivery per deploy; other tests with the same race). bff-rabbitmq-debug-consumer-test-race not on the board (grep for debug-consumer in task/ and task/done/ finds only an unrelated mention)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T06:51:22Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -race ./rabbitmq/... (pass), target test -race -count=100 (pass), coverage gate pkg 100%, golangci-lint 0 issues, go vet, check-modules-standalone, validate-task-board clean. Skimmed the test-only diff; the test still asserts the 'ok' handler ran (next(t,got)) so it cannot pass vacuously. With a 30ms delay before the success ack in process(): old test fails (expected 0, actual 1), new passes. Mutation: orphan Ack removed -> new test fails ('Should not be orphan'). All mutations reverted. CI all green on head incl. CI summary."
   }
 }
