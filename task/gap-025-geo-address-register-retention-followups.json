@@ -15,6 +15,18 @@
     {
       "step": "The geo-address Helm chart (releases/charts) exposes GEO_ADDRESS_RETENTION_DAYS and GEO_ADDRESS_PRUNE_INTERVAL as values (defaults unchanged), if the owner answers the retention question with another period",
       "done": false
+    },
+    {
+      "step": "Prune redaction cost: pruneBatch calls audit.redact_subject once per deleted id and each call scans audit.logged_actions (no index on original_data/new_data id keys), so a batch of 200 is 200 scans of a growing audit table. Redact a batch in one call (array variant) or add an expression index, and measure with a large audit table",
+      "done": false
+    },
+    {
+      "step": "Find's touch: add a test that a Find on a row inside the day bucket issues no UPDATE (statement count), so dropping the time.Since check in Find (equivalent today because the UPDATE repeats the guard) cannot regress into a write transaction per read",
+      "done": false
+    },
+    {
+      "step": "Add SET LOCAL lock_timeout to the geo-address migrations 000005 and 000006 pattern going forward (they ALTER a table without it) only if the owner wants history corrected; otherwise note it in MIGRATIONS.md that earlier files predate the rule",
+      "done": false
     }
   ],
   "questions": [],

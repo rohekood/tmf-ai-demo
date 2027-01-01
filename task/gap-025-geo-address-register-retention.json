@@ -67,11 +67,24 @@
       "rationale": "The period is a business value no document derives (credit-check treats its 24 months the same way). It is bounded 7 to 3650 days so a typo cannot disable or gut the register, and the minimum is well above the one-day touch bucket."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-025-geo-address-register-retention",
     "pr_number": 1034,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1034",
     "pushed_at": "2027-01-01T04:06:32Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T04:20:05Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1034",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Migration 000007 runs DDL that takes locks (ALTER TABLE ADD COLUMN = ACCESS EXCLUSIVE, CREATE INDEX, DROP/CREATE TRIGGER) without SET LOCAL lock_timeout; MIGRATIONS.md (Locks, checklist item 5) requires it so a migration fails fast instead of stalling every replica's startup. Add `SET LOCAL lock_timeout = '5s';` at the top of the up (and down) file, as account-payment 000010 and agreement 000006 do.",
+        "file": "services/geo-address/internal/infrastructure/postgres/migrations/000007_address_last_seen.up.sql",
+        "line": 1
+      }
+    ],
+    "notes": "Everything else checked out: geo-address tests pass with -race (all packages), coverage gate 100%, golangci-lint 0 issues, go vet and check-modules-standalone clean. Mutations killed: audit trigger WHEN widened to ignore another column (TestAuditTriggerIgnoresOnlyLastSeenAt), SKIP LOCKED removed (TestPruneSkipsARowAnotherTransactionHolds), rollback count returned as deleted (TestPruneBatchRollsBackWhenTheRedactionFails, TestPruneReportsWhatEarlierBatchesDeleted). Survived: Find touching without the age check (equivalent, the UPDATE carries the same guard). address_validations.address_id is deliberately not an FK and nothing else references addresses, so pruning cannot break references; last_seen_at ADD COLUMN DEFAULT now() stamps existing rows at deploy so nothing is pruned right after. When reworking, also move the owner question 'is 365 days the right default?' into its own task gap-025-geo-address-retention-default (area services/geo-address + tmf-gitops values, question verbatim, depends_on this task), remove it from this task's questions and record a decision referencing it (precedent PR #1031). CI on the PR had only CodeQL Analyze jobs pending at review time."
   }
 }
