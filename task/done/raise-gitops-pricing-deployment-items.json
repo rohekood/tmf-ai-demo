@@ -81,5 +81,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Board-only; CI not awaited. Item 4 verified on tmf-gitops origin/main (11f95f6): shopping-cart/bindings.yaml Binding cart-commands-price-update, source ex.domain.commerce, destination q.cart.commands, routingKey cmd.cart.price.update, added by commit 8d13e97 (PR #19), ancestor of main. Moved items verbatim with MOVED prefix only; follow-up carries them verbatim unticked with corrections as separate items; decisions append-only; no other task edited; no duplicate gitops task (enable-pricing exists)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:25:27Z",
+    "verdict": "merge",
+    "notes": "Re-checked: parent items verbatim vs origin/main (only MOVED prefix on items 2,3,5,6,7); follow-up carries those five verbatim and unticked, corrections as separate items 6-8; decisions append-only (first 3 unchanged); diff is only this task's 3 files; validate-task-board clean. Item 4 confirmed on tmf-gitops origin/main (11f95f6): shopping-cart/bindings.yaml Binding cart-commands-price-update (ex.domain.commerce -> q.cart.commands, cmd.cart.price.update), commit 8d13e97 (PR #19) is an ancestor of main. Decision claims spot-checked: no rabbitmq/pricing dir on gitops main; chart values default secretName tmf-secrets and networkPolicy.enabled false; enable-pricing.json names pricing-secrets; tmf.yaml has allow-rabbitmq-egress and allow-postgres-egress. MOVED items ticked as hand-off per board practice."
   }
 }
