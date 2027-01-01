@@ -35,7 +35,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T12:52:27Z",
@@ -73,5 +73,11 @@
       "decision": "The SiteID characteristic is removed by SQL (jsonb over serviceOrderItem[].service.serviceCharacteristic) and the audit whitelist keeps only id, order_id, saga_id, created_at, updated_at of decompositions.",
       "rationale": "service_order and unmapped_items copy the order's customer and place into every audit row; saga_id and order_id are opaque ids. Rejected: loading, editing and re-saving the JSON in Go (two statements, lost-update window)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-order-decomposition",
+    "pr_number": 1087,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1087",
+    "pushed_at": "2027-01-01T12:53:00Z"
+  }
 }
