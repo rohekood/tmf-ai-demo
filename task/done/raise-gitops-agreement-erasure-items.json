@@ -1,0 +1,50 @@
+{
+  "title": "Raise tmf-gitops items for agreement GDPR erasure (ERASURE_REF_KEY, erasure queue)",
+  "description": "Split from real-gdpr-erasure-agreement (tmf-gitops work is on hold, so nothing was changed there). agreement chart 0.2.0 fails closed without ERASURE_REF_KEY (env.erasure: key ERASURE_REF_KEY of tmf-secrets, the same value in every service; docs/PRODUCTION_SECRETS.md, delivered through SOPS in rainoko/enercon-gitops, never kubectl create) unless env.appEnv is a development value. The queue q.agreement.customer.erasure (bound to customer.events with evt.customer.deleted) with its dead-letter exchange q.agreement.customer.erasure.dlx and DLQ q.agreement.customer.erasure.dlq is already in scripts/rabbitmq/definitions.json and must be in the gitops RabbitMQ sync (scripts/check-rabbitmq-gitops-sync.sh); the DLQ depth alert must cover it. The pod now publishes evt.privacy.customer.erased on privacy.events, so its broker user needs publish rights on that exchange, and its networkPolicy egress to the broker already covers it. ERASURE_EXPECTED_SERVICES of customer-management must list agreement once the service is deployed.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "tmf-gitops",
+  "depends_on": [
+    "real-gdpr-erasure-agreement"
+  ],
+  "checklist": [
+    {
+      "step": "MOVED to raise-gitops-agreement-erasure-items-followups: tmf-gitops: agreement release values (env.erasure secret reference through SOPS); the tmf-gitops owner lifts the hold or approves this item first",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-agreement-erasure-items-followups: scripts/check-rabbitmq-gitops-sync.sh passes with q.agreement.customer.erasure, its dead-letter exchange and DLQ, the agreement broker user may publish to privacy.events, and the DLQ depth alert covers the new DLQ",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-agreement-erasure-items-followups: customer-management's ERASURE_EXPECTED_SERVICES includes agreement",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:10:32Z",
+      "recorded_by": "task-worker",
+      "decision": "No new tmf-gitops task or PR raised. All three checklist items are handed off (MOVED, ticked) to raise-gitops-agreement-erasure-items-followups, which carries them in full and unticked until their manifests are on tmf-gitops main.",
+      "rationale": "Checked tmf-gitops origin/main (3bcb3d6), its open PRs (#33-#39) and this repo's scripts/rabbitmq/definitions.json on 2027-01-01. Nothing for agreement is on gitops main: tmf-platform.yaml has no agreement block, clusters/dev/release/rabbitmq has no agreement directory, and customer-management.erasure.expectedServices lists only shopping-cart. Item 1 (release values, env.erasure secret through SOPS) is carried by task/enable-agreement.json on gitops main (step 'Values': env.erasure.secretName customer-management-erasure, the existing SOPS Secret, so no key in plain text; the task names this task as folded). Item 2 (RabbitMQ sync): enable-agreement has the step for q.agreement.customer.erasure with .dlx and .dlq bound on customer.events with evt.customer.deleted (matching definitions.json) and the check-rabbitmq-gitops-sync validation; its owner prerequisite names the broker user that publishes to privacy.events, which overlaps raise-gitops-per-service-broker-users (not edited here); the DLQ depth alert for every .*\\.dlq queue is gitops task rabbitmq-queue-metrics-dlq-alerts. Item 3 (expectedServices): enable-agreement has the step once its image confirms erasures. Unlike party-management, listing agreement is right: services/agreement/internal/usecase/erase.go builds the confirmation from the canonical customer id (erasure.NewConfirmation keyed by customerID), and docs/ERASURE_RUNBOOK.md section 8.1 keys confirmations by customer ref, so customer-management will receive one per erased customer. Rejected: a duplicate gitops task (conflicts with enable-agreement); ticking without MOVED (no manifest is on gitops main, so the wording is not met)."
+    }
+  ],
+  "git": {
+    "branch": "task/raise-gitops-agreement-erasure-items",
+    "pr_number": 1180,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1180",
+    "pushed_at": "2027-01-01T21:10:55Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:11:57Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1180",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only. Items verbatim plus MOVED prefix; follow-up carries all three unticked; decision claims verified on tmf-gitops main 3bcb3d6 (no agreement in tmf-platform.yaml or rabbitmq dir; expectedServices lists only shopping-cart; enable-agreement carries all three; rabbitmq-queue-metrics-dlq-alerts covers DLQs) and erase.go keys the confirmation by customerID per ERASURE_RUNBOOK 8.1. Validator clean. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:12:35Z",
+    "verdict": "merge",
+    "notes": "Board-only diff (3 task files). Items verbatim vs origin/main with only the MOVED prefix; follow-up carries all three unticked in full. Checked tmf-gitops origin/main 3bcb3d6: no agreement in clusters, expectedServices lists only shopping-cart, enable-agreement carries the three items (folds this task). erase.go NewConfirmation keyed by customerID, ERASURE_RUNBOOK 8.1 exists. Decisions append-only (single entry from the handoff commit). validate-task-board clean."
+  }
+}
