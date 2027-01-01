@@ -119,5 +119,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1 (head d2fbcb55). Umbrella tmf-platform 0.55.0 to 0.56.0 (minor, matches account-payment 0.7.0 to 0.8.0). Chart.lock already carried account-payment 0.8.0 and is identical to helm dependency update on a temp copy. Umbrella item removed from the shared-followups task (created by this PR). Two decisions appended, earlier ones untouched. values.yaml comment names real-account-payment-financial-year-end-owner (task exists). The followups-followups file created and deleted by this PR leaves no dangling reference (only the new decision names it). check-helm-charts OK. Earlier test, coverage (100%), lint results stand: only chart and task files changed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T19:02:16Z",
+    "verdict": "merge",
+    "notes": "Head 090aebb4. Read the merge-base diff (6 code/chart files plus this task's own task files): account-payment chart 0.7.0 to 0.8.0 and umbrella 0.55.1 to 0.56.0 (one step above main), Chart.lock only changes account-payment and digest, values/deployment env wiring renders via helm template, financial_year_test.go sweeps 84/90/96/143 months. Re-ran: golangci-lint services/account-payment 0 issues, check-helm-charts OK, check-rabbitmq-gitops-sync OK, external-doc citations ok (253), validate-task-board clean; no .sh files changed (shellcheck n/a). Go tests not re-run locally (testcontainers); CI at 090aebb4 green incl. 100% gate. Only this task's own files and three new follow-up tasks changed; no other task checklist edited. No erasure logic, migrations, PERSONAL_DATA.md or check-helm-charts changes exist in this PR: those were moved to real-gdpr-erasure-account-payment-shared-followups."
   }
 }
