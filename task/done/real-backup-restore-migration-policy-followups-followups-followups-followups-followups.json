@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Comment-only change. Re-ran the pg_depend query on postgres:17.12: only range (r) and multirange (m) types have 'i' dependencies from pg_proc rows. Tags 15.20, 16.6, 17.12, 18.7 exist. pg-backup.test.sh passes, shellcheck v0.10.0 (CI version) clean, validate-task-board clean."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T13:29:03Z",
+    "verdict": "merge",
+    "notes": "Read the comment-only diff. Re-ran the pg_depend query on postgres:18.7 (not checked by reviewer): pg_proc 'i' deps only on range (r) and multirange (m) types. Ran scripts/pg-backup.test.sh: all pass. git merge-tree clean against origin/main and origin/task/ci-shellcheck-sc2337-cleanup (PR 1084)."
   }
 }
