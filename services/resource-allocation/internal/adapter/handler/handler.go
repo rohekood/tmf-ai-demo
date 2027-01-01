@@ -35,8 +35,9 @@ const (
 	// pools, their resources and the orders belong to the network and to fulfilment, not to a
 	// customer, so every scope is an :any scope. ScopeOrderCreate and ScopeOrderCancel are the
 	// fulfilment service identity's (and operators'); the reads are operators'. ScopePoolManage
-	// adds and retires pool resources, an operator-only administration (it also reads, which
-	// ScopePoolRead alone does too) that no service credential should hold.
+	// adds and retires pool resources, an operator-only administration that no service credential
+	// (the fulfilment identity included) should hold; the administration list of the resources
+	// (GET .../pool/{id}/resource) is an operator's read, ScopePoolRead, which no service holds.
 	ScopeOrderRead   = "resourceorder:read:any"
 	ScopeOrderCreate = "resourceorder:create:any"
 	ScopeOrderCancel = "resourceorder:cancel:any"
