@@ -1,6 +1,6 @@
 {
   "title": "account-payment erasure: shared-area items (RabbitMQ queue, compose, PERSONAL_DATA.md, customer-id canonicalisation, gateway delete)",
-  "description": "Split from real-gdpr-erasure-account-payment-followups: the items that touch areas other tasks had in flight (scripts/rabbitmq/definitions.json, docker-compose.yml, docs/architecture/PERSONAL_DATA.md, pkg/, the umbrella chart, billing-invoicing), which that task's rules kept it out of. The account-payment chart (0.8.0) already carries the env values (ERASURE_REF_KEY secret reference, ACCOUNT_PAYMENT_ERASURE_QUEUE, retention months/interval, financial-year end and time zone).",
+  "description": "Split from real-gdpr-erasure-account-payment-followups: the items that touch areas other tasks had in flight (scripts/rabbitmq/definitions.json, docker-compose.yml, docs/architecture/PERSONAL_DATA.md, pkg/, billing-invoicing), which that task's rules kept it out of. The account-payment chart (0.8.0) already carries the env values (ERASURE_REF_KEY secret reference, ACCOUNT_PAYMENT_ERASURE_QUEUE, retention months/interval, financial-year end and time zone).",
   "status": "open",
   "milestone": "M5",
   "area": "services/account-payment",
@@ -30,10 +30,6 @@
     },
     {
       "step": "billing-invoicing has no invoice retention job or financial-year setting yet. When it gets one it must read an equal setting (BILLING_INVOICING_FINANCIAL_YEAR_END, MM-DD, default 12-31, same 02-29 meaning, same time-zone setting, default Europe/Amsterdam) and the deployment must set both to the same value; move ParseFinancialYearEnd and the cutoff expression into a shared package (pkg) so the two cannot drift",
-      "done": false
-    },
-    {
-      "step": "Umbrella chart: after the account-payment chart 0.8.0 is in, bump releases/charts/tmf-platform (version and Chart.lock) so the umbrella ships it; this task's PR only refreshed Chart.lock for 0.8.0 because scripts/check-helm-charts.sh refuses a stale lock",
       "done": false
     }
   ],

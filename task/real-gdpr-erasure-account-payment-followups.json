@@ -79,9 +79,21 @@
       "recorded_by": "task-worker",
       "decision": "Chart account-payment bumped to 0.8.0 (env values for the erasure key, queue, retention, financial year) and only releases/charts/tmf-platform/Chart.lock was refreshed; the umbrella version is not bumped (PR #1082 does that). Umbrella follow-up item added to real-gdpr-erasure-account-payment-followups' shared task.",
       "rationale": "scripts/check-helm-charts.sh fails on a stale Chart.lock, so the lock line for account-payment had to change; expect a trivial Chart.lock conflict with #1082 to resolve on rebase. Rejected: leaving the chart at 0.7.0 (template change without a bump breaks the chart rule)."
+    },
+    {
+      "timestamp": "2027-01-01T13:27:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Corrects the earlier umbrella decision: releases/charts/tmf-platform/Chart.yaml is bumped 0.55.0 to 0.56.0 in this PR (minor, matching the account-payment 0.7.0 to 0.8.0 minor bump) with Chart.lock refreshed from a temp copy. The umbrella item was removed from real-gdpr-erasure-account-payment-shared-followups.",
+      "rationale": "docs/KUBERNETES.md section 6 requires every change under releases/charts/<chart>/ to bump the umbrella with it; only a lock-only refresh is exempt. Rejected: leaving the bump to PR #1082 (whoever merges last rebases instead)."
+    },
+    {
+      "timestamp": "2027-01-01T13:27:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The reviewer's non-blocking item (mark the empty financialYearEnd default as a placeholder awaiting real-account-payment-financial-year-end-owner) is done in this PR's values.yaml comment, within the same 0.8.0 chart version, so the follow-up task real-gdpr-erasure-account-payment-followups-followups (created by this PR, its only item) was deleted.",
+      "rationale": "The chart version 0.8.0 and umbrella 0.56.0 are not yet released, so a comment change needs no further bump. Rejected: a patch bump for a comment only."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/real-gdpr-erasure-account-payment-followups",
     "pr_number": 1092,

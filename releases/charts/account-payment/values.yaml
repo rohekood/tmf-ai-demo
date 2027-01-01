@@ -128,6 +128,8 @@ env:
   #   financialYearEnd: ACCOUNT_PAYMENT_FINANCIAL_YEAR_END, MM-DD (02-29 = last day of February);
   #     the 7 years run from the end of the financial year of issue. The owner's actual year end is
   #     still to be settled per deployment (follow-up raise-gitops-account-payment-retention-items);
+  #     the empty default is a placeholder awaiting the owner task
+  #     real-account-payment-financial-year-end-owner;
   #     the service default is the calendar year, 12-31.
   #   financialYearTimezone: ACCOUNT_PAYMENT_FINANCIAL_YEAR_TIMEZONE, the IANA zone in which a
   #     payment's date is read; default Europe/Amsterdam.
