@@ -544,7 +544,7 @@ nothing. The trail of **who did what and when** is wanted; the **content of the 
   the kit defines it: it is `DEAD` everywhere (`erasure.TerminalOutboxStatus`), added where missing by `erasure.OutboxStatusMigration`, and `erasure.OutboxScrubStatement` uses it (section 4.13). The `evt.customer.deleted` row itself is never scrubbed (it carries only
   the id). Customer Management scrubs its own `evt.customer.created|updated` rows by
   `payload->>'id'`.
-  Exception by design, appointment's own choice and not kit behaviour: `erasure.OutboxScrubStatement` scrubs every row of the customer unless the service narrows it with `erasure.OutboxScrubConfig.Match`. Appointment sets `Match` (`outboxMatch`) to skip rows marked `payload.anonymised: true` (a historical field name; the data is pseudonymous) and relays its cancel events of an erased
+  Exception by design, appointment's own choice and not kit behaviour: `erasure.OutboxScrubStatement` scrubs every row of the customer unless the service narrows it with the `Match` field of `erasure.OutboxScrubConfig`. Appointment sets `Match` (`outboxMatch`) to skip rows marked `payload.anonymised: true` (a historical field name; the data is pseudonymous) and relays its cancel events of an erased
   customer's visits that way (3.6). They carry ids, not the customer, but a subscriber holding an earlier `evt.appointment.booked` can still join them to the customer (pseudonymisation, 4.6), so the
   subscribers' own erasure (on `evt.customer.deleted`) is what removes that link. Another service that wants this exception needs its own decision and its own test; it is not inherited.
 * **Queues and DLQs**: messages already published carry the customer entity. They are not

@@ -23,6 +23,10 @@
     {
       "step": "Scope the 4.9 exception in PERSONAL_DATA.md explicitly as a per-service Match choice (erasure.OutboxScrubConfig.Match), not a kit behaviour, and say another service that adopts payload.anonymised must record a decision and a test (the general rule 'every row naming the customer is scrubbed' stays the default)",
       "done": true
+    },
+    {
+      "step": "Review round 2 fix: reword the dotted field citation erasure.OutboxScrubConfig.Match (PERSONAL_DATA.md 4.9 line 547, and appointment ARCHITECTURE.md line 471) as 'the Match field of erasure.OutboxScrubConfig' so pkg/erasure TestTheDocumentsCiteOnlyWhatTheKitProvides passes. Evidence: go test -race -count=1 ./erasure/... from pkg passes (ok tmf/pkg/erasure); no other erasure.X.Y field citations remain in the scanned docs; scripts/check-external-doc-citations.sh reports only the pre-existing wfm.md scheduling.go:290 citation (main, fixed by PR #1064), unrelated",
+      "done": true
     }
   ],
   "decisions": [
@@ -52,5 +56,5 @@
     ],
     "notes": "Round 2. Both round-1 items are done correctly: wording is 'pseudonymised'/'free of this service's customer data' with 4.6 cited and payload.anonymised kept as the literal field name with a note; the 4.9 exception is scoped as appointment's own Match choice (outboxMatch in repository/erase.go; pkg/erasure/sql.go OutboxScrubStatement scrubs all customer rows unless Match narrows it). No remaining 'anonymous/anonymised' wording for these events in PERSONAL_DATA.md or appointment ARCHITECTURE.md (left: the field name and unrelated visit-row uses). Only the two docs and the task JSON changed since 720ccbfa; no other service rows. Board validates. CI: Scripts fails only on main's wfm.md citation (scheduling.go:290, PR #1064 fixes it). Go (pkg) fails on the blocking citation above. Other jobs were still running at ~30 min; not all CI finished. Non-blocking findings: none new (the test rename stays in the existing followups-followups task)."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

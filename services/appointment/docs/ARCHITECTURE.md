@@ -468,7 +468,7 @@ still at the provider, the erase fails with `usecase.ErrLiveVisitAppeared` and t
 
 2. the outbox rows that name the customer (`evt.appointment.*` carries `customerId`; the work order events are found
    through the appointment ids) lose their stored headers and payload (`{"redacted": true}`) and the unsent ones become
-   `DEAD` (`erasure.OutboxScrubStatement`). The pseudonymised cancel events of step 1 are not among them: appointment's own `erasure.OutboxScrubConfig.Match` (`outboxMatch`, `payload.anonymised`) skips them, a per-service choice that another service would have to decide and test for itself. They name
+   `DEAD` (`erasure.OutboxScrubStatement`). The pseudonymised cancel events of step 1 are not among them: appointment's own `Match` field of `erasure.OutboxScrubConfig` (`outboxMatch`, `payload.anonymised`) skips them, a per-service choice that another service would have to decide and test for itself. They name
    no customer and stay to be relayed, so consumers see the cancellation of these visits (decision in
    `real-appointment-erasure-cancel-events`: TMF646 `AppointmentStateChangeEvent` and TMF697 work order state change
    notifications are sent for every state change, so a subscriber expects it; only the personal data is dropped). The
