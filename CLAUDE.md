@@ -145,6 +145,9 @@ back; `pr-decision` independently re-checks an accept; `pr-merger` merges.
   write and review them, but changes to the rules that govern the pipeline need a human.
 - **Every non-blocking review finding becomes a tracked task**: a checklist item on
   `<id>-followups` (created with `depends_on: ["<id>"]` if missing), not only a PR comment.
+  Before adding an item that asks to prioritise or schedule another task, check `task/done/`: if
+  that task is already closed, skip the item (don't add one that can only be ticked with a
+  "already done" decision).
 - **A human PR comment always wins** over an automated verdict: the task goes back to being
   worked, even if it was accepted.
 - **One agent per working tree.** The main checkout (always on `main`) and each task worktree
