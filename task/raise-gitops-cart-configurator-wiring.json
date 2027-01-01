@@ -1,7 +1,7 @@
 {
   "title": "Raise the shopping-cart to Product Configurator wiring on the tmf-gitops board",
   "description": "The shopping-cart chart 0.6.0 now has env.configuratorUrl (CART_CONFIGURATOR_URL) and the opt-in networkPolicy.egress.configurator (gap-025-configurator-chart-followups), and the tmf-platform 0.32.0 guard keeps the cart and configurator NetworkPolicies in agreement. Deploying it is configuration in the tmf-gitops repository, which this board must not edit. This supersedes the shopping-cart.env.extra step of raise-gitops-product-configurator-chart-items. This task tracks getting these items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -9,12 +9,27 @@
   ],
   "checklist": [
     {
-      "step": "When product-configurator is enabled in clusters/dev/release/apps/tmf-platform.yaml: set shopping-cart.env.configuratorUrl to http://<release>-product-configurator:8080 instead of shopping-cart.env.extra CART_CONFIGURATOR_URL (setting both fails the render)",
-      "done": false
+      "step": "MOVED to raise-gitops-cart-configurator-wiring-followups: When product-configurator is enabled in clusters/dev/release/apps/tmf-platform.yaml: set shopping-cart.env.configuratorUrl to http://<release>-product-configurator:8080 instead of shopping-cart.env.extra CART_CONFIGURATOR_URL (setting both fails the render)",
+      "done": true
     },
     {
-      "step": "With networkPolicy enabled for both charts: set shopping-cart.networkPolicy.egress.configurator.enabled=true and product-configurator.networkPolicy.ingress.cartPods=true together (the umbrella refuses one without the other)",
-      "done": false
+      "step": "MOVED to raise-gitops-cart-configurator-wiring-followups: With networkPolicy enabled for both charts: set shopping-cart.networkPolicy.egress.configurator.enabled=true and product-configurator.networkPolicy.ingress.cartPods=true together (the umbrella refuses one without the other)",
+      "done": true
+    }
+  ],
+  "stage": "in_review",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:20:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Both items are handed off as MOVED to raise-gitops-cart-configurator-wiring-followups, ticked, and the follow-up (created in this PR, depends_on this task) carries them in full and unticked. Item 2 keeps its original text but its condition does not hold in dev, so the follow-up also carries the correct dev check.",
+      "rationale": "The items are on the tmf-gitops board: task/enable-product-configurator (added by tmf-gitops PR #31, commit edcf83f on origin/main) folds this task and carries the configuratorUrl value (http://tmf-platform-product-configurator:8080, not env.extra) and the cart-to-configurator NetworkPolicy. Its manifests are not on gitops main: clusters/dev/release/apps/tmf-platform.yaml has no product-configurator block and no shopping-cart.env.configuratorUrl, and nothing in clusters/dev mentions the configurator. So nothing can be ticked as met on gitops main, and a second gitops task would duplicate enable-product-configurator. Env names checked: the shopping-cart chart renders CART_CONFIGURATOR_URL from env.configuratorUrl (templates/deployment.yaml, fails if env.extra also sets it) and services/shopping-cart/cmd/server/main.go reads CART_CONFIGURATOR_URL; the product-configurator chart has networkPolicy.ingress.cartPods; the tmf-platform guards (templates/guards.yaml) demand cartPods and shopping-cart.networkPolicy.egress.configurator.enabled together. Item 2 is technically wrong for dev: its precondition is chart networkPolicy enabled for both charts, but both default to enabled=false and dev enforces policy cluster-wide in clusters/dev/release/infra/network-policies/tmf.yaml (dev-network-policies decision: chart networkPolicy values stay off), so setting the two chart flags would not be the dev wiring. The correct check (tmf.yaml cart-egress and configurator-ingress rules for port 8080, with the chart flags left off) is in the follow-up and in enable-product-configurator. Rejected: ticking on the strength of the open gitops board task (manifests not merged), and creating a new gitops task (duplicate)."
+    },
+    {
+      "timestamp": "2027-01-01T21:20:00Z",
+      "recorded_by": "task-worker",
+      "decision": "No new tmf-ai-demo code or chart task is raised.",
+      "rationale": "Reading the charts and service found them consistent. The one external dependency, no product-configurator-v* image yet, is already tracked by the gitops task's image precondition; the release workflow exists (.github/workflows/product-configurator-ci.yml via _service-ci-template.yml, #1011) and tags on the next push to main touching services/product-configurator."
     }
   ]
 }
