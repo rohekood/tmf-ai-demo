@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-gdpr-erasure-appointment",
   "description": "Open items left by task real-gdpr-erasure-appointment. The definitions.json and chart items are needed before the new appointment version can start in a deployment that provisions the broker from definitions.json (RABBITMQ_PASSIVE_DECLARE=true) or in a chart deployment; they are outside the task's area (shared files) and were not edited by it.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/appointment",
   "depends_on": [
@@ -88,15 +88,10 @@
     "pushed_at": "2027-01-01T00:53:00Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T01:38:45Z",
+    "reviewed_at": "2027-01-01T02:33:08Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1018",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Blocking (pr-decision): phase 1 commits each cancel in its own transaction, so evt.appointment.cancelled and evt.workorder.cancelled (publisher/events.go:21 carries customerId) sit PENDING in the outbox with the customer id until phase 2 scrubs them; the relay can publish them in that window (up to N x APPOINTMENT_WFM_TIMEOUT, and across redeliveries). Before this PR cancel and scrub were one transaction and nothing could escape, so this is a GDPR regression introduced by the task, and ARCHITECTURE.md s.9 step 2 and PERSONAL_DATA.md 3.6 (plus the cancel-events task) falsely say these events are never relayed."
-      }
-    ],
-    "notes": "Appointment tests (-race, split by package), coverage gate 100%, golangci-lint, go vet, check-modules-standalone, check-helm-charts, jq all pass. Mutations caught: cancels moved into the erase tx fails TestEraseCustomer_CancelsRunOutsideTheEraseTransaction; dropping the re-read fails the late-booking test. Non-blocking findings tracked in real-gdpr-erasure-appointment-followups-followups (cancel-event relay window, no erasure-in-progress booking guard, unbounded time per delivery, cancelled count across deliveries). CI: appointment job passed, none failed, 7 unrelated Go jobs still pending at review time. OVERRIDE by pr-decision: the accept is withdrawn. Reviewer filed the cancel-event relay window as non-blocking, but it is a new leak of customer-identifying events that the previous single-transaction erase did not have, and the docs state the opposite."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Rework round 1 verified. CancelForErasure = shared private cancel(publish=false): work order, slot, dispatch withdrawal identical to Cancel, only the two cancel events skipped. erase_relay_test runs a real OutboxWorker batch after every phase-1 cancel; mutation (publish=true) fails it. No other outbox row is written during phase 1 (only the two cancel events are published by cancel). No consumer of evt.appointment.cancelled / evt.workorder.cancelled exists (order-management binds only evt.workorder.completed; definitions.json has no other binding). Docs (ARCHITECTURE s9, PERSONAL_DATA 3.6, cancel-events task text) true; the cancel-events task was created by this PR (f95a7760), not another task. Appointment tests (-race, per package), coverage gate 100%, golangci-lint, go vet, check-modules-standalone, check-helm-charts, jq pass. CI at review end: 22 pass, 0 failed, 22 Go/UI jobs still pending (runner backlog), appointment job passed. No new non-blocking findings; earlier ones stay tracked in real-gdpr-erasure-appointment-followups-followups."
+  }
 }
