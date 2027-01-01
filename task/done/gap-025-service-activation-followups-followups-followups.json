@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-service-activation-followups-followups review",
   "description": "Non-blocking findings of the review of PR #976 (https://github.com/rohekood/tmf-ai-demo/pull/976), task gap-025-service-activation-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/service-activation, releases/charts",
   "depends_on": [
@@ -26,11 +26,17 @@
       "rationale": "This change is a values comment only (KUBERNETES.md section 6: patch, umbrella by the same step). A new revision value would add a key and need a minor bump for a gap a documented rollout restart covers; rejected. Chart.lock refreshed via temp copy."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-service-activation-followups-followups-followups",
     "pr_number": 1082,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1082",
     "pushed_at": "2027-01-01T12:41:01Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T12:42:49Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1082",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Checklist item 2 allows documenting OR adding a hash; the values.yaml note is accurate (deployment.yaml has checksum/nms-templates only for inline templates; rendered with templatesConfigMap: no checksum, inline: checksum). Chart.lock digest reproduced via helm dependency update on a temp copy; no tgz committed; check-helm-charts.sh OK; versions patch-bumped per KUBERNETES.md 6."
   }
 }
