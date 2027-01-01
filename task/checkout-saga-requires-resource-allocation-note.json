@@ -26,5 +26,11 @@
       "rationale": "Only a README line and a values.yaml comment changed, so docs/KUBERNETES.md section 6 makes it a patch; 0.57.1 is claimed by open PRs #1254 and #1258. No subchart changed, so the lock stays as is. Rejected editing the other task's step 1, since worker rules forbid editing another task's checklist. The README has no mock-inventory line any more, so nothing stale remained there."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/checkout-saga-requires-resource-allocation-note",
+    "pr_number": 1260,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1260",
+    "pushed_at": "2027-01-01T23:57:42Z"
+  }
 }
