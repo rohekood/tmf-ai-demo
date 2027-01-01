@@ -33,7 +33,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T07:51:30Z",
@@ -65,5 +65,11 @@
       "decision": "No Storybook story for the cancel section; the browser smoke scenarios order-cancel, order-cancel-refused and order-cancel-not-offered (screenshots) cover its spacing, dialog and refusal.",
       "rationale": "The section needs a mutation hook, the confirm provider and BFF POST, none of which the story mock API (GET only) provides; the checklist allows 'a story or screenshot test'. The smoke fails when the hint-to-button gap is under 8px (verified with the CSS reverted)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-bff-order-cancel-followups",
+    "pr_number": 1051,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1051",
+    "pushed_at": "2027-01-01T07:58:00Z"
+  }
 }
