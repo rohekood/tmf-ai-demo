@@ -33,6 +33,12 @@
       "recorded_by": "task-worker",
       "decision": "Split the devcontainer install out of this task into ci-shellcheck-workspace-devcontainer-install (depends_on this task); this task keeps the setup documentation and the check. Also made the docker fallback in scripts/shellcheck.sh use docker create/cp/start instead of a bind mount.",
       "rationale": "The install edits /workspaces/tmf-solution/.devcontainer, owned by the owner and outside this repo, and needs a devcontainer rebuild the owner has pending anyway (Ryuk). Rejected: shrinking the checklist item and ticking it (lowers the bar). Rejected for the fallback: stdin per file, since it loses -x source-following (rabbitmq-setup-prod.sh and valkey-setup-prod.sh source files); copying the scripts/ tree keeps real paths like CI."
+    },
+    {
+      "timestamp": "2027-01-01T18:34:19Z",
+      "recorded_by": "task-worker",
+      "decision": "Changed scripts/shellcheck.sh version probe to `grep -qx ... < <(shellcheck --version)`.",
+      "rationale": "shellcheck 0.12.0 reports SC2337 (grep -q race under pipefail) on the pipe form. Process substitution is the fix it suggests. Rejected a disable directive, which would hide a real race."
     }
   ],
   "git": {

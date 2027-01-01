@@ -15,7 +15,7 @@ SHELLCHECK_IMAGE="${SHELLCHECK_IMAGE:-koalaman/shellcheck:v${SHELLCHECK_VERSION}
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 if command -v shellcheck >/dev/null 2>&1 &&
-  shellcheck --version | grep -qx "version: ${SHELLCHECK_VERSION}"; then
+  grep -qx "version: ${SHELLCHECK_VERSION}" < <(shellcheck --version); then
   exec shellcheck -x scripts/*.sh scripts/seed/*.sh
 fi
 
