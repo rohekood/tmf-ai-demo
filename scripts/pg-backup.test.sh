@@ -120,7 +120,7 @@ reset; echo tmf_a_db >"$stub/existing"
 "$script" backup "$tmp/r3" >/dev/null 2>&1; : >"$stub/calls"
 "$script" restore "$tmp/r3" >/dev/null 2>&1
 for kind in "'v'" "'m'" "'S'" "FROM pg_proc" "FROM pg_type" "FROM pg_namespace"; do
-  if tr '\n' ' ' <"$stub/calls" | grep -F -- "$kind" | grep -q 'pg_class'; then check "populated check query covers $kind" 0; else check "populated check query covers $kind" 1; fi
+  if grep -q 'pg_class' < <(tr '\n' ' ' <"$stub/calls" | grep -F -- "$kind"); then check "populated check query covers $kind" 0; else check "populated check query covers $kind" 1; fi
 done
 # a database holding only a view, sequence or function is refused without RESTORE_REPLACE=1
 reset; echo tmf_a_db >"$stub/existing"; echo 3 >"$stub/tables.tmf_a_db"

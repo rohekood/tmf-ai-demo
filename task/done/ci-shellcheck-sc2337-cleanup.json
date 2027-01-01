@@ -1,0 +1,45 @@
+{
+  "title": "Clean up shellcheck SC2337 findings for newer shellcheck versions",
+  "description": "CI pins shellcheck v0.10.0. Newer shellcheck versions report SC2337 on some scripts, which blocks bumping the pin. Fix or annotate them so the pin can be raised. Follow-up of ci-quality-gates.",
+  "status": "closed",
+  "area": "scripts/",
+  "depends_on": [
+    "ci-quality-gates"
+  ],
+  "checklist": [
+    {
+      "step": "Run the latest shellcheck over scripts/*.sh and fix or justify every SC2337 finding",
+      "done": true
+    },
+    {
+      "step": "Bump SHELLCHECK_IMAGE in .github/workflows/ci.yml to the newer version and CI passes (CI run 53142628813 at 27e692e5: Scripts job and CI summary pass, using SHELLCHECK_IMAGE v0.12.0 digest-pinned)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T12:42:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed all 63 SC2337 findings (62 in scripts/check-helm-charts.sh, 1 in scripts/pg-backup.test.sh) by rewriting 'grep A | grep -q B' as 'grep -q B < <(grep A)'. Pinned SHELLCHECK_IMAGE to koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149.",
+      "rationale": "With pipefail, grep -q exits at first match and the upstream grep can die of SIGPIPE, so the pipeline status is racy; process substitution ignores the producer's status and keeps the same match semantics. Rejected '# shellcheck disable=SC2337': it would hide a real race across 63 sites. scripts/pg-backup.sh has no finding and is untouched. The previous pin was tag-only (no digest); the new one adds the index digest as requested."
+    }
+  ],
+  "git": {
+    "branch": "task/ci-shellcheck-sc2337-cleanup",
+    "pr_number": 1084,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1084",
+    "pushed_at": "2027-01-01T12:42:30Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T15:03:15Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1084",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review at 27e692e5. Earlier finding (CI item ticked before CI ran) resolved: CI run 53142628813 on 27e692e5 is green, including Scripts (shellcheck v0.12.0 digest-pinned), Go jobs, Helm charts and CI summary. Code previously verified (63 rewrites mechanically equivalent, shellcheck 0.12.0 clean, check-helm-charts and pg-backup.test.sh pass). No container tests run locally (host quota); CI covers them. No visible surface. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T15:04:45Z",
+    "verdict": "merge",
+    "notes": "Confirmed f9433c36 differs from CI-green 27e692e5 only in task JSON. Skimmed diff: ci.yml pins koalaman/shellcheck:v0.12.0 with a well-formed 64-hex sha256 digest; 62 grep rewrites in check-helm-charts.sh and 1 in pg-backup.test.sh turn 'grep A | grep -q B' into 'grep -q B < <(grep A)', equivalent (script is bash). Ran scripts/check-helm-charts.sh: helm charts OK. validate-task-board: no violations. No container tests (host quota); CI covers them."
+  }
+}

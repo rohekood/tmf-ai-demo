@@ -539,7 +539,7 @@ for c in */; do
       grep -q '^  ingress:' "$tmp/pc.from.yaml" || fail "product-configurator networkPolicy.ingress.from renders no ingress rule"
       # The service reads DB_URL, RABBITMQ_URL, HTTP_PORT and the DB_* pool only: no auth env.
       grep -q 'name: AUTH_' "$tmp/product-configurator.default.yaml" && fail "product-configurator default renders AUTH_* env"
-      grep -A5 'name: DB_URL$' "$tmp/product-configurator.default.yaml" | grep -q 'key: CONFIGURATOR_DB_URL$' || fail "product-configurator DB_URL is not from CONFIGURATOR_DB_URL"
+      grep -q 'key: CONFIGURATOR_DB_URL$' < <(grep -A5 'name: DB_URL$' "$tmp/product-configurator.default.yaml") || fail "product-configurator DB_URL is not from CONFIGURATOR_DB_URL"
     fi
     if [ "$c" = shopping-cart ]; then
       # The configurator: off by default (no env, no egress); the url is a plain env value; egress is opt-in and follows the release.
@@ -554,7 +554,7 @@ for c in */; do
       helm template r shopping-cart --set networkPolicy.enabled=true --set networkPolicy.egress.configurator.enabled=true >"$tmp/cart.pc.np.yaml" || fail "shopping-cart networkPolicy.egress.configurator does not render"
       grep -q 'app.kubernetes.io/name: product-configurator$' "$tmp/cart.pc.np.yaml" || fail "shopping-cart configurator egress does not select the product-configurator pods"
       grep -q 'app.kubernetes.io/instance: r$' "$tmp/cart.pc.np.yaml" || fail "shopping-cart configurator egress is not scoped to the release (app.kubernetes.io/instance)"
-      grep -A12 'app.kubernetes.io/name: product-configurator$' "$tmp/cart.pc.np.yaml" | grep -q 'port: 8080$' || fail "shopping-cart configurator egress lacks port 8080"
+      grep -q 'port: 8080$' < <(grep -A12 'app.kubernetes.io/name: product-configurator$' "$tmp/cart.pc.np.yaml") || fail "shopping-cart configurator egress lacks port 8080"
     fi
     if [ "$c" = account-payment ]; then
       helm template r account-payment --set env.authIssuerUrl=https://t.example/ --set env.authAudience=aud >"$tmp/ap.auth.yaml" || fail "account-payment auth settings do not render"
@@ -591,8 +591,8 @@ for c in */; do
       helm template r billing-invoicing --set env.rating.tokenUrl=https://t.example/oauth/token --set env.rating.clientId=bill >"$tmp/bi.rating.yaml" || fail "billing-invoicing env.rating does not render"
       [ "$(env_value "$tmp/bi.rating.yaml" AUTH_TOKEN_URL)" = https://t.example/oauth/token ] || fail "billing-invoicing env.rating.tokenUrl not rendered as AUTH_TOKEN_URL"
       [ "$(env_value "$tmp/bi.rating.yaml" RATING_CLIENT_ID)" = bill ] || fail "billing-invoicing env.rating.clientId not rendered as RATING_CLIENT_ID"
-      grep -A5 'name: RATING_CLIENT_SECRET$' "$tmp/bi.rating.yaml" | grep -q 'key: RATING_CLIENT_SECRET$' || fail "billing-invoicing RATING_CLIENT_SECRET is not a secretKeyRef to RATING_CLIENT_SECRET"
-      grep -A3 'name: RATING_CLIENT_SECRET$' "$tmp/bi.rating.yaml" | grep -q 'secretKeyRef:' || fail "billing-invoicing RATING_CLIENT_SECRET is not a secretKeyRef"
+      grep -q 'key: RATING_CLIENT_SECRET$' < <(grep -A5 'name: RATING_CLIENT_SECRET$' "$tmp/bi.rating.yaml") || fail "billing-invoicing RATING_CLIENT_SECRET is not a secretKeyRef to RATING_CLIENT_SECRET"
+      grep -q 'secretKeyRef:' < <(grep -A3 'name: RATING_CLIENT_SECRET$' "$tmp/bi.rating.yaml") || fail "billing-invoicing RATING_CLIENT_SECRET is not a secretKeyRef"
       # Collection is off by default and says so in the manifest; only an explicit true turns it on.
       [ "$(env_value "$tmp/billing-invoicing.default.yaml" BILL_COLLECTION_ENABLED)" = false ] || fail "billing-invoicing does not render BILL_COLLECTION_ENABLED=false by default"
       helm template r billing-invoicing --set env.collectionEnabled=true >"$tmp/bi.enabled.yaml" || fail "billing-invoicing env.collectionEnabled does not render"
@@ -600,9 +600,9 @@ for c in */; do
       helm template r billing-invoicing --set env.accountPayment.clientId=coll --set env.accountPayment.secretName=coll-secret --set env.accountPayment.clientSecretKey=K --set env.collectionInterval=30s >"$tmp/bi.collect.yaml" || fail "billing-invoicing env.accountPayment does not render"
       [ "$(env_value "$tmp/bi.collect.yaml" ACCOUNT_PAYMENT_CLIENT_ID)" = coll ] || fail "billing-invoicing env.accountPayment.clientId not rendered as ACCOUNT_PAYMENT_CLIENT_ID"
       [ "$(env_value "$tmp/bi.collect.yaml" BILL_COLLECTION_INTERVAL)" = 30s ] || fail "billing-invoicing env.collectionInterval not rendered as BILL_COLLECTION_INTERVAL"
-      grep -A3 'name: ACCOUNT_PAYMENT_CLIENT_SECRET$' "$tmp/bi.collect.yaml" | grep -q 'secretKeyRef:' || fail "billing-invoicing ACCOUNT_PAYMENT_CLIENT_SECRET is not a secretKeyRef"
-      grep -A5 'name: ACCOUNT_PAYMENT_CLIENT_SECRET$' "$tmp/bi.collect.yaml" | grep -q 'key: K$' || fail "billing-invoicing ACCOUNT_PAYMENT_CLIENT_SECRET does not use env.accountPayment.clientSecretKey"
-      grep -A5 'name: ACCOUNT_PAYMENT_CLIENT_SECRET$' "$tmp/bi.collect.yaml" | grep -q 'name: coll-secret$' || fail "billing-invoicing ACCOUNT_PAYMENT_CLIENT_SECRET does not use env.accountPayment.secretName"
+      grep -q 'secretKeyRef:' < <(grep -A3 'name: ACCOUNT_PAYMENT_CLIENT_SECRET$' "$tmp/bi.collect.yaml") || fail "billing-invoicing ACCOUNT_PAYMENT_CLIENT_SECRET is not a secretKeyRef"
+      grep -q 'key: K$' < <(grep -A5 'name: ACCOUNT_PAYMENT_CLIENT_SECRET$' "$tmp/bi.collect.yaml") || fail "billing-invoicing ACCOUNT_PAYMENT_CLIENT_SECRET does not use env.accountPayment.clientSecretKey"
+      grep -q 'name: coll-secret$' < <(grep -A5 'name: ACCOUNT_PAYMENT_CLIENT_SECRET$' "$tmp/bi.collect.yaml") || fail "billing-invoicing ACCOUNT_PAYMENT_CLIENT_SECRET does not use env.accountPayment.secretName"
       # Order Management (the saga backfill): optional, URL and client id together with the token URL and audience.
       for v in ORDER_MANAGEMENT_URL ORDER_MANAGEMENT_CLIENT_ID ORDER_MANAGEMENT_CLIENT_SECRET; do
         grep -q "name: $v\$" "$tmp/billing-invoicing.default.yaml" && fail "billing-invoicing default renders $v"
@@ -612,9 +612,9 @@ for c in */; do
       helm template r billing-invoicing $bi_om --set env.orderManagement.secretName=om-secret --set env.orderManagement.clientSecretKey=K --set networkPolicy.enabled=true >"$tmp/bi.om.yaml" || fail "billing-invoicing env.orderManagement does not render"
       [ "$(env_value "$tmp/bi.om.yaml" ORDER_MANAGEMENT_URL)" = http://order-management:8080 ] || fail "billing-invoicing env.orderManagementUrl not rendered as ORDER_MANAGEMENT_URL"
       [ "$(env_value "$tmp/bi.om.yaml" ORDER_MANAGEMENT_CLIENT_ID)" = om ] || fail "billing-invoicing env.orderManagement.clientId not rendered as ORDER_MANAGEMENT_CLIENT_ID"
-      grep -A3 'name: ORDER_MANAGEMENT_CLIENT_SECRET$' "$tmp/bi.om.yaml" | grep -q 'secretKeyRef:' || fail "billing-invoicing ORDER_MANAGEMENT_CLIENT_SECRET is not a secretKeyRef"
-      grep -A5 'name: ORDER_MANAGEMENT_CLIENT_SECRET$' "$tmp/bi.om.yaml" | grep -q 'name: om-secret$' || fail "billing-invoicing ORDER_MANAGEMENT_CLIENT_SECRET does not use env.orderManagement.secretName"
-      grep -A5 'name: ORDER_MANAGEMENT_CLIENT_SECRET$' "$tmp/bi.om.yaml" | grep -q 'key: K$' || fail "billing-invoicing ORDER_MANAGEMENT_CLIENT_SECRET does not use env.orderManagement.clientSecretKey"
+      grep -q 'secretKeyRef:' < <(grep -A3 'name: ORDER_MANAGEMENT_CLIENT_SECRET$' "$tmp/bi.om.yaml") || fail "billing-invoicing ORDER_MANAGEMENT_CLIENT_SECRET is not a secretKeyRef"
+      grep -q 'name: om-secret$' < <(grep -A5 'name: ORDER_MANAGEMENT_CLIENT_SECRET$' "$tmp/bi.om.yaml") || fail "billing-invoicing ORDER_MANAGEMENT_CLIENT_SECRET does not use env.orderManagement.secretName"
+      grep -q 'key: K$' < <(grep -A5 'name: ORDER_MANAGEMENT_CLIENT_SECRET$' "$tmp/bi.om.yaml") || fail "billing-invoicing ORDER_MANAGEMENT_CLIENT_SECRET does not use env.orderManagement.clientSecretKey"
       [ "$(grep -c 'port: 8080$' "$tmp/bi.om.yaml")" -ge 4 ] || fail "billing-invoicing networkPolicy has no egress rule for order management"
       # shellcheck disable=SC2086
       helm template r billing-invoicing $bi_om --set networkPolicy.enabled=true >"$tmp/bi.om.np.yaml" || fail "billing-invoicing env.orderManagement does not render with the networkPolicy"
@@ -623,8 +623,8 @@ for c in */; do
       helm template r billing-invoicing --set env.orderManagement.clientId=om --set env.rating.tokenUrl=https://t.example/oauth/token --set env.authAudience=aud >/dev/null 2>&1 && fail "billing-invoicing renders env.orderManagement.clientId without env.orderManagementUrl"
       helm template r billing-invoicing --set env.orderManagementUrl=http://order-management:8080 --set env.orderManagement.clientId=om --set env.authAudience=aud >/dev/null 2>&1 && fail "billing-invoicing renders env.orderManagementUrl without env.rating.tokenUrl"
       helm template r billing-invoicing --set env.orderManagementUrl=http://order-management:8080 --set env.orderManagement.clientId=om --set env.rating.tokenUrl=https://t.example/oauth/token >/dev/null 2>&1 && fail "billing-invoicing renders env.orderManagementUrl without env.authAudience"
-      grep -A5 'name: DB_URL$' "$tmp/billing-invoicing.default.yaml" | grep -q 'key: BILLING_INVOICING_DB_URL$' || fail "billing-invoicing DB_URL is not from BILLING_INVOICING_DB_URL"
-      grep -A5 'name: RABBITMQ_URL$' "$tmp/billing-invoicing.default.yaml" | grep -q 'key: RABBITMQ_URL$' || fail "billing-invoicing RABBITMQ_URL is not from the RABBITMQ_URL secret key"
+      grep -q 'key: BILLING_INVOICING_DB_URL$' < <(grep -A5 'name: DB_URL$' "$tmp/billing-invoicing.default.yaml") || fail "billing-invoicing DB_URL is not from BILLING_INVOICING_DB_URL"
+      grep -q 'key: RABBITMQ_URL$' < <(grep -A5 'name: RABBITMQ_URL$' "$tmp/billing-invoicing.default.yaml") || fail "billing-invoicing RABBITMQ_URL is not from the RABBITMQ_URL secret key"
       [ "$(env_value "$tmp/billing-invoicing.default.yaml" BILLING_INVOICING_OUTBOX_RETENTION)" = 168h ] || fail "billing-invoicing env.outboxRetention not rendered as BILLING_INVOICING_OUTBOX_RETENTION (168h)"
       helm template r billing-invoicing --set env.outboxRetention=24h >"$tmp/bi.ret.yaml" || fail "billing-invoicing env.outboxRetention does not render"
       [ "$(env_value "$tmp/bi.ret.yaml" BILLING_INVOICING_OUTBOX_RETENTION)" = 24h ] || fail "billing-invoicing env.outboxRetention override not rendered"
@@ -650,8 +650,8 @@ for c in */; do
       done
       grep -q 'OUTBOX_RETENTION' "$tmp/agreement.default.yaml" && fail "agreement default renders an outbox retention (the service has no outbox)"
       [ "$(env_value "$tmp/agreement.default.yaml" AGREEMENT_VALIDITY)" = 720h ] || fail "agreement default AGREEMENT_VALIDITY is not 720h"
-      grep -A5 'name: DB_URL$' "$tmp/agreement.default.yaml" | grep -q 'key: AGREEMENT_DB_URL$' || fail "agreement DB_URL is not from AGREEMENT_DB_URL"
-      grep -A5 'name: RABBITMQ_URL$' "$tmp/agreement.default.yaml" | grep -q 'key: RABBITMQ_URL$' || fail "agreement RABBITMQ_URL is not from the RABBITMQ_URL secret key"
+      grep -q 'key: AGREEMENT_DB_URL$' < <(grep -A5 'name: DB_URL$' "$tmp/agreement.default.yaml") || fail "agreement DB_URL is not from AGREEMENT_DB_URL"
+      grep -q 'key: RABBITMQ_URL$' < <(grep -A5 'name: RABBITMQ_URL$' "$tmp/agreement.default.yaml") || fail "agreement RABBITMQ_URL is not from the RABBITMQ_URL secret key"
       helm template r agreement --set env.agreementValidity=24h >"$tmp/agreement.validity.yaml" || fail "agreement env.agreementValidity does not render"
       [ "$(env_value "$tmp/agreement.validity.yaml" AGREEMENT_VALIDITY)" = 24h ] || fail "agreement env.agreementValidity not rendered as AGREEMENT_VALIDITY"
     fi
@@ -671,8 +671,8 @@ for c in */; do
       done
       grep -q 'OUTBOX_RETENTION' "$tmp/rating.default.yaml" && fail "rating default renders an outbox retention (the service has no outbox)"
       grep -q 'name: RATING_URL$' "$tmp/rating.default.yaml" && fail "rating default renders RATING_URL"
-      grep -A5 'name: DB_URL$' "$tmp/rating.default.yaml" | grep -q 'key: RATING_DB_URL$' || fail "rating DB_URL is not from RATING_DB_URL"
-      grep -A5 'name: RABBITMQ_URL$' "$tmp/rating.default.yaml" | grep -q 'key: RABBITMQ_URL$' || fail "rating RABBITMQ_URL is not from the RABBITMQ_URL secret key"
+      grep -q 'key: RATING_DB_URL$' < <(grep -A5 'name: DB_URL$' "$tmp/rating.default.yaml") || fail "rating DB_URL is not from RATING_DB_URL"
+      grep -q 'key: RABBITMQ_URL$' < <(grep -A5 'name: RABBITMQ_URL$' "$tmp/rating.default.yaml") || fail "rating RABBITMQ_URL is not from the RABBITMQ_URL secret key"
       helm template r rating --set env.authIssuerUrl=https://t.example/ --set env.authAudience=aud --set env.customerIdClaimKey=https://c.example/cid --set env.appEnv=production >"$tmp/rating.auth.yaml" || fail "rating settings do not render"
       [ "$(env_value "$tmp/rating.auth.yaml" AUTH_ISSUER_URL)" = https://t.example/ ] || fail "rating env.authIssuerUrl not rendered as AUTH_ISSUER_URL"
       [ "$(env_value "$tmp/rating.auth.yaml" AUTH_AUDIENCE)" = aud ] || fail "rating env.authAudience not rendered as AUTH_AUDIENCE"
@@ -705,10 +705,10 @@ for c in */; do
         grep -q "name: $v\$" "$tmp/product-inventory.default.yaml" && fail "product-inventory default renders $v"
       done
       grep -q 'OUTBOX_RETENTION' "$tmp/product-inventory.default.yaml" && fail "product-inventory default renders an outbox retention (the service has no outbox)"
-      grep -A5 'name: DB_URL$' "$tmp/product-inventory.default.yaml" | grep -q 'key: PRODUCT_INVENTORY_DB_URL$' || fail "product-inventory DB_URL is not from PRODUCT_INVENTORY_DB_URL"
-      grep -A5 'name: RABBITMQ_URL$' "$tmp/product-inventory.default.yaml" | grep -q 'key: RABBITMQ_URL$' || fail "product-inventory RABBITMQ_URL is not from the RABBITMQ_URL secret key"
-      grep -A5 'name: ERASURE_REF_KEY$' "$tmp/product-inventory.default.yaml" | grep -q 'key: ERASURE_REF_KEY$' || fail "product-inventory ERASURE_REF_KEY is not a secretKeyRef to ERASURE_REF_KEY"
-      grep -A3 'name: ERASURE_REF_KEY$' "$tmp/product-inventory.default.yaml" | grep -q 'secretKeyRef:' || fail "product-inventory ERASURE_REF_KEY is not a secretKeyRef"
+      grep -q 'key: PRODUCT_INVENTORY_DB_URL$' < <(grep -A5 'name: DB_URL$' "$tmp/product-inventory.default.yaml") || fail "product-inventory DB_URL is not from PRODUCT_INVENTORY_DB_URL"
+      grep -q 'key: RABBITMQ_URL$' < <(grep -A5 'name: RABBITMQ_URL$' "$tmp/product-inventory.default.yaml") || fail "product-inventory RABBITMQ_URL is not from the RABBITMQ_URL secret key"
+      grep -q 'key: ERASURE_REF_KEY$' < <(grep -A5 'name: ERASURE_REF_KEY$' "$tmp/product-inventory.default.yaml") || fail "product-inventory ERASURE_REF_KEY is not a secretKeyRef to ERASURE_REF_KEY"
+      grep -q 'secretKeyRef:' < <(grep -A3 'name: ERASURE_REF_KEY$' "$tmp/product-inventory.default.yaml") || fail "product-inventory ERASURE_REF_KEY is not a secretKeyRef"
       helm template r product-inventory --set env.authIssuerUrl=https://t.example/ --set env.authAudience=aud --set env.customerIdClaimKey=https://c.example/cid --set env.appEnv=production >"$tmp/pi.auth.yaml" || fail "product-inventory settings do not render"
       [ "$(env_value "$tmp/pi.auth.yaml" AUTH_ISSUER_URL)" = https://t.example/ ] || fail "product-inventory env.authIssuerUrl not rendered as AUTH_ISSUER_URL"
       [ "$(env_value "$tmp/pi.auth.yaml" AUTH_AUDIENCE)" = aud ] || fail "product-inventory env.authAudience not rendered as AUTH_AUDIENCE"
@@ -728,10 +728,10 @@ for c in */; do
         grep -q "name: $v\$" "$tmp/resource-allocation.default.yaml" && fail "resource-allocation default renders $v"
       done
       [ "$(env_value "$tmp/resource-allocation.default.yaml" RESOURCE_ALLOCATION_OUTBOX_RETENTION)" = 168h ] || fail "resource-allocation default does not render RESOURCE_ALLOCATION_OUTBOX_RETENTION=168h"
-      grep -A5 'name: DB_URL$' "$tmp/resource-allocation.default.yaml" | grep -q 'key: RESOURCE_ALLOCATION_DB_URL$' || fail "resource-allocation DB_URL is not from RESOURCE_ALLOCATION_DB_URL"
-      grep -A3 'name: DB_URL$' "$tmp/resource-allocation.default.yaml" | grep -q 'secretKeyRef:' || fail "resource-allocation DB_URL is not a secretKeyRef"
-      grep -A5 'name: RABBITMQ_URL$' "$tmp/resource-allocation.default.yaml" | grep -q 'key: RABBITMQ_URL$' || fail "resource-allocation RABBITMQ_URL is not from the RABBITMQ_URL secret key"
-      grep -A3 'name: RABBITMQ_URL$' "$tmp/resource-allocation.default.yaml" | grep -q 'secretKeyRef:' || fail "resource-allocation RABBITMQ_URL is not a secretKeyRef"
+      grep -q 'key: RESOURCE_ALLOCATION_DB_URL$' < <(grep -A5 'name: DB_URL$' "$tmp/resource-allocation.default.yaml") || fail "resource-allocation DB_URL is not from RESOURCE_ALLOCATION_DB_URL"
+      grep -q 'secretKeyRef:' < <(grep -A3 'name: DB_URL$' "$tmp/resource-allocation.default.yaml") || fail "resource-allocation DB_URL is not a secretKeyRef"
+      grep -q 'key: RABBITMQ_URL$' < <(grep -A5 'name: RABBITMQ_URL$' "$tmp/resource-allocation.default.yaml") || fail "resource-allocation RABBITMQ_URL is not from the RABBITMQ_URL secret key"
+      grep -q 'secretKeyRef:' < <(grep -A3 'name: RABBITMQ_URL$' "$tmp/resource-allocation.default.yaml") || fail "resource-allocation RABBITMQ_URL is not a secretKeyRef"
       helm template r resource-allocation --set env.authIssuerUrl=https://t.example/ --set env.authAudience=aud --set env.appEnv=production --set env.outboxRetention=24h --set env.inventory.provider=standin --set env.inventory.timeout=5s --set-string env.inventory.allowStandin=true --set-string env.inventory.seedPools=false >"$tmp/ra.env.yaml" || fail "resource-allocation settings do not render"
       [ "$(env_value "$tmp/ra.env.yaml" AUTH_ISSUER_URL)" = https://t.example/ ] || fail "resource-allocation env.authIssuerUrl not rendered as AUTH_ISSUER_URL"
       [ "$(env_value "$tmp/ra.env.yaml" AUTH_AUDIENCE)" = aud ] || fail "resource-allocation env.authAudience not rendered as AUTH_AUDIENCE"
@@ -754,10 +754,10 @@ for c in */; do
       done
       [ "$(env_value "$tmp/order-decomposition.default.yaml" ORDER_DECOMPOSITION_OUTBOX_RETENTION)" = 168h ] || fail "order-decomposition default does not render ORDER_DECOMPOSITION_OUTBOX_RETENTION=168h"
       [ "$(env_value "$tmp/order-decomposition.default.yaml" HTTP_PORT)" = 8080 ] || fail "order-decomposition default does not render HTTP_PORT=8080"
-      grep -A5 'name: DB_URL$' "$tmp/order-decomposition.default.yaml" | grep -q 'key: ORDER_DECOMPOSITION_DB_URL$' || fail "order-decomposition DB_URL is not from ORDER_DECOMPOSITION_DB_URL"
-      grep -A3 'name: DB_URL$' "$tmp/order-decomposition.default.yaml" | grep -q 'secretKeyRef:' || fail "order-decomposition DB_URL is not a secretKeyRef"
-      grep -A5 'name: RABBITMQ_URL$' "$tmp/order-decomposition.default.yaml" | grep -q 'key: RABBITMQ_URL$' || fail "order-decomposition RABBITMQ_URL is not from the RABBITMQ_URL secret key"
-      grep -A3 'name: RABBITMQ_URL$' "$tmp/order-decomposition.default.yaml" | grep -q 'secretKeyRef:' || fail "order-decomposition RABBITMQ_URL is not a secretKeyRef"
+      grep -q 'key: ORDER_DECOMPOSITION_DB_URL$' < <(grep -A5 'name: DB_URL$' "$tmp/order-decomposition.default.yaml") || fail "order-decomposition DB_URL is not from ORDER_DECOMPOSITION_DB_URL"
+      grep -q 'secretKeyRef:' < <(grep -A3 'name: DB_URL$' "$tmp/order-decomposition.default.yaml") || fail "order-decomposition DB_URL is not a secretKeyRef"
+      grep -q 'key: RABBITMQ_URL$' < <(grep -A5 'name: RABBITMQ_URL$' "$tmp/order-decomposition.default.yaml") || fail "order-decomposition RABBITMQ_URL is not from the RABBITMQ_URL secret key"
+      grep -q 'secretKeyRef:' < <(grep -A3 'name: RABBITMQ_URL$' "$tmp/order-decomposition.default.yaml") || fail "order-decomposition RABBITMQ_URL is not a secretKeyRef"
       grep -q 'path: /healthz$' "$tmp/order-decomposition.default.yaml" || fail "order-decomposition has no /healthz probe"
       grep -q 'path: /readyz$' "$tmp/order-decomposition.default.yaml" || fail "order-decomposition has no /readyz probe"
       # Egress: DNS, Postgres and the broker only; no 443 (no issuer) and no catalog rule until it is opted in.
@@ -775,7 +775,7 @@ for c in */; do
       helm template r order-decomposition --set networkPolicy.enabled=true --set networkPolicy.egress.serviceCatalog.enabled=true >"$tmp/od.np.yaml" || fail "order-decomposition networkPolicy.egress.serviceCatalog does not render"
       grep -q 'app.kubernetes.io/name: service-catalog$' "$tmp/od.np.yaml" || fail "order-decomposition catalog egress does not select the service-catalog pods"
       grep -q 'app.kubernetes.io/instance: r$' "$tmp/od.np.yaml" || fail "order-decomposition catalog egress is not scoped to the release (app.kubernetes.io/instance)"
-      grep -A12 'app.kubernetes.io/name: service-catalog$' "$tmp/od.np.yaml" | grep -q 'port: 8080$' || fail "order-decomposition catalog egress lacks port 8080"
+      grep -q 'port: 8080$' < <(grep -A12 'app.kubernetes.io/name: service-catalog$' "$tmp/od.np.yaml") || fail "order-decomposition catalog egress lacks port 8080"
     fi
     if [ "$c" = service-catalog ]; then
       # No ingress by default; orderDecompositionPods admits only the release's order-decomposition pods on service.port; `from` still works.
@@ -800,10 +800,10 @@ for c in */; do
       done
       [ "$(env_value "$tmp/recommendation.default.yaml" HTTP_PORT)" = 8080 ] || fail "recommendation default does not render HTTP_PORT=8080"
       [ "$(env_value "$tmp/recommendation.default.yaml" CATALOG_CACHE_TTL)" = 30s ] || fail "recommendation default does not render CATALOG_CACHE_TTL=30s"
-      grep -A5 'name: RABBITMQ_URL$' "$tmp/recommendation.default.yaml" | grep -q 'key: RABBITMQ_URL$' || fail "recommendation RABBITMQ_URL is not from the RABBITMQ_URL key"
-      grep -A3 'name: RABBITMQ_URL$' "$tmp/recommendation.default.yaml" | grep -q 'secretKeyRef:' || fail "recommendation RABBITMQ_URL is not a secretKeyRef"
-      grep -A5 'name: PRODUCT_INVENTORY_CLIENT_SECRET$' "$tmp/recommendation.default.yaml" | grep -q 'key: RECOMMENDATION_CLIENT_SECRET$' || fail "recommendation PRODUCT_INVENTORY_CLIENT_SECRET is not from RECOMMENDATION_CLIENT_SECRET"
-      grep -A3 'name: PRODUCT_INVENTORY_CLIENT_SECRET$' "$tmp/recommendation.default.yaml" | grep -q 'secretKeyRef:' || fail "recommendation PRODUCT_INVENTORY_CLIENT_SECRET is not a secretKeyRef"
+      grep -q 'key: RABBITMQ_URL$' < <(grep -A5 'name: RABBITMQ_URL$' "$tmp/recommendation.default.yaml") || fail "recommendation RABBITMQ_URL is not from the RABBITMQ_URL key"
+      grep -q 'secretKeyRef:' < <(grep -A3 'name: RABBITMQ_URL$' "$tmp/recommendation.default.yaml") || fail "recommendation RABBITMQ_URL is not a secretKeyRef"
+      grep -q 'key: RECOMMENDATION_CLIENT_SECRET$' < <(grep -A5 'name: PRODUCT_INVENTORY_CLIENT_SECRET$' "$tmp/recommendation.default.yaml") || fail "recommendation PRODUCT_INVENTORY_CLIENT_SECRET is not from RECOMMENDATION_CLIENT_SECRET"
+      grep -q 'secretKeyRef:' < <(grep -A3 'name: PRODUCT_INVENTORY_CLIENT_SECRET$' "$tmp/recommendation.default.yaml") || fail "recommendation PRODUCT_INVENTORY_CLIENT_SECRET is not a secretKeyRef"
       grep -q 'path: /healthz$' "$tmp/recommendation.default.yaml" || fail "recommendation has no /healthz probe"
       grep -q 'path: /readyz$' "$tmp/recommendation.default.yaml" || fail "recommendation has no /readyz probe"
       # Egress: DNS, the broker and the issuer's token endpoint (443); no database, no JWKS.
@@ -814,8 +814,8 @@ for c in */; do
       [ "$(env_value "$tmp/rec.env.yaml" AUTH_AUDIENCE)" = aud ] || fail "recommendation env.authAudience not rendered as AUTH_AUDIENCE"
       [ "$(env_value "$tmp/rec.env.yaml" PRODUCT_INVENTORY_URL)" = http://r-product-inventory:8080 ] || fail "recommendation env.productInventory.url not rendered"
       [ "$(env_value "$tmp/rec.env.yaml" PRODUCT_INVENTORY_CLIENT_ID)" = rec ] || fail "recommendation env.productInventory.clientId not rendered"
-      grep -A5 'name: PRODUCT_INVENTORY_CLIENT_SECRET$' "$tmp/rec.env.yaml" | grep -q 'name: other$' || fail "recommendation clientSecret.secretName not used"
-      grep -A5 'name: PRODUCT_INVENTORY_CLIENT_SECRET$' "$tmp/rec.env.yaml" | grep -q 'key: K$' || fail "recommendation clientSecret.secretKey not used"
+      grep -q 'name: other$' < <(grep -A5 'name: PRODUCT_INVENTORY_CLIENT_SECRET$' "$tmp/rec.env.yaml") || fail "recommendation clientSecret.secretName not used"
+      grep -q 'key: K$' < <(grep -A5 'name: PRODUCT_INVENTORY_CLIENT_SECRET$' "$tmp/rec.env.yaml") || fail "recommendation clientSecret.secretKey not used"
       helm template r recommendation --set env.productInventory.clientSecret.secretKey= >"$tmp/rec.nosecret.yaml" || fail "recommendation renders no secretless setting"
       grep -q 'name: PRODUCT_INVENTORY_CLIENT_SECRET$' "$tmp/rec.nosecret.yaml" && fail "recommendation renders a client secret with an empty clientSecret.secretKey"
       # env.extra may not repeat a variable the chart renders (a duplicate env name), but may set one it does not.
@@ -828,7 +828,7 @@ for c in */; do
       helm template r recommendation --set networkPolicy.enabled=true --set env.productInventory.url=http://r-product-inventory:8080 >"$tmp/rec.np.yaml" || fail "recommendation networkPolicy with the url does not render"
       grep -q 'app.kubernetes.io/name: product-inventory$' "$tmp/rec.np.yaml" || fail "recommendation networkPolicy lacks egress to the product-inventory pods"
       grep -q 'app.kubernetes.io/instance: r$' "$tmp/rec.np.yaml" || fail "recommendation product-inventory egress is not scoped to the release (app.kubernetes.io/instance)"
-      grep -A12 'app.kubernetes.io/name: product-inventory$' "$tmp/rec.np.yaml" | grep -q 'port: 8080$' || fail "recommendation product-inventory egress lacks port 8080"
+      grep -q 'port: 8080$' < <(grep -A12 'app.kubernetes.io/name: product-inventory$' "$tmp/rec.np.yaml") || fail "recommendation product-inventory egress lacks port 8080"
     fi
     if [ "$c" = service-activation ]; then
       # No ingress by default (no in-cluster HTTP caller); `from` peers open only service.port.
@@ -843,10 +843,10 @@ for c in */; do
         grep -q "name: $v\$" "$tmp/service-activation.default.yaml" && fail "service-activation default renders $v"
       done
       [ "$(env_value "$tmp/service-activation.default.yaml" SERVICE_ACTIVATION_OUTBOX_RETENTION)" = 168h ] || fail "service-activation default does not render SERVICE_ACTIVATION_OUTBOX_RETENTION=168h"
-      grep -A5 'name: DB_URL$' "$tmp/service-activation.default.yaml" | grep -q 'key: SERVICE_ACTIVATION_DB_URL$' || fail "service-activation DB_URL is not from SERVICE_ACTIVATION_DB_URL"
-      grep -A3 'name: DB_URL$' "$tmp/service-activation.default.yaml" | grep -q 'secretKeyRef:' || fail "service-activation DB_URL is not a secretKeyRef"
-      grep -A5 'name: RABBITMQ_URL$' "$tmp/service-activation.default.yaml" | grep -q 'key: RABBITMQ_URL$' || fail "service-activation RABBITMQ_URL is not from the RABBITMQ_URL secret key"
-      grep -A3 'name: RABBITMQ_URL$' "$tmp/service-activation.default.yaml" | grep -q 'secretKeyRef:' || fail "service-activation RABBITMQ_URL is not a secretKeyRef"
+      grep -q 'key: SERVICE_ACTIVATION_DB_URL$' < <(grep -A5 'name: DB_URL$' "$tmp/service-activation.default.yaml") || fail "service-activation DB_URL is not from SERVICE_ACTIVATION_DB_URL"
+      grep -q 'secretKeyRef:' < <(grep -A3 'name: DB_URL$' "$tmp/service-activation.default.yaml") || fail "service-activation DB_URL is not a secretKeyRef"
+      grep -q 'key: RABBITMQ_URL$' < <(grep -A5 'name: RABBITMQ_URL$' "$tmp/service-activation.default.yaml") || fail "service-activation RABBITMQ_URL is not from the RABBITMQ_URL secret key"
+      grep -q 'secretKeyRef:' < <(grep -A3 'name: RABBITMQ_URL$' "$tmp/service-activation.default.yaml") || fail "service-activation RABBITMQ_URL is not a secretKeyRef"
       helm template r service-activation --set env.authIssuerUrl=https://t.example/ --set env.authAudience=aud --set env.appEnv=production --set env.outboxRetention=24h --set env.mockNms.failApply=bad --set env.mockNms.failTest=worse --set env.mockNms.failRollback=mock-nms:x >"$tmp/sa.env.yaml" || fail "service-activation settings do not render"
       [ "$(env_value "$tmp/sa.env.yaml" AUTH_ISSUER_URL)" = https://t.example/ ] || fail "service-activation env.authIssuerUrl not rendered as AUTH_ISSUER_URL"
       [ "$(env_value "$tmp/sa.env.yaml" AUTH_AUDIENCE)" = aud ] || fail "service-activation env.authAudience not rendered as AUTH_AUDIENCE"
@@ -869,10 +869,10 @@ for c in */; do
         grep -q "name: $v\$" "$tmp/resource-inventory.default.yaml" && fail "resource-inventory default renders $v"
       done
       grep -q 'OUTBOX_RETENTION' "$tmp/resource-inventory.default.yaml" && fail "resource-inventory default renders an outbox retention (the service has no outbox)"
-      grep -A5 'name: DB_URL$' "$tmp/resource-inventory.default.yaml" | grep -q 'key: RESOURCE_INVENTORY_DB_URL$' || fail "resource-inventory DB_URL is not from RESOURCE_INVENTORY_DB_URL"
-      grep -A3 'name: DB_URL$' "$tmp/resource-inventory.default.yaml" | grep -q 'secretKeyRef:' || fail "resource-inventory DB_URL is not a secretKeyRef"
-      grep -A5 'name: RABBITMQ_URL$' "$tmp/resource-inventory.default.yaml" | grep -q 'key: RABBITMQ_URL$' || fail "resource-inventory RABBITMQ_URL is not from the RABBITMQ_URL secret key"
-      grep -A3 'name: RABBITMQ_URL$' "$tmp/resource-inventory.default.yaml" | grep -q 'secretKeyRef:' || fail "resource-inventory RABBITMQ_URL is not a secretKeyRef"
+      grep -q 'key: RESOURCE_INVENTORY_DB_URL$' < <(grep -A5 'name: DB_URL$' "$tmp/resource-inventory.default.yaml") || fail "resource-inventory DB_URL is not from RESOURCE_INVENTORY_DB_URL"
+      grep -q 'secretKeyRef:' < <(grep -A3 'name: DB_URL$' "$tmp/resource-inventory.default.yaml") || fail "resource-inventory DB_URL is not a secretKeyRef"
+      grep -q 'key: RABBITMQ_URL$' < <(grep -A5 'name: RABBITMQ_URL$' "$tmp/resource-inventory.default.yaml") || fail "resource-inventory RABBITMQ_URL is not from the RABBITMQ_URL secret key"
+      grep -q 'secretKeyRef:' < <(grep -A3 'name: RABBITMQ_URL$' "$tmp/resource-inventory.default.yaml") || fail "resource-inventory RABBITMQ_URL is not a secretKeyRef"
       helm template r resource-inventory --set env.authIssuerUrl=https://t.example/ --set env.authAudience=aud --set env.appEnv=production >"$tmp/ri.env.yaml" || fail "resource-inventory settings do not render"
       [ "$(env_value "$tmp/ri.env.yaml" AUTH_ISSUER_URL)" = https://t.example/ ] || fail "resource-inventory env.authIssuerUrl not rendered as AUTH_ISSUER_URL"
       [ "$(env_value "$tmp/ri.env.yaml" AUTH_AUDIENCE)" = aud ] || fail "resource-inventory env.authAudience not rendered as AUTH_AUDIENCE"
@@ -891,10 +891,10 @@ for c in */; do
         grep -q "name: $v\$" "$tmp/service-inventory.default.yaml" && fail "service-inventory default renders $v"
       done
       grep -q 'OUTBOX_RETENTION' "$tmp/service-inventory.default.yaml" && fail "service-inventory default renders an outbox retention (the service has no outbox)"
-      grep -A5 'name: DB_URL$' "$tmp/service-inventory.default.yaml" | grep -q 'key: SERVICE_INVENTORY_DB_URL$' || fail "service-inventory DB_URL is not from SERVICE_INVENTORY_DB_URL"
-      grep -A3 'name: DB_URL$' "$tmp/service-inventory.default.yaml" | grep -q 'secretKeyRef:' || fail "service-inventory DB_URL is not a secretKeyRef"
-      grep -A5 'name: RABBITMQ_URL$' "$tmp/service-inventory.default.yaml" | grep -q 'key: RABBITMQ_URL$' || fail "service-inventory RABBITMQ_URL is not from the RABBITMQ_URL secret key"
-      grep -A3 'name: RABBITMQ_URL$' "$tmp/service-inventory.default.yaml" | grep -q 'secretKeyRef:' || fail "service-inventory RABBITMQ_URL is not a secretKeyRef"
+      grep -q 'key: SERVICE_INVENTORY_DB_URL$' < <(grep -A5 'name: DB_URL$' "$tmp/service-inventory.default.yaml") || fail "service-inventory DB_URL is not from SERVICE_INVENTORY_DB_URL"
+      grep -q 'secretKeyRef:' < <(grep -A3 'name: DB_URL$' "$tmp/service-inventory.default.yaml") || fail "service-inventory DB_URL is not a secretKeyRef"
+      grep -q 'key: RABBITMQ_URL$' < <(grep -A5 'name: RABBITMQ_URL$' "$tmp/service-inventory.default.yaml") || fail "service-inventory RABBITMQ_URL is not from the RABBITMQ_URL secret key"
+      grep -q 'secretKeyRef:' < <(grep -A3 'name: RABBITMQ_URL$' "$tmp/service-inventory.default.yaml") || fail "service-inventory RABBITMQ_URL is not a secretKeyRef"
       helm template r service-inventory --set env.authIssuerUrl=https://t.example/ --set env.authAudience=aud --set env.customerIdClaimKey=https://c.example/cid --set env.appEnv=production >"$tmp/si.env.yaml" || fail "service-inventory settings do not render"
       [ "$(env_value "$tmp/si.env.yaml" AUTH_ISSUER_URL)" = https://t.example/ ] || fail "service-inventory env.authIssuerUrl not rendered as AUTH_ISSUER_URL"
       [ "$(env_value "$tmp/si.env.yaml" AUTH_AUDIENCE)" = aud ] || fail "service-inventory env.authAudience not rendered as AUTH_AUDIENCE"
@@ -914,10 +914,10 @@ for c in */; do
         grep -q "name: $v\$" "$tmp/service-ordering.default.yaml" && fail "service-ordering default renders $v"
       done
       [ "$(env_value "$tmp/service-ordering.default.yaml" SERVICE_ORDERING_OUTBOX_RETENTION)" = 168h ] || fail "service-ordering default does not render SERVICE_ORDERING_OUTBOX_RETENTION=168h"
-      grep -A5 'name: DB_URL$' "$tmp/service-ordering.default.yaml" | grep -q 'key: SERVICE_ORDERING_DB_URL$' || fail "service-ordering DB_URL is not from SERVICE_ORDERING_DB_URL"
-      grep -A3 'name: DB_URL$' "$tmp/service-ordering.default.yaml" | grep -q 'secretKeyRef:' || fail "service-ordering DB_URL is not a secretKeyRef"
-      grep -A5 'name: RABBITMQ_URL$' "$tmp/service-ordering.default.yaml" | grep -q 'key: RABBITMQ_URL$' || fail "service-ordering RABBITMQ_URL is not from the RABBITMQ_URL secret key"
-      grep -A3 'name: RABBITMQ_URL$' "$tmp/service-ordering.default.yaml" | grep -q 'secretKeyRef:' || fail "service-ordering RABBITMQ_URL is not a secretKeyRef"
+      grep -q 'key: SERVICE_ORDERING_DB_URL$' < <(grep -A5 'name: DB_URL$' "$tmp/service-ordering.default.yaml") || fail "service-ordering DB_URL is not from SERVICE_ORDERING_DB_URL"
+      grep -q 'secretKeyRef:' < <(grep -A3 'name: DB_URL$' "$tmp/service-ordering.default.yaml") || fail "service-ordering DB_URL is not a secretKeyRef"
+      grep -q 'key: RABBITMQ_URL$' < <(grep -A5 'name: RABBITMQ_URL$' "$tmp/service-ordering.default.yaml") || fail "service-ordering RABBITMQ_URL is not from the RABBITMQ_URL secret key"
+      grep -q 'secretKeyRef:' < <(grep -A3 'name: RABBITMQ_URL$' "$tmp/service-ordering.default.yaml") || fail "service-ordering RABBITMQ_URL is not a secretKeyRef"
       helm template r service-ordering --set env.authIssuerUrl=https://t.example/ --set env.authAudience=aud --set env.appEnv=production --set env.fulfilmentTimeout=10m --set env.fulfilmentInterval=5s --set env.resourceAllocation=false --set env.outboxRetention=24h >"$tmp/so.env.yaml" || fail "service-ordering settings do not render"
       [ "$(env_value "$tmp/so.env.yaml" AUTH_ISSUER_URL)" = https://t.example/ ] || fail "service-ordering env.authIssuerUrl not rendered as AUTH_ISSUER_URL"
       [ "$(env_value "$tmp/so.env.yaml" AUTH_AUDIENCE)" = aud ] || fail "service-ordering env.authAudience not rendered as AUTH_AUDIENCE"
@@ -941,9 +941,9 @@ for c in */; do
       for v in AUTH_ISSUER_URL AUTH_AUDIENCE CUSTOMER_ID_CLAIM_KEY APP_ENV PRODUCT_INVENTORY_URL AUTH_TOKEN_URL PRODUCT_INVENTORY_CLIENT_ID PRODUCT_INVENTORY_CLIENT_SECRET; do
         grep -q "name: $v\$" "$tmp/order-management.default.yaml" && fail "order-management default renders $v"
       done
-      grep -A5 'name: DB_URL$' "$tmp/order-management.default.yaml" | grep -q 'key: ORDER_MANAGEMENT_DB_URL$' || fail "order-management DB_URL is not from ORDER_MANAGEMENT_DB_URL"
-      grep -A5 'name: RABBITMQ_URL$' "$tmp/order-management.default.yaml" | grep -q 'key: RABBITMQ_URL$' || fail "order-management RABBITMQ_URL is not from the RABBITMQ_URL secret key"
-      grep -A5 'name: ERASURE_REF_KEY$' "$tmp/order-management.default.yaml" | grep -q 'key: ERASURE_REF_KEY$' || fail "order-management ERASURE_REF_KEY is not a secretKeyRef"
+      grep -q 'key: ORDER_MANAGEMENT_DB_URL$' < <(grep -A5 'name: DB_URL$' "$tmp/order-management.default.yaml") || fail "order-management DB_URL is not from ORDER_MANAGEMENT_DB_URL"
+      grep -q 'key: RABBITMQ_URL$' < <(grep -A5 'name: RABBITMQ_URL$' "$tmp/order-management.default.yaml") || fail "order-management RABBITMQ_URL is not from the RABBITMQ_URL secret key"
+      grep -q 'key: ERASURE_REF_KEY$' < <(grep -A5 'name: ERASURE_REF_KEY$' "$tmp/order-management.default.yaml") || fail "order-management ERASURE_REF_KEY is not a secretKeyRef"
       [ "$(env_value "$tmp/order-management.default.yaml" ORDER_MANAGEMENT_OUTBOX_RETENTION)" = 168h ] || fail "order-management env.outboxRetention not rendered as ORDER_MANAGEMENT_OUTBOX_RETENTION (168h)"
       helm template r order-management --set env.outboxRetention=24h >"$tmp/om.ret.yaml" || fail "order-management env.outboxRetention does not render"
       [ "$(env_value "$tmp/om.ret.yaml" ORDER_MANAGEMENT_OUTBOX_RETENTION)" = 24h ] || fail "order-management env.outboxRetention override not rendered"
@@ -955,7 +955,7 @@ for c in */; do
       [ "$(env_value "$tmp/order-management.auth.yaml" PRODUCT_INVENTORY_URL)" = http://pi:8080 ] || fail "order-management env.productInventory.url not rendered as PRODUCT_INVENTORY_URL"
       [ "$(env_value "$tmp/order-management.auth.yaml" AUTH_TOKEN_URL)" = https://t.example/oauth/token ] || fail "order-management env.productInventory.tokenUrl not rendered as AUTH_TOKEN_URL"
       [ "$(env_value "$tmp/order-management.auth.yaml" PRODUCT_INVENTORY_CLIENT_ID)" = om ] || fail "order-management env.productInventory.clientId not rendered"
-      grep -A5 'name: PRODUCT_INVENTORY_CLIENT_SECRET$' "$tmp/order-management.auth.yaml" | grep -q 'key: OM_PI_SECRET$' || fail "order-management PRODUCT_INVENTORY_CLIENT_SECRET is not a secretKeyRef"
+      grep -q 'key: OM_PI_SECRET$' < <(grep -A5 'name: PRODUCT_INVENTORY_CLIENT_SECRET$' "$tmp/order-management.auth.yaml") || fail "order-management PRODUCT_INVENTORY_CLIENT_SECRET is not a secretKeyRef"
     fi
     if [ "$c" = geo-address ]; then
       # No ingress peer by default (qualification reaches it over RabbitMQ only); a peer opens only service.port.
@@ -965,9 +965,9 @@ for c in */; do
       # The service has no auth; the id key is a secretKeyRef, absent until named (the umbrella requires it).
       grep -q 'name: AUTH_' "$tmp/geo-address.default.yaml" && fail "geo-address default renders AUTH_* env"
       grep -q 'name: GEO_ADDRESS_ID_KEY$' "$tmp/geo-address.default.yaml" && fail "geo-address default renders GEO_ADDRESS_ID_KEY"
-      grep -A5 'name: DB_URL$' "$tmp/geo-address.default.yaml" | grep -q 'key: GEO_ADDRESS_DB_URL$' || fail "geo-address DB_URL is not from GEO_ADDRESS_DB_URL"
+      grep -q 'key: GEO_ADDRESS_DB_URL$' < <(grep -A5 'name: DB_URL$' "$tmp/geo-address.default.yaml") || fail "geo-address DB_URL is not from GEO_ADDRESS_DB_URL"
       helm template r geo-address --set env.idKey.secretKey=GEO_ADDRESS_ID_KEY >"$tmp/geo.key.yaml" || fail "geo-address env.idKey does not render"
-      grep -A5 'name: GEO_ADDRESS_ID_KEY$' "$tmp/geo.key.yaml" | grep -q 'key: GEO_ADDRESS_ID_KEY$' || fail "geo-address GEO_ADDRESS_ID_KEY is not a secretKeyRef"
+      grep -q 'key: GEO_ADDRESS_ID_KEY$' < <(grep -A5 'name: GEO_ADDRESS_ID_KEY$' "$tmp/geo.key.yaml") || fail "geo-address GEO_ADDRESS_ID_KEY is not a secretKeyRef"
       [ "$(env_value "$tmp/geo.key.yaml" GEO_GAZETTEER_STRICT)" = true ] || fail "geo-address does not default to GEO_GAZETTEER_STRICT=true"
       [ -z "$(env_value "$tmp/geo.key.yaml" GEO_UNSERVED_CITIES)" ] || fail "geo-address env.unservedCities does not default to empty"
       helm template r geo-address --set env.idKey.secretKey=GEO_ADDRESS_ID_KEY --set env.unservedCities=Atlantis --set env.gazetteerStrict=false >"$tmp/geo.opt.yaml" || fail "geo-address env.unservedCities/gazetteerStrict do not render"
@@ -1025,14 +1025,14 @@ for c in */; do
       helm template r bff --set env.appointment.url=http://a:8080 >/dev/null 2>&1 && fail "bff renders APPOINTMENT_URL without a clientId"
       helm template r bff --set env.appointment.url=http://a:8080 --set env.appointment.clientId=bff >"$tmp/bff.appt.yaml" || fail "bff appointment settings do not render"
       for v in APPOINTMENT_URL APPOINTMENT_CLIENT_ID APPOINTMENT_CLIENT_SECRET; do grep -q "name: $v\$" "$tmp/bff.appt.yaml" || fail "bff does not render $v"; done
-      grep -A4 'name: APPOINTMENT_CLIENT_SECRET' "$tmp/bff.appt.yaml" | grep -q secretKeyRef || fail "bff APPOINTMENT_CLIENT_SECRET is not from a secret"
+      grep -q secretKeyRef < <(grep -A4 'name: APPOINTMENT_CLIENT_SECRET' "$tmp/bff.appt.yaml") || fail "bff APPOINTMENT_CLIENT_SECRET is not from a secret"
       # Order Management: off by default; a url needs a clientId; the secret comes from a Secret; the egress follows the url.
       grep -q 'name: ORDER_MANAGEMENT_' "$tmp/bff.default.yaml" && fail "bff default renders ORDER_MANAGEMENT_*"
       helm template r bff --set env.orderManagement.url=http://om:8080 >/dev/null 2>&1 && fail "bff renders ORDER_MANAGEMENT_URL without a clientId"
       helm template r bff --set env.orderManagement.url=http://om:8080 --set env.orderManagement.clientId=bff >"$tmp/bff.om.yaml" || fail "bff order management settings do not render"
       [ "$(env_value "$tmp/bff.om.yaml" ORDER_MANAGEMENT_URL)" = http://om:8080 ] || fail "bff env.orderManagement.url not rendered as ORDER_MANAGEMENT_URL"
       [ "$(env_value "$tmp/bff.om.yaml" ORDER_MANAGEMENT_CLIENT_ID)" = bff ] || fail "bff env.orderManagement.clientId not rendered as ORDER_MANAGEMENT_CLIENT_ID"
-      grep -A4 'name: ORDER_MANAGEMENT_CLIENT_SECRET' "$tmp/bff.om.yaml" | grep -q secretKeyRef || fail "bff ORDER_MANAGEMENT_CLIENT_SECRET is not from a secret"
+      grep -q secretKeyRef < <(grep -A4 'name: ORDER_MANAGEMENT_CLIENT_SECRET' "$tmp/bff.om.yaml") || fail "bff ORDER_MANAGEMENT_CLIENT_SECRET is not from a secret"
       # env.extra must not duplicate a name the chart renders from env.orderManagement / env.appointment.
       helm template r bff --set env.orderManagement.url=http://om:8080 --set env.orderManagement.clientId=bff --set 'env.extra[0].name=ORDER_MANAGEMENT_URL' --set 'env.extra[0].value=http://x' >/dev/null 2>&1 && fail "bff renders env.extra ORDER_MANAGEMENT_* next to env.orderManagement.url"
       helm template r bff --set env.appointment.url=http://a:8080 --set env.appointment.clientId=bff --set 'env.extra[0].name=APPOINTMENT_URL' --set 'env.extra[0].value=http://x' >/dev/null 2>&1 && fail "bff renders env.extra APPOINTMENT_* next to env.appointment.url"
@@ -1047,9 +1047,9 @@ for c in */; do
       helm template r bff --set env.productInventory.url=http://pi:8080 --set env.productInventory.clientId=bff >"$tmp/bff.pi.yaml" || fail "bff product inventory settings do not render"
       [ "$(env_value "$tmp/bff.pi.yaml" PRODUCT_INVENTORY_URL)" = http://pi:8080 ] || fail "bff env.productInventory.url not rendered as PRODUCT_INVENTORY_URL"
       [ "$(env_value "$tmp/bff.pi.yaml" PRODUCT_INVENTORY_CLIENT_ID)" = bff ] || fail "bff env.productInventory.clientId not rendered as PRODUCT_INVENTORY_CLIENT_ID"
-      grep -A4 'name: PRODUCT_INVENTORY_CLIENT_SECRET' "$tmp/bff.pi.yaml" | grep -q 'key: PRODUCT_INVENTORY_CLIENT_SECRET$' || fail "bff PRODUCT_INVENTORY_CLIENT_SECRET is not a secretKeyRef on its default key"
+      grep -q 'key: PRODUCT_INVENTORY_CLIENT_SECRET$' < <(grep -A4 'name: PRODUCT_INVENTORY_CLIENT_SECRET' "$tmp/bff.pi.yaml") || fail "bff PRODUCT_INVENTORY_CLIENT_SECRET is not a secretKeyRef on its default key"
       helm template r bff --set env.productInventory.url=http://pi:8080 --set env.productInventory.clientId=bff --set env.productInventory.secretName=pi-sec --set env.productInventory.clientSecretKey=K >"$tmp/bff.pi2.yaml" || fail "bff product inventory secret overrides do not render"
-      grep -A4 'name: PRODUCT_INVENTORY_CLIENT_SECRET' "$tmp/bff.pi2.yaml" | grep -q 'name: pi-sec$' || fail "bff env.productInventory.secretName not used"
+      grep -q 'name: pi-sec$' < <(grep -A4 'name: PRODUCT_INVENTORY_CLIENT_SECRET' "$tmp/bff.pi2.yaml") || fail "bff env.productInventory.secretName not used"
       helm template r bff --set env.productInventory.url=http://pi:8080 --set env.productInventory.clientId=bff --set 'env.extra[0].name=PRODUCT_INVENTORY_URL' --set 'env.extra[0].value=http://x' >/dev/null 2>&1 && fail "bff renders env.extra PRODUCT_INVENTORY_* next to env.productInventory.url"
       helm template r bff --set 'env.extra[0].name=PRODUCT_INVENTORY_URL' --set 'env.extra[0].value=http://x' >/dev/null 2>&1 || fail "bff refuses env.extra PRODUCT_INVENTORY_* without env.productInventory.url"
       grep -q 'app.kubernetes.io/name: product-inventory$' "$tmp/bff.np.yaml" && fail "bff networkPolicy has egress to product-inventory without a url"
