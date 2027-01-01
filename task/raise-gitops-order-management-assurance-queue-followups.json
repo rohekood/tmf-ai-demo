@@ -1,0 +1,41 @@
+{
+  "title": "Follow-ups from raise-gitops-order-management-assurance-queue review",
+  "description": "Follow-up of raise-gitops-order-management-assurance-queue. Its three items are on the tmf-gitops board inside enable-order-management (and enable-assurance for ex.domain.assurance) but no manifest is on tmf-gitops main (clusters/dev/release/rabbitmq has no order-management or assurance folder), so they are carried here in full and unticked until the manifests are merged. Raise nothing new on tmf-gitops: the items live in the tmf-gitops tasks enable-order-management and enable-assurance.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "raise-gitops-order-management-assurance-queue"
+  ],
+  "checklist": [
+    {
+      "step": "RabbitMQ topology (clusters/dev/release/rabbitmq/order-management), as in scripts/rabbitmq/definitions.json. Exchange: q.order.management.assurance.dlx (fanout, durable). Queues: q.order.management.assurance (durable, x-dead-letter-exchange q.order.management.assurance.dlx) and q.order.management.assurance.dlq (durable). Bindings: ex.domain.assurance -> q.order.management.assurance (evt.troubleticket.resolved) and q.order.management.assurance.dlx -> q.order.management.assurance.dlq (no routing key). ex.domain.assurance is declared by the Assurance items (raise-gitops-assurance-chart-items). Then run scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout>: nothing may be reported for order-management",
+      "done": false
+    },
+    {
+      "step": "RabbitMQ user permissions: the order-management user's read pattern must match q.order.management.assurance (it consumes the queue); check the user's configure/write/read patterns in gitops and extend them where they list queue names explicitly (the compose broker's guest user has .*)",
+      "done": false
+    },
+    {
+      "step": "Deploy order matters: the Assurance topology (ex.domain.assurance, raise-gitops-assurance-chart-items) before the order-management queue binding, and the queue before the order-management release that consumes it",
+      "done": false
+    },
+    {
+      "step": "Correction to the RabbitMQ topology item: the delivering gitops tasks are enable-order-management (q.order.management.assurance, its .dlx and .dlq and the bindings, in clusters/dev/release/rabbitmq/order-management) and enable-assurance (ex.domain.assurance, in clusters/dev/release/rabbitmq/assurance); the script check must report nothing for both order-management and assurance",
+      "done": false
+    },
+    {
+      "step": "Correction to the RabbitMQ user permissions item: tmf-gitops holds no rabbitmq.com User or Permission objects, so the order-management broker user's patterns are an owner prerequisite outside tmf-gitops (listed in enable-order-management); confirm that user can consume q.order.management.assurance and record the evidence on that task instead of editing patterns in gitops",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:30:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Carries the 3 MOVED items of raise-gitops-order-management-assurance-queue verbatim and unticked, plus 2 separate correction items.",
+      "rationale": "docs/TASK_BOARD_CONVENTIONS.md: a MOVED item is carried in full on the receiving task. The corrections (the delivering gitops tasks are enable-order-management and enable-assurance; gitops has no User/Permission objects, verified with git grep on tmf-gitops origin/main) are separate items so the carried wording stays unchanged."
+    }
+  ]
+}
