@@ -1,0 +1,85 @@
+{
+  "title": "Follow-ups from gap-025-rating-charge-created-event review",
+  "description": "Non-blocking findings from the review of PR #1040 (https://github.com/rohekood/tmf-ai-demo/pull/1040), parent task gap-025-rating-charge-created-event.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/rating",
+  "depends_on": [
+    "gap-025-rating-charge-created-event"
+  ],
+  "checklist": [
+    {
+      "step": "Add the rating outbox_events row to docs/architecture/PERSONAL_DATA.md section 3.9 (payload holds customerId and billingAccountId, headers the acting user: class D7, PUBLISHED pruned after RATING_OUTBOX_RETENTION, default 168h, erase: scrub) and name the outbox scrub explicitly in real-gdpr-erasure-rating (PENDING/FAILED rows become DEAD with a redacted payload and nulled headers, as in the other services) (MOVED to gap-025-rating-outbox-personal-data-row: docs/architecture/PERSONAL_DATA.md is edited by the open PR of real-gdpr-erasure-qualification, and real-gdpr-erasure-rating is not editable from this PR)",
+      "done": true
+    },
+    {
+      "step": "Switch services/rating to the shared outbox relay and model when gap-025-outbox-relay-extraction lands (worker/outbox_worker.go and repository/outbox_model.go are copies; only the Pruner is in pkg/outbox today) and add rating to that task's list of copies (MOVED to gap-025-rating-outbox-relay-switch, which depends on gap-025-outbox-relay-extraction)",
+      "done": true
+    },
+    {
+      "step": "Add a comment or test note that CreateCharges issues one INSERT per charge (an order has a handful of items; usage is one record per call), so a future bulk import path must not reuse it unchanged",
+      "done": true
+    },
+    {
+      "step": "Pin the event's href to the read API in a test: publisher/events.go duplicates handler.ChargePath in its own chargePath constant, and the tests compare it with a literal only; assert equality with handler.ChargePath (or export one constant) so the two cannot drift",
+      "done": true
+    },
+    {
+      "step": "Strengthen TestChargeCreatedPayloadMatchesTheInterfaceDocument: it compares field paths only, so a changed constant (@type, isBilled always false, billingAccount @referredType) or a value type (Money value as a decimal) is not checked against billing.json; also compare the event payload's field set with the read API's chargeDTO (Rating's own TMF678 shape) so the two stay aligned",
+      "done": true
+    },
+    {
+      "step": "billingAccount.id in Rating's API, its event and billing-invoicing is the customer id, while Account Payment's TMF666 billingAccount has its own uuid id (and href /accountManagement/v4/billingAccount/<id>, relatedParty customer). Decide with Account Payment whether the charge should carry the real account id plus href once Rating can resolve it; until then keep the convention (documented in billing.json) and re-check when billing-invoicing starts consuming the event (MOVED to gap-025-rating-billing-account-id-tmf666; the TMF decision and the interim convention are documented in services/rating/docs/ARCHITECTURE.md)",
+      "done": true
+    },
+    {
+      "step": "docs/interfaces/billing.json (evt.billing.charge.created description) says the outbox row's retention and erasure scrub are tracked in gap-025-rating-charge-created-event-followups; that item moved to gap-025-rating-outbox-personal-data-row in this PR, so point the text there (the PR created the stale pointer); keep TestChargeCreatedPayloadMatchesTheInterfaceDocument green",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T08:48:15Z",
+      "recorded_by": "task-worker",
+      "decision": "PERSONAL_DATA.md row and the rating outbox scrub wording are moved to the new task gap-025-rating-outbox-personal-data-row (depends on this task, real-gdpr-erasure-qualification and real-gdpr-erasure-rating); the relay switch to gap-025-rating-outbox-relay-switch (depends on gap-025-outbox-relay-extraction).",
+      "rationale": "The PERSONAL_DATA.md file is edited by open PR #1049 and the qualification erasure PR, so editing it here would conflict; real-gdpr-erasure-rating and gap-025-outbox-relay-extraction are other tasks not created by this PR, so they are not edited and their follow-up work gets tasks of its own. Rejected: ticking the items without the deliverable."
+    },
+    {
+      "timestamp": "2027-01-01T08:48:15Z",
+      "recorded_by": "task-worker",
+      "decision": "billingAccount.id: by TMF intent the charge should carry the TMF666 BillingAccount id and href (TMF678 AppliedCustomerBillingRate.billingAccount is a BillingAccountRef to a TMF666 account), not the customer id. Rating keeps the customer id for now and the cross-service change is moved to gap-025-rating-billing-account-id-tmf666.",
+      "rationale": "Aligning needs an account lookup in services/account-payment and a change in services/billing-invoicing (open PRs touch both), which this PR must not change. The deviation is now stated in services/rating/docs/ARCHITECTURE.md. Rejected: keeping the customer id as an unqualified TMF shape, and a Rating-only rename that would leave billing-invoicing inconsistent."
+    },
+    {
+      "timestamp": "2027-01-01T08:48:15Z",
+      "recorded_by": "task-worker",
+      "decision": "The event href is pinned by a test that asserts equality with handler.ChargePath (publisher keeps its own constant), and the handler package tests compare the event with the read API's resource via an exported publisher.ChargeCreatedPayload.",
+      "rationale": "Importing handler from publisher (or the reverse) would couple two adapters; a test in the external test packages catches drift just as well. Rejected: a shared exported constant in core (nothing else there knows of HTTP paths)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-rating-charge-created-event-followups",
+    "pr_number": 1058,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1058",
+    "pushed_at": "2027-01-01T08:54:15Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T09:54:57Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1058",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Round-1 item fixed: docs/interfaces/billing.json evt.billing.charge.created now says the outbox row's retention and erasure scrub are tracked in gap-025-rating-outbox-personal-data-row (together with the PERSONAL_DATA.md row). That one description string is the only non-task change since the last review (git diff HEAD~1); no other stale pointer to this task id about moved items in docs, services or other tasks (remaining mentions are the moved-from references in the three target tasks, and a historical rationale in the closed gap-025-rating-charge-created-event, left as a snapshot)."
+      },
+      {
+        "summary": "Rating tests by package with -race -p 1 pass, coverage gate services/rating 100%, golangci-lint 0 issues, go vet clean, check-modules-standalone passes. Mutation: changing @type in publisher/events.go fails TestPublishChargeCreated_* (two) and TestChargeCreatedPayloadMatchesTheInterfaceDocument; reverted. Earlier accepted content (strengthened payload test, event-vs-read-API test, MOVED ticks with decisions) still holds."
+      }
+    ],
+    "notes": "No visible surface, no smoke run. No non-blocking findings, so no follow-up task. CI: only CodeQL and Detect changes / standalone modules had finished green when this was written; the Go per-service jobs (including services/rating) were still queued on runners after ~50 minutes, so full CI was not confirmed by this review (the change since the last review is a docs string)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T10:25:40Z",
+    "verdict": "merge",
+    "notes": "Re-ran independently: rating tests by package with -race -p 1 (all ok), coverage gate services/rating 100%, golangci-lint 0 issues, go vet clean, check-modules-standalone ok, validate-task-board clean. Mutation: changing the href path in publisher/events.go (v4 to v5) fails TestChargeCreatedEventIsTheReadAPIResource; reverted. Read the full diff: billing.json pointer now gap-025-rating-outbox-personal-data-row; each MOVED item says MOVED to <task>, has a decision, and the target tasks (personal-data-row, relay-switch, billing-account-id-tmf666) carry the item and depend on real tasks that exist; event is described as a TMF678 AppliedCustomerBillingRate with the billingAccount customer-id deviation from TMF666 stated in rating ARCHITECTURE.md, no internal contract called TMF. CI at write time: run 53122170224 (head 91a50d97) still mostly queued on runners (services/rating job not started); Scripts job failed at step External interface doc citations, a step new on main that the PR does not touch (PR changes no docs/interfaces/external file; running main's scripts/check-external-doc-citations.sh with main's docs against this branch passes, 253 citations), likely branch-behind-main drift; the orchestrator must re-check CI (rerun or update branch) before merging."
+  }
+}

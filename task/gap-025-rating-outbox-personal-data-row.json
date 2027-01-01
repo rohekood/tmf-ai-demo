@@ -1,0 +1,28 @@
+{
+  "title": "Rating: outbox_events row in PERSONAL_DATA.md and the outbox scrub named in real-gdpr-erasure-rating",
+  "description": "Moved from gap-025-rating-charge-created-event-followups (its PERSONAL_DATA.md item), because docs/architecture/PERSONAL_DATA.md is edited by the open PR of real-gdpr-erasure-qualification. Rating's outbox_events rows hold personal data: the payload names the customer (billingAccount.id is the customer id, D7) and the headers the acting user (X-User-ID). The inventory does not list that table yet, and real-gdpr-erasure-rating does not name the outbox scrub explicitly.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "docs/architecture",
+  "depends_on": [
+    "gap-025-rating-charge-created-event-followups",
+    "real-gdpr-erasure-qualification",
+    "real-gdpr-erasure-rating"
+  ],
+  "checklist": [
+    {
+      "step": "Add the rating outbox_events row to docs/architecture/PERSONAL_DATA.md section 3.9: payload holds customerId and billingAccountId, headers the acting user; class D7; PUBLISHED rows pruned after RATING_OUTBOX_RETENTION (default 168h); erase: scrub",
+      "done": false
+    },
+    {
+      "step": "Name the outbox scrub explicitly in task/real-gdpr-erasure-rating.json (PENDING/FAILED rows become DEAD with a redacted payload and nulled headers, as in the other services), or in the service's erasure code and docs if that task has landed",
+      "done": false
+    },
+    {
+      "step": "harness:validate-task-board passes",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

@@ -24,7 +24,10 @@ var _ ports.Repository = (*Repo)(nil)
 // order; the unique key on (order_id, item_key, type) is the idempotency: a charge whose key is
 // stored is skipped by ON CONFLICT DO NOTHING and is not returned, so the caller announces exactly
 // what was inserted. One statement per charge (an order has a handful), all on the context's
-// transaction, because a batched insert cannot say which rows it skipped.
+// transaction, because a batched insert cannot say which rows it skipped. This one-INSERT-per-charge
+// shape fits the callers (an order has a handful of items, and a usage record is one charge per
+// call); a future bulk-import path must not reuse it unchanged (one round trip per row), and needs
+// its own batched statement (INSERT ... RETURNING on the conflict key).
 func (r *Repo) CreateCharges(ctx context.Context, charges []domain.Charge) ([]domain.Charge, error) {
 	tx, err := WriteTx(ctx)
 	if err != nil {

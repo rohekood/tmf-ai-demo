@@ -1,0 +1,23 @@
+{
+  "title": "Rating: switch to the shared outbox relay and delete the copy",
+  "description": "Moved from gap-025-rating-charge-created-event-followups. services/rating/internal/adapter/worker/outbox_worker.go and repository/outbox_model.go are copies of the outbox relay and model; only the Pruner is in pkg/outbox today. gap-025-outbox-relay-extraction extracts the relay into pkg/outbox but lists only eight services (order-management, order-decomposition, pocv, pricing, product-catalog-management, quote, service-catalog, shopping-cart): rating is not among them, so the extraction does not delete this copy. Once pkg/outbox has the shared relay, switch rating to it, keep the pruner wiring and RATING_OUTBOX_RETENTION, and keep the behaviour tests green.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/rating",
+  "depends_on": [
+    "gap-025-outbox-relay-extraction",
+    "gap-025-rating-charge-created-event-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Switch services/rating to the shared relay in pkg/outbox (and the shared model when it exists) and delete internal/adapter/worker/outbox_worker.go; the per-service behaviour tests still pass",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes; check-modules-standalone passes; services/rating at 100% coverage",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

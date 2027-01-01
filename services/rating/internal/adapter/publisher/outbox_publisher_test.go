@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"gorm.io/gorm"
 
 	"tmf/pkg/rabbitmq"
+	"tmf/services/rating/internal/adapter/handler"
 	"tmf/services/rating/internal/adapter/publisher"
 	"tmf/services/rating/internal/adapter/repository"
 	"tmf/services/rating/internal/core/domain"
@@ -239,9 +241,11 @@ func TestRateUsage_AnnouncesTheChargeOnceAndFreeUsageNever(t *testing.T) {
 	assert.EqualValues(t, 2, count(t, db, &repository.ChargeModel{}), "but it is stored")
 }
 
-// The payload is what docs/interfaces/billing.json documents: the same field paths, for both kinds of
-// charge (an order field or a usage field is only present for its kind), and the document names
-// the publisher and the exchange.
+// The payload is what docs/interfaces/billing.json documents, for both kinds of charge: the same
+// field paths, and every value as the document types it (the constants @type, @referredType and
+// isBilled false, the enumerated type, Money values as decimals with two fraction digits, the tax
+// rate with four, ids, dates and ISO 4217 units), and the document names the publisher, the exchange
+// and the read API's path (so the href cannot drift from handler.ChargePath).
 func TestChargeCreatedPayloadMatchesTheInterfaceDocument(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "..", "docs", "interfaces", "billing.json"))
 	require.NoError(t, err)
@@ -256,10 +260,12 @@ func TestChargeCreatedPayloadMatchesTheInterfaceDocument(t *testing.T) {
 	require.NoError(t, json.Unmarshal(entry, &doc))
 	assert.Contains(t, doc.Description, "services/rating")
 	assert.Contains(t, doc.Description, publisher.ExchangeBilling)
+	assert.Contains(t, string(entry), handler.ChargePath+"/<id>")
 
 	db := newDB(t)
+	charges := []domain.Charge{orderCharge(), usageCharge()}
 	require.NoError(t, repository.NewTransactionManager(db).Run(context.Background(), func(ctx context.Context) error {
-		for _, c := range []domain.Charge{orderCharge(), usageCharge()} {
+		for _, c := range charges {
 			if err := publisher.NewOutboxPublisher().PublishChargeCreated(ctx, c); err != nil {
 				return err
 			}
@@ -270,14 +276,104 @@ func TestChargeCreatedPayloadMatchesTheInterfaceDocument(t *testing.T) {
 	require.NoError(t, db.Find(&rows).Error)
 	require.Len(t, rows, 2)
 	published := map[string]bool{}
+	byID := map[string]domain.Charge{charges[0].ID: charges[0], charges[1].ID: charges[1]}
 	for _, r := range rows {
-		var fields any
-		require.NoError(t, json.Unmarshal(r.Payload, &fields))
-		flatten("", fields, published)
+		dec := json.NewDecoder(strings.NewReader(string(r.Payload)))
+		dec.UseNumber()
+		var body any
+		require.NoError(t, dec.Decode(&body))
+		flatten("", body, published)
+		checkValues(t, "", any(doc.Payload), body)
+		rate := body.(map[string]any)["appliedCustomerBillingRate"].(map[string]any)
+		id, _ := rate["id"].(string)
+		require.Contains(t, byID, id)
+		assert.Equal(t, handler.ChargePath+"/"+id, rate["href"], "the href is the read API's address of the charge")
 	}
 	documented := map[string]bool{}
 	flatten("", any(doc.Payload), documented)
 	assert.Equal(t, documented, published)
+}
+
+var (
+	twoFraction  = regexp.MustCompile(`^\d+\.\d{2}$`)
+	fourFraction = regexp.MustCompile(`^\d\.\d{4}$`)
+	currencyUnit = regexp.MustCompile(`^[A-Z]{3}$`)
+)
+
+// checkValues walks the document and a published body together and checks each value against
+// what the document's description of it says: "string: a | b" is one of the listed constants,
+// "boolean (always false ...)" is false, "decimal number ..." is a JSON number whose literal has
+// the documented fraction digits, "uuid" and "date-time" parse, a plain "string" is a string (an
+// ISO 4217 unit three capital letters). An array in the document is one template for every element.
+func checkValues(t *testing.T, path string, spec, got any) {
+	t.Helper()
+	switch s := spec.(type) {
+	case map[string]any:
+		obj, ok := got.(map[string]any)
+		require.Truef(t, ok, "%s is an object", path)
+		for k, child := range s {
+			v, present := obj[strings.TrimSuffix(k, "?")]
+			if !present {
+				require.Truef(t, strings.HasSuffix(k, "?"), "%s.%s is documented and missing", path, k)
+				continue
+			}
+			checkValues(t, path+"."+strings.TrimSuffix(k, "?"), child, v)
+		}
+	case []any:
+		arr, ok := got.([]any)
+		require.Truef(t, ok, "%s is an array", path)
+		require.NotEmptyf(t, arr, "%s has elements", path)
+		for _, el := range arr {
+			checkValues(t, path+"[]", s[0], el)
+		}
+	case string:
+		checkLeaf(t, path, s, got)
+	default:
+		t.Fatalf("%s: unsupported document node %T", path, spec)
+	}
+}
+
+func checkLeaf(t *testing.T, path, spec string, got any) {
+	t.Helper()
+	switch {
+	case strings.HasPrefix(spec, "string: "):
+		allowed := strings.Split(strings.TrimPrefix(spec, "string: "), " | ")
+		assert.Contains(t, allowed, got, "%s is one of the documented constants", path)
+	case strings.HasPrefix(spec, "boolean"):
+		b, ok := got.(bool)
+		require.Truef(t, ok, "%s is a JSON boolean, got %T", path, got)
+		if strings.Contains(spec, "always false") {
+			assert.Falsef(t, b, "%s is always false", path)
+		}
+	case strings.HasPrefix(spec, "decimal number"):
+		n, ok := got.(json.Number)
+		require.Truef(t, ok, "%s is a JSON number, not %T (a Money value or rate is never a string or a float)", path, got)
+		switch {
+		case strings.Contains(spec, "two fraction digits"):
+			assert.Regexpf(t, twoFraction, n.String(), "%s has two fraction digits", path)
+		case strings.Contains(spec, "four decimals"):
+			assert.Regexpf(t, fourFraction, n.String(), "%s has four fraction digits", path)
+		}
+	case strings.HasPrefix(spec, "uuid"):
+		s, ok := got.(string)
+		require.Truef(t, ok, "%s is a string", path)
+		_, err := uuid.Parse(s)
+		assert.NoErrorf(t, err, "%s is a uuid", path)
+	case strings.HasPrefix(spec, "date-time"):
+		s, ok := got.(string)
+		require.Truef(t, ok, "%s is a string", path)
+		ts, err := time.Parse(time.RFC3339, s)
+		require.NoErrorf(t, err, "%s is RFC 3339", path)
+		assert.Truef(t, strings.HasSuffix(s, "Z") && ts.Location() == time.UTC, "%s is UTC", path)
+	case strings.HasPrefix(spec, "string"):
+		s, ok := got.(string)
+		require.Truef(t, ok, "%s is a string, got %T", path, got)
+		if strings.Contains(spec, "ISO 4217") {
+			assert.Regexpf(t, currencyUnit, s, "%s is an ISO 4217 code", path)
+		}
+	default:
+		t.Fatalf("%s: the document's description %q is not one checkValues knows", path, spec)
+	}
 }
 
 // flatten collects the path of every field: objects join their keys with ".", an array's
