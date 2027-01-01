@@ -30,5 +30,11 @@
       "rationale": "Items 1 and 2 wire a BFF caller and auth env that do not exist yet (read-api-auth is open); adding values now would be untestable dead config and would be rewritten by that task. Item 3 closes a task, which a worker never does, and the target task is on open PR #1223. Rejected: editing either gitops raise task here (another task's checklist)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-agreement-chart-followups",
+    "pr_number": 1249,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1249",
+    "pushed_at": "2027-01-01T23:39:56Z"
+  }
 }
