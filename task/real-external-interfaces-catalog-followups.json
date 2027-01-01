@@ -33,7 +33,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T06:59:34Z",
@@ -41,5 +41,11 @@
       "decision": "Guard is scripts/check-external-doc-citations.sh (with --self-test), run in the CI scripts job; that job now also runs when docs/interfaces/external/ or services/**/*.go|ts|tsx change (ci-plan.sh rule, cases in ci-plan.test.sh). nms.md:76 is now cited as activation.go:129-130, not 98-104, because activation.go was refactored.",
       "rationale": "A citation guard only helps if it runs when the code moves, so the plan rule was widened instead of adding a job (rejected: a separate job and plan output, which touches ci-summary needs and every ci-plan case). The guard checks file exists and resolves uniquely, range inside file, first line not blank or lone brace, last line not blank. It found 66 bad citations; all were fixed after checking against the code, and the citations it cannot flag but that drifted the same way (same files) were re-pointed to the current symbols too. Rejected: requiring a symbol name next to each citation (large doc rewrite). shellcheck could not run locally (docker mount denied); CI runs it."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-external-interfaces-catalog-followups",
+    "pr_number": 1047,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1047",
+    "pushed_at": "2027-01-01T06:59:55Z"
+  }
 }
