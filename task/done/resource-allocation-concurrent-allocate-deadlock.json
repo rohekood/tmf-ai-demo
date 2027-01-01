@@ -1,7 +1,7 @@
 {
   "title": "Concurrent allocations can deadlock instead of failing with pool exhausted",
   "description": "CI on PR #1061 (run 53127298156, job 164518359791) failed TestAllocate_ConcurrentTransactionsNeverShareAResource: expected 'pool exhausted', got 'allocation contended: ERROR: deadlock detected (SQLSTATE 40P01)'. A waiter blocks with FOR UPDATE on the oldest free-looking pool row; Postgres keeps that row lock until the transaction ends even when the row no longer qualifies after the contender committed, so waiters that hold the rows they passed can wait for each other in a cycle. A deadlock is a production failure (the order is retried or the command redelivered), not only a flaky test. Fix the code: a wait must not keep the locks it took.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/resource-allocation",
   "depends_on": [],
@@ -24,7 +24,7 @@
     },
     {
       "step": "go test -race -count=100 of TestAllocate_ConcurrentTransactionsNeverShareAResource and TestAllocate_WaitersNeverDeadlockWithEachOther passes (run as 4 x 25); coverage gate for services/resource-allocation at 100%; golangci-lint, gofmt, go vet and validate-task-board clean",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -51,13 +51,25 @@
       "recorded_by": "task-worker",
       "decision": "Repointed the citation of contentionTimeout in docs/interfaces/external/network-inventory.md from allocation_repo.go:146 to :149 (the savepoint change moved it); the poolQuery citation (:56) is unchanged and still right, and the prose (lock timeout, allocation budget) still describes the code. check-external-doc-citations.sh and its --self-test pass. Stage set to in_review with the PR open. The coverage checklist item stays unticked until CI job \"Go (services/resource-allocation)\" confirms the 100% gate.",
       "rationale": "Not ticking an item without its evidence; the gate could not run on this host (no containers)."
+    },
+    {
+      "timestamp": "2027-01-01T17:01:57Z",
+      "recorded_by": "pr-reviewer",
+      "decision": "Ticked the last checklist item on review evidence: CI job Go (services/resource-allocation) at 59226aed passed (race tests, 100% gate); golangci-lint run ./... gave 0 issues, gofmt clean; validate-task-board run. The -count=100 stress (4 x 25) rests on the worker's recorded 100 of 100 result; the reviewer did not rerun it (host load, no containers).",
+      "rationale": "Each part of the item has evidence; the unverified part is named."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/resource-allocation-concurrent-allocate-deadlock",
     "pr_number": 1109,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1109",
     "pushed_at": "2027-01-01T14:26:40Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T17:01:57Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1109",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Savepoint-per-round fix is sound: rows locked by SKIP LOCKED/FOR UPDATE are released by ROLLBACK TO SAVEPOINT before and after the wait, lock_timeout restored by the rollback, success path releases the savepoint. Citation check passes (253 ok) and the stricter checker of PR 1142 reports no failure for network-inventory.md (its 6 failures are in gis, notification-channel, payment-gateway, wfm docs). Non-blocking findings in resource-allocation-concurrent-allocate-deadlock-followups."
   }
 }
