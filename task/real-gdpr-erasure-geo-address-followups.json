@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-geo-address review",
+  "description": "Non-blocking findings from the review of PR #1086 (https://github.com/rohekood/tmf-ai-demo/pull/1086) of task real-gdpr-erasure-geo-address.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/geo-address",
+  "depends_on": [
+    "real-gdpr-erasure-geo-address"
+  ],
+  "checklist": [
+    {
+      "step": "Docs say the operator API is reachable by kubectl exec, but the image is distroless (no shell, no curl): say only kubectl port-forward works (it connects inside the pod network namespace, so the loopback bind is reachable) in ARCHITECTURE.md, PERSONAL_DATA.md and the code comments of operator.go and handler/operator.go",
+      "done": false
+    },
+    {
+      "step": "docs/ERASURE_RUNBOOK.md has no step for the geo-address operator erasure: add it (enable GEO_ADDRESS_OPERATOR_PORT through the chart env.extra, port-forward, DELETE, 204/404, turn it off again), and document the env.extra route in releases/charts/geo-address/values.yaml (chart version bump per docs/KUBERNETES.md section 6)",
+      "done": false
+    },
+    {
+      "step": "Decide and document that erasing an address deletes whole stored checks and validations of other people who typed the same address (the typed address is the only link); acceptable as they are ephemeral records, but say so in PERSONAL_DATA.md 3.8 or narrow the deletion to items",
+      "done": false
+    },
+    {
+      "step": "services/geo-address internal/adapter/peerguard tests fail in this devcontainer (RabbitMQ testcontainer never logs 'Server startup complete', twice): check whether it is environmental or a real regression on main",
+      "done": false
+    }
+  ]
+}
