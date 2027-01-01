@@ -1,0 +1,23 @@
+{
+  "title": "Follow-ups from gap-025-geo-address-register-retention-followups",
+  "description": "Items left open by gap-025-geo-address-register-retention-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1050), which could not do them in that PR: docs/architecture/PERSONAL_DATA.md was being edited by another task, and the chart value waits on the owner's retention answer.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/geo-address",
+  "depends_on": [
+    "gap-025-geo-address-register-retention-followups",
+    "gap-025-geo-address-retention-default"
+  ],
+  "checklist": [
+    {
+      "step": "docs/architecture/PERSONAL_DATA.md 3.8 and the service table (line ~893): the addresses row has a retention (last_seen_at, GEO_ADDRESS_RETENTION_DAYS default 365, 404 once expired, pruner every GEO_ADDRESS_PRUNE_INTERVAL) and its audit copies are redacted (geo-address migrations 000008 and 000009); address_validations and service_qualification_items remain for real-gdpr-erasure-geo-address. Do it once the task editing PERSONAL_DATA.md has merged",
+      "done": false
+    },
+    {
+      "step": "The geo-address Helm chart (releases/charts) exposes GEO_ADDRESS_RETENTION_DAYS and GEO_ADDRESS_PRUNE_INTERVAL as values (defaults unchanged), applying the owner's retention answer if it names another period. Start after the owner answers gap-025-geo-address-retention-default",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
