@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1023).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -10,10 +10,9 @@
   "checklist": [
     {
       "step": "pkg/rabbitmq/export_test.go: AwaitConsumerWatchers leaves its waiter goroutine (testWatchers.Wait) blocked forever when the timeout fires; harmless today (timeout means the test already failed) but consider documenting it or making the waiter cancellable so a failing run does not leak a goroutine into later tests",
-      "done": false
+      "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T21:06:00Z",
@@ -27,5 +26,12 @@
     "pr_number": 1176,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1176",
     "pushed_at": "2027-01-01T21:05:50Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T23:23:49Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1176",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Diff is pkg/rabbitmq test-only; account-payment CI failure is unrelated (passes locally; clean merge-tree). pkg/rabbitmq race tests ok, pkg coverage 100%, lint clean, mutation killed."
   }
 }
