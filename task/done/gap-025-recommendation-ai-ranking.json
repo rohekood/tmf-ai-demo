@@ -1,0 +1,72 @@
+{
+  "title": "Recommendation: AI ranking of the rule candidates behind a port",
+  "description": "ANALYSIS s.2.1 names AI-driven offers. The rules in services/recommendation stay the candidate generator and the guard rails (never recommend a held, unavailable, unpriced or other-currency offering); a model only re-ranks the candidates they produce. Needs a provider/model decision first. Recommended option (to confirm, not decided): a ports.Ranker (rank candidates given the customer's tier and holdings, returns an ordered id list), a rule-order Ranker as default and as the fallback on any error, timeout or an answer that names an unknown id; the model adapter is opt-in by configuration (provider URL and key from a secret, off by default), the prompt carries only the opaque customer id, tier and offering ids/categories/prices, never names or contact data. Rejected for the first step: training a model in-service (no behaviour data exists yet). No external call or key is added before the decision.",
+  "milestone": "M6",
+  "area": "services/recommendation",
+  "depends_on": [
+    "gap-025-recommendation-management"
+  ],
+  "checklist": [
+    {
+      "step": "Record the provider/model decision (a question to the owner if it needs a credential) and the privacy boundary of the prompt",
+      "done": true
+    },
+    {
+      "step": "ports.Ranker with the rule order as default and as fallback; tests for both paths (model answer, model error/timeout/unknown ids -> rule order)",
+      "done": true
+    },
+    {
+      "step": "Model adapter behind configuration, off by default; no key in the repository",
+      "done": true
+    },
+    {
+      "step": "Every Go file touched at 100% statement coverage; harness:run-checks passes",
+      "done": true
+    }
+  ],
+  "status": "closed",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T02:58:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Privacy boundary of the ranker port: domain.RankRequest carries only the customer's tier, the categories (not ids) of held offerings, and candidates (id, categories, type, rule, price, currency). No customer id, name, contact data or address.",
+      "rationale": "TMF680 recommends from the related party and context; the ranking needs none of the identity. Rejected: sending the opaque customer id as the task text suggested, because it gives the provider a join key to a person (GDPR erasure would then have to reach the provider) and adds no ranking value. A test asserts the provider body of a full run holds neither id nor name nor e-mail."
+    },
+    {
+      "timestamp": "2027-01-01T02:58:43Z",
+      "recorded_by": "task-worker",
+      "decision": "A ranker may only re-order: Reorder rejects unknown or repeated ids (fallback to rule order); ids left out are appended in rule order; any error, timeout or bad answer falls back to the rule order with a warning; the limit applies after ranking; the ranker is not called with fewer than two candidates.",
+      "rationale": "Keeps the rules as guard rails and the ranker never a new failure mode. Rejected: failing the request on ranker errors (recommendations are best-effort); treating a partial ranking as bad (a model that drops a low item should not lose the whole ranking)."
+    },
+    {
+      "timestamp": "2027-01-01T02:58:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Config switch RECOMMENDATION_RANKER=rule|mock|http, default rule; http needs RECOMMENDATION_RANKER_URL (https with APP_ENV=production) and an optional RECOMMENDATION_RANKER_API_KEY from a secret; mock refused with APP_ENV=production unless RECOMMENDATION_RANKER_ALLOW_MOCK=true; timeout default 2s. Provider contract documented in docs/interfaces/external/recommendation-ranker.md.",
+      "rationale": "Follows the existing stand-in/refuse-in-production pattern of credit-check and others. The HTTP adapter is a generic JSON contract, not a vendor SDK, so no credential or external call is added and no provider is hard-wired. Rejected: an SDK of a named vendor (provider not chosen). Touched docs/interfaces/external (outside the service) only to document the contract, as the project pattern requires."
+    },
+    {
+      "timestamp": "2027-01-01T03:05:20Z",
+      "recorded_by": "pr-reviewer",
+      "decision": "The owner question on provider/model, monthly budget and retention/training acceptability moved off this task to the new task gap-025-recommendation-ai-ranker-provider.",
+      "rationale": "This task delivers the Ranker port, rule-order default and fallback, mock and a generic HTTP adapter, all off by default, with no external call or credential; none of it needs a provider. The question is about enabling a real provider, which is that follow-up's work. Until then the rule order is served."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-recommendation-ai-ranking",
+    "pr_number": 1031,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1031",
+    "pushed_at": "2027-01-01T02:59:06Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T03:05:20Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1031",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full tests per package with -race pass; coverage gate services/recommendation 100%; golangci-lint 0 issues, go vet, gofmt, check-modules-standalone pass. Own mutations: accepting unknown ids in Reorder fails TestRankerFailuresKeepTheRuleOrder; returning nothing on ranker error fails it; removing the timeout hangs the timeout case. The e2e test asserts on the body the provider received. No credential or real external call. Non-blocking findings are in gap-025-recommendation-ai-ranking-followups. No visible surface (backend API only; the e2e test ran the real server). CI was still pending at review time."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T04:04:46Z",
+    "verdict": "merge",
+    "notes": "Re-ran recommendation tests per package with -race -p 1 (all ok), coverage gate services/recommendation 100%, golangci-lint 0 issues, go vet, check-modules-standalone, validate-task-board clean. Own mutations: Reorder accepting repeated ids fails TestReorder; fallback returning nothing fails TestRankerFailuresKeepTheRuleOrder. Privacy e2e inspects the body the provider received (no id, name, email). No credential or external call. Reviewer follow-up 2 (negative limit panic) unreachable: the only caller of Service.Recommend is the handler, which guards limit 1..20 (no rpc/events caller); tracked in the followups task. Follow-up 1 (docs point to the old question location) is a stale pointer, tracked in the followups task. CI green on head ab2a687c including CI summary."
+  }
+}

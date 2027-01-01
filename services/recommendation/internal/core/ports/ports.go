@@ -28,3 +28,10 @@ type Recommender interface {
 	// domain.ErrCustomerNotFound / domain.ErrDependency.
 	Recommend(ctx context.Context, customerID string, limit int) ([]domain.Item, error)
 }
+
+// Ranker orders the candidate offerings the rules produced, best first, for one customer. It
+// returns offering ids taken from req.Candidates; it must not see or return anything else. A
+// Ranker may fail or answer a bad order: the use case then falls back to the rule order.
+type Ranker interface {
+	Rank(ctx context.Context, req domain.RankRequest) ([]string, error)
+}

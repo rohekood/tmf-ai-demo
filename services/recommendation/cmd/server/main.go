@@ -95,7 +95,8 @@ func main() {
 // PRODUCT_INVENTORY_CLIENT_ID and PRODUCT_INVENTORY_CLIENT_SECRET, the secret empty only for the
 // unauthenticated dev-auth issuer; the first three are required), CATALOG_CACHE_TTL (how long one catalog read is
 // reused, a Go duration, default 30s; 0 reads the catalog on every request) and HTTP_PORT
-// (default 8080).
+// (default 8080). The AI re-ranking of the rule candidates is off unless RECOMMENDATION_RANKER selects
+// a provider (see rankerFromEnv).
 func run(ctx context.Context, getEnv func(string) string) error {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	slog.SetDefault(logger)
@@ -120,6 +121,11 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return fmt.Errorf("invalid CATALOG_CACHE_TTL %q: want a non-negative duration such as 30s", getEnv("CATALOG_CACHE_TTL"))
 	}
 
+	rk, err := rankerFromEnv(getEnv)
+	if err != nil {
+		return err
+	}
+
 	client, err := newRPCClient(rabbitURL)
 	if err != nil {
 		return fmt.Errorf("failed to connect to RabbitMQ: %w", err)
@@ -130,6 +136,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		cache.NewCatalog(rpc.NewCatalog(client, now), cacheTTL, now),
 		rpc.NewCustomers(client),
 		inventory.New(inventoryURL, &http.Client{Timeout: inventoryRequestTimeout}, tokens),
+		rankerOptions(rk)...,
 	)
 
 	// One HTTP server: the REST API and the probes. The service has no database, so readiness
