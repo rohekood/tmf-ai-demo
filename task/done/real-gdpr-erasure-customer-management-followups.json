@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-gdpr-erasure-customer-management",
   "description": "Non-blocking items found while implementing real-gdpr-erasure-customer-management. (1) The lost-ledger-key fallback only matches customers that the restored database still holds; erasures made before the newest backup are reachable only through each consumer service ledger: each real-gdpr-erasure-<service> task should expose its own replay so the incident procedure can run it. (2) The second approver of erasure-void is an operational two-person rule, not authenticated: replace it with an authenticated approval when the platform has an identity-backed operator flow. (3) A customer-facing self-service erasure endpoint (BFF) and the data subject answer are outside this task; the owner chose (2026-12-29) that leftover credit is paid back when the customer asks, or automatically at GDPR erasure (payout task).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/customer-management",
   "depends_on": [
@@ -89,11 +89,17 @@
       "rationale": "The change belongs to no erasure work; a dependency task owns any tidy."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/real-gdpr-erasure-customer-management-followups",
     "pr_number": 1048,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1048",
     "pushed_at": "2027-01-01T07:32:50Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T08:23:06Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1048",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests per package, 100% coverage gate, vet, golangci-lint, check-modules-standalone pass. Lock (pg_advisory_xact_lock, prefixed key, order customer then party), pruner (completed/voided only) and go.work.sum revert (identical to inverse of #822 hunk) verified; mutations killed except an off-by-one on the 90 day floor (follow-up). 4 non-blocking items in real-gdpr-erasure-customer-management-followups-followups. CI: all jobs passed, CI summary still queued at review time."
   }
 }

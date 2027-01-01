@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-customer-management-followups review",
+  "description": "Non-blocking findings from the review of PR #1048 (https://github.com/rohekood/tmf-ai-demo/pull/1048) of task real-gdpr-erasure-customer-management-followups.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/customer-management",
+  "depends_on": [
+    "real-gdpr-erasure-customer-management-followups"
+  ],
+  "checklist": [
+    {
+      "step": "The ledger-retention floor has no boundary test: mutating the check in cmd/server/erasure.go to `retention < privacy.MinLedgerRetention-1` (accepting 90 days minus 1ns) passes every test. Add cases for exactly 2160h (accepted) and 2160h-1ns (refused), so an off-by-one on the legal floor fails",
+      "done": false
+    },
+    {
+      "step": "ERASURE_LEDGER_RETENTION=0 (or 0s) is accepted and silently means 'unset, keep for ever' (loadErasureSettings treats retention 0 like unset; only the LedgerPruner warning, which the operator sees, says so). Either refuse an explicit zero (a set-but-zero value is almost certainly a mistake that the 90 day floor is meant to catch) or state in PRODUCTION_SECRETS.md that 0 disables pruning, with a test",
+      "done": false
+    },
+    {
+      "step": "The MOVED item 'audit copies of erasure_requests rows follow the 13 month audit period' points at real-audit-log-retention, but that task (task/real-audit-log-retention.json) does not mention erasure_requests: add a checklist item or a sentence to its description so the audit.logged_actions rows that the erasure_requests audit trigger (migration 17) writes, including the DELETE rows the new pruner now produces, are covered by its per-service retention decision",
+      "done": false
+    },
+    {
+      "step": "LockCustomer uses pg_advisory_xact_lock(hashtextextended(...)) with a string prefix per key space ('customer-erasure-ref:', 'customer-erasure-party:'); the 64-bit hash collision only causes waiting, but the lock key space is shared database-wide with any other advisory lock of the service (none exist today). Record the prefix convention in the service ARCHITECTURE.md (one line: every advisory lock key is hashed from a prefixed string; lock order is customer then party) so a later lock cannot introduce an order inversion",
+      "done": false
+    }
+  ]
+}
