@@ -29,7 +29,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T04:11:41Z",
@@ -49,5 +49,11 @@
       "decision": "No BFF change: replyStatus already maps CONFLICT to 409 and INVALID_INPUT to 422 for party RPC replies.",
       "rationale": "Checked services/self-service/bff/internal/transport/http/rpc_errors.go; changing the shared BFF area is unnecessary."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/party-management-status-transition-guard",
+    "pr_number": 1035,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1035",
+    "pushed_at": "2027-01-01T04:12:00Z"
+  }
 }
