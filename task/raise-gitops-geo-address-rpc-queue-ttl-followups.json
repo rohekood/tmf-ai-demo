@@ -39,6 +39,10 @@
     {
       "step": "Correction to item 4: run scripts/check-rabbitmq-gitops-sync.sh from tmf-ai-demo against the tmf-gitops checkout after enable-geo-address is merged, and record that nothing is reported for geo-address (the consumer's ex.domain.market binding for query.gis.geography.check mirrored as a Binding if definitions.json has it)",
       "done": false
+    },
+    {
+      "step": "Re-check the image precondition named in the description: .github/workflows/geo-address-ci.yml now exists and no geo-address-v* tag exists yet; confirm whether a release workflow publishes ghcr.io/rohekood/geo-address before relying on 'does not publish', and correct the description if not true",
+      "done": false
     }
   ],
   "questions": [],

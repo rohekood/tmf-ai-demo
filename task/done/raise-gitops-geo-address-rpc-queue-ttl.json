@@ -1,7 +1,7 @@
 {
   "title": "Raise the q.geo.address.rpc message TTL and dead-letter queue bound on the GitOps board",
   "description": "scripts/rabbitmq/definitions.json now declares q.geo.address.rpc with x-message-ttl 15000 (RPC replies are useless after qualification's 10 s timeout; without it a restart loop builds a backlog answered in a burst) and q.geo.address.rpc.dlq with x-max-length 1000. The service declares the same arguments (non-passive mode) and RabbitMQ refuses to redeclare a queue with other arguments, so the GitOps Queue objects must match exactly, and an existing queue must be deleted and recreated (arguments are not hot-applicable). Rollout order: the GitOps values must also set env.extra RABBITMQ_PASSIVE_DECLARE=true for geo-address (as the other service charts do; otherwise the new image declares the queue non-passively and a queue without the arguments gives 406 PRECONDITION_FAILED, a crash loop), and the queues with the arguments must exist before the new image rolls out: queues with the arguments first, then the image. See services/geo-address/docs/ARCHITECTURE.md (RPC queue backlog and migration). This board must not edit the GitOps repository: this task tracks getting the items onto its board.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -44,11 +44,17 @@
       "rationale": "The purpose of this task is to get the items onto the tmf-gitops board: they are there as task/enable-geo-address (tmf-gitops main, which names this task among those it folds: queue arguments, RABBITMQ_PASSIVE_DECLARE under env.extra, check-rabbitmq-gitops-sync.sh clean). But none of the manifests exist on tmf-gitops main: clusters/dev/release/rabbitmq has no geo-address directory, and enable-geo-address is open with no open gitops PR, and is blocked on the image precondition (tmf-ai-demo has no geo-address-v* tag). Per docs/TASK_BOARD_CONVENTIONS.md no item is ticked as done without its deliverable, so each is MOVED, and the follow-up depends on this task and closes when the manifests land. Rejected: ticking the items as done (no manifests on gitops main); opening a duplicate gitops task (enable-geo-address already covers them); editing services/geo-address (untagged, and the code and docs/ARCHITECTURE.md already declare the arguments as this task describes). The Secret and GEO_ADDRESS_ID_KEY items belong to raise-gitops-geo-address-id-key-secret and are not covered."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/raise-gitops-geo-address-rpc-queue-ttl",
     "pr_number": 1226,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1226",
     "pushed_at": "2027-01-01T21:33:46Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:38:06Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1226",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only. All five items verbatim vs origin/main with only the MOVED prefix; follow-up carries them verbatim and unticked, corrections as separate items; decisions append-only; gitops claims hold on tmf-gitops main (no geo-address manifests, enable-geo-address open, no open gitops PR); no overlap with PR 1224 (id-key secret). One non-blocking finding tracked on the follow-up. CI not awaited (board-only)."
   }
 }
