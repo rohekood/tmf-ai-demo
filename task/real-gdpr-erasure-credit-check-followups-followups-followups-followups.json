@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-credit-check-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR 1137 (task real-gdpr-erasure-credit-check-followups-followups-followups).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/credit-check",
+  "depends_on": [
+    "real-gdpr-erasure-credit-check-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "services/customer-management erasure_store_test: add a case where the stored outcome is empty (pre-migration NULL) and a nothing_found arrives, so the `prev.Outcome != \"\"` guard in AddConfirmation is pinned (deleting it currently survives)",
+      "done": false
+    },
+    {
+      "step": "services/customer-management erasure_store.go: use the typed constant erasure.OutcomeNothingFound (tmf/pkg/erasure) instead of the local string const outcomeNothingFound, or record why the postgres package avoids the dependency",
+      "done": false
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-gdpr-erasure-credit-check-followups-followups review",
   "description": "Non-blocking findings from the review of PR 1097 (task real-gdpr-erasure-credit-check-followups-followups).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/credit-check",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T16:06:00Z",
@@ -27,5 +26,12 @@
     "pr_number": 1137,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1137",
     "pushed_at": "2027-01-01T16:07:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T17:48:21Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1137",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "CI green at 4449e244 (Go customer-management race tests and 100% gate). AddConfirmation keeps the first informative outcome; completion unaffected. Branch predates #1101 (doc-only ARCHITECTURE.md change in customer-management, disjoint files, PR mergeable CLEAN), so no regression of #1101. Only this task's own checklist edited; decision recorded. Two non-blocking findings tracked in the -followups task."
   }
 }
