@@ -1,0 +1,21 @@
+{
+  "title": "Track the tmf-solution devcontainer in git and install shellcheck in it",
+  "description": "Handed off from gap-003-shellcheck-scripts-followup-followups. The blocking shellcheck check reports 'not run' in agents because the devcontainer lacks shellcheck. /workspaces/tmf-solution/.devcontainer is not in any git repository, so changes are unreviewable. A draft install step (pinned v0.10.0 static binary) was added on disk to post-create.sh by the worker; the owner needs to decide where the devcontainer is versioned, then land and verify it.",
+  "status": "open",
+  "milestone": "M2",
+  "area": ".devcontainer/",
+  "skill": null,
+  "depends_on": [
+    "gap-003-shellcheck-scripts-followup-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Install shellcheck (>= 0.10.0, pinned static binary or apt if new enough) in the devcontainer (/workspaces/tmf-solution/.devcontainer, e.g. post-create.sh) so the new blocking shellcheck check runs for every agent instead of reporting 'not run'",
+      "done": false
+    },
+    {
+      "step": "Decide where /workspaces/tmf-solution/.devcontainer is versioned (it is in no git repo) and commit it there, including the shellcheck install step already drafted on disk in post-create.sh",
+      "done": false
+    }
+  ]
+}

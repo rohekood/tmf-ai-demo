@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-003-shellcheck-scripts-followup review",
   "description": "Non-blocking findings from the review of gap-003-shellcheck-scripts-followup (PR https://github.com/rohekood/tmf-ai-demo/pull/399).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": ".devcontainer/, .claude/harness.json, scripts/README.md",
   "skill": null,
@@ -10,16 +10,25 @@
   ],
   "checklist": [
     {
-      "step": "Install shellcheck (>= 0.10.0, pinned static binary or apt if new enough) in the devcontainer (/workspaces/tmf-solution/.devcontainer, e.g. post-create.sh) so the new blocking shellcheck check runs for every agent instead of reporting 'not run'",
+      "step": "MOVED to gap-003-devcontainer-shellcheck-install: Install shellcheck (>= 0.10.0, pinned static binary or apt if new enough) in the devcontainer (/workspaces/tmf-solution/.devcontainer, e.g. post-create.sh) so the new blocking shellcheck check runs for every agent instead of reporting 'not run'. Not deliverable from a tmf-ai-demo PR: /workspaces/tmf-solution/.devcontainer is not inside any git repository, so the edit cannot be reviewed or versioned here",
       "done": false
     },
     {
       "step": "Mention shellcheck in the 'setup' tool list of .claude/harness.json (human merge path) once the devcontainer installs it",
-      "done": false
+      "done": true
     },
     {
       "step": "Optionally make scripts/README.md's apt install line version-aware, since distro packages may be older than 0.10.0",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T22:41:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 handed off as MOVED to gap-003-devcontainer-shellcheck-install (unticked there). I did add a pinned shellcheck v0.10.0 static-binary install step to /workspaces/tmf-solution/.devcontainer/post-create.sh on disk (bash -n and shellcheck clean), but that folder is untracked and outside every repo, so it is not part of this PR and was not run. Items 2 and 3 are delivered: harness.json setup names shellcheck 0.10+, scripts/README.md apt line is version-aware.",
+      "rationale": "Rejected ticking item 1 because nothing reviewable ships in this PR. Rejected running the installer: host is overloaded and the task forbids containers."
     }
   ]
 }
