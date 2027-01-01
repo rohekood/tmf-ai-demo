@@ -65,5 +65,11 @@
       "rationale": "docs/architecture/MIGRATIONS.md s.3 and s.5 item 5 and s.1 (old image on the new schema); tested from version 11 with a bill in place, and the down and up again."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/real-dunning-overdue-bills",
+    "pr_number": 1108,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1108",
+    "pushed_at": "2027-01-01T14:22:36Z"
+  }
 }
