@@ -72,3 +72,15 @@ func TestCheckStatusTransition(t *testing.T) {
 		})
 	}
 }
+
+func TestCanonicalStatus(t *testing.T) {
+	cases := map[string]string{
+		"deceased": "Deceased", "Deceased": "Deceased", "DECEASED": "Deceased",
+		"closed": "Closed", "initialized": "Initialized", "validated": "Validated",
+		"active": "Active", "deletionpending": "DeletionPending", "deleted": "Deleted",
+		"bogus": "bogus", "": "",
+	}
+	for in, want := range cases {
+		assert.Equal(t, want, domain.CanonicalStatus(in), in)
+	}
+}

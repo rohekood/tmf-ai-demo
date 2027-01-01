@@ -63,3 +63,18 @@ func CheckStatusTransition(t PartyType, from, to string) (string, error) {
 	}
 	return string(next), nil
 }
+
+// CanonicalStatus returns the stored, capitalised spelling of s (matched case-insensitively against
+// every status of either party type), or s as sent when it is not a known status. The search filter
+// uses it so `?status=deceased` finds the stored `Deceased` while the SQL stays an exact match on
+// parties.status (an index on status remains usable); an unknown value simply matches nothing.
+func CanonicalStatus(s string) string {
+	for _, t := range []PartyType{PartyTypeIndividual, PartyTypeOrganization} {
+		for _, known := range statusesFor(t) {
+			if strings.EqualFold(s, string(known)) {
+				return string(known)
+			}
+		}
+	}
+	return s
+}

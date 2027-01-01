@@ -33,8 +33,8 @@
       "done": true
     },
     {
-      "step": "Rework (pr-decision): the list search status filter (services/party-management/internal/infrastructure/postgres/party_repository.go:360, parties.status = ?) is an exact match, so GET /parties?status=deceased (the TMF632 spelling this PR now accepts on update/patch) finds nothing although the stored value is Deceased, and ARCHITECTURE.md 3.1 claims search filters stay consistent. Normalise the filter case-insensitively (e.g. LOWER(parties.status) = LOWER(?)) and add a test (repository and/or handler) that status=deceased and status=Deceased both find the party; update docs if wording changes",
-      "done": false
+      "step": "Rework (pr-decision): the list search status filter (services/party-management/internal/infrastructure/postgres/party_repository.go:360, parties.status = ?) is an exact match, so GET /parties?status=deceased (the TMF632 spelling this PR now accepts on update/patch) finds nothing although the stored value is Deceased, and ARCHITECTURE.md 3.1 claims search filters stay consistent. Normalise the filter case-insensitively (e.g. LOWER(parties.status) = LOWER(?)) and add a test (repository and/or handler) that status=deceased and status=Deceased both find the party; update docs if wording changes. Evidence: domain.CanonicalStatus used in PartyRepository.SearchParties; TestSearchParties_StatusFilterIsCaseInsensitive (deceased/Deceased/DECEASED, non-string, unknown) red before, green after; mutation (skip normalisation) fails it, reverted; handler search tests mock the repo and pass the criterion through unchanged; ARCHITECTURE.md 3.1 search wording updated",
+      "done": true
     }
   ],
   "decisions": [
@@ -73,6 +73,12 @@
       "recorded_by": "task-worker",
       "decision": "Deceased and Closed are not terminal: leaving them through update or patch is allowed.",
       "rationale": "TMF632 enumerates the status values but defines no transition rules (no terminal state is stated), so no extra restriction is added; a wrongly set final status must stay correctable. Only the erasure saga statuses are guarded, as they have own commands. Rejected: terminal deceased/closed (an invention beyond TMF632)."
+    },
+    {
+      "timestamp": "2027-01-01T06:01:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Normalise the search status filter in Go (domain.CanonicalStatus in SearchParties), SQL stays parties.status = ?; unknown statuses are matched as sent (no validation error, finds nothing, as before).",
+      "rationale": "Keeps any index on status usable and reuses the write path's case-insensitive matching over the known statuses. Rejected LOWER(parties.status) = LOWER(?): defeats an index on status and there is no reason the Go mapping cannot work. Rejected 422 on unknown filter values: the API never validated filters and existing behaviour is kept."
     }
   ],
   "git": {
@@ -94,5 +100,5 @@
     ],
     "notes": "Round 2: per-type TMF632 statuses, case-insensitive normalisation on update and patch (both types), erasure guard 409, superseded decision kept append-only. Create hardcodes Initialized (no status input), no consumer compares evt.party.stateChange strings. Tests, 100% coverage, lint, vet, standalone modules, CI all green; three own mutations fail tests. One non-blocking follow-up: search status filter is exact-match. TMF632 source: v5 IndividualStateType/OrganizationStateType from reviewer knowledge, spec not available offline. pr-decision override: accept not confirmed; search status filter exact-match pulled in from the follow-up file as a required checklist item. Tests/lint/coverage re-runs skipped because the verdict is more_work."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
