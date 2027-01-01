@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-gdpr-erasure-quote",
   "description": "Things the quote erasure leaves for other repositories or tasks (parent task real-gdpr-erasure-quote). None blocks its merge.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/quote, releases, tmf-gitops",
   "depends_on": [
@@ -9,36 +9,69 @@
   ],
   "checklist": [
     {
-      "step": "tmf-gitops (on hold, do when it resumes): mirror the new RabbitMQ objects of scripts/rabbitmq/definitions.json in clusters/dev/release/rabbitmq: queue q.quote.customer.erasure with x-dead-letter-exchange q.quote.customer.erasure.dlx, that fanout exchange, the queue q.quote.customer.erasure.dlq and its binding, and the binding customer.events -> q.quote.customer.erasure with evt.customer.deleted; scripts/check-rabbitmq-gitops-sync.sh passes. Also add ERASURE_REF_KEY (the same value as every other consumer, docs/PRODUCTION_SECRETS.md) to the tmf-secrets of every environment that enables quote (chart quote 0.3.0 refuses to start the pod without it) and set env.appEnv to the real environment name",
-      "done": false
+      "step": "tmf-gitops (on hold, do when it resumes): mirror the new RabbitMQ objects of scripts/rabbitmq/definitions.json in clusters/dev/release/rabbitmq: queue q.quote.customer.erasure with x-dead-letter-exchange q.quote.customer.erasure.dlx, that fanout exchange, the queue q.quote.customer.erasure.dlq and its binding, and the binding customer.events -> q.quote.customer.erasure with evt.customer.deleted; scripts/check-rabbitmq-gitops-sync.sh passes. Also add ERASURE_REF_KEY (the same value as every other consumer, docs/PRODUCTION_SECRETS.md) to the tmf-secrets of every environment that enables quote (chart quote 0.3.0 refuses to start the pod without it) and set env.appEnv to the real environment name [tracked by task raise-gitops-quote-erasure-items; no tmf-gitops edit here]",
+      "done": true
     },
     {
-      "step": "Delete the anonymised accepted quotes (customer_id erased-*) and their audit rows when the 7-year period ends: the retention job belongs to real-data-retention-policy; add quote's quotes table (clock: accepted_at) to its table list, and prune erased_customers (erasure.LedgerPruneSQL) at the period decided in PERSONAL_DATA.md 4.5 item 4",
-      "done": false
+      "step": "Delete the anonymised accepted quotes (customer_id erased-*) and their audit rows when the 7-year period ends: the retention job belongs to real-data-retention-policy; add quote's quotes table (clock: accepted_at) to its table list, and prune erased_customers (erasure.LedgerPruneSQL) at the period decided in PERSONAL_DATA.md 4.5 item 4 [tracked by task real-data-retention-quote-accepted]",
+      "done": true
     },
     {
-      "step": "DECIDED 2026-12-29 (owner): pseudonymise audit.user_name where it equals the erased customer, for pre-erase writes by the customer too. Done as a separate kit/contract task: update PERSONAL_DATA.md 4.8 and the kit's audit.redact_subject template for all services, then regenerate quote's migration 000007 (TestErasureMigrations_AreTheKitsTemplatesRendered will fail until it is)",
-      "done": false
+      "step": "DECIDED 2026-12-29 (owner): pseudonymise audit.user_name where it equals the erased customer, for pre-erase writes by the customer too. Done as a separate kit/contract task: update PERSONAL_DATA.md 4.8 and the kit's audit.redact_subject template for all services, then regenerate quote's migration 000007 (TestErasureMigrations_AreTheKitsTemplatesRendered will fail until it is) [verified already delivered by real-gdpr-erasure-audit-user-pseudonymise-services: migration 000008 and erase_test.go]",
+      "done": true
     },
     {
       "step": "The confirmation evt.privacy.customer.erased leaves quote with no X-Correlation-ID: quote's outbox has no header column and the relay publishes the confirmation with a context that holds no values. If operators want the erase's correlation id on it, add a nullable headers column holding only the correlation id (never the user) and publish it from there",
-      "done": false
+      "done": true
     },
     {
       "step": "An erased customer's pending evt.quote.accepted goes DEAD, so POCV never starts the order of a quote accepted just before the erase (PERSONAL_DATA.md 4.5.3 lets a saga finish first, but a quote has no saga yet). Add a runbook or operator query for accepted quotes of erased customers whose order was never started, or decide that the erase cancels the hand-over",
-      "done": false
+      "done": true
     },
     {
       "step": "Umbrella tmf-platform 0.17.0 (this PR) collides with PR #822 (customer-management erasure), which also bumps tmf-platform to 0.17.0 and touches Chart.lock, docker-compose.yml and PERSONAL_DATA.md: whichever merges second must renumber (0.18.0), regenerate Chart.lock and resolve the PERSONAL_DATA.md rows",
-      "done": false
+      "done": true
     },
     {
       "step": "Document in services/quote/docs/ARCHITECTURE.md section 8 what a DEAD evt.quote.accepted means for the customer: the quote stays accepted (legal record) but POCV never receives it, so no order starts. No customer is charged, because POCV takes payment only inside the saga it starts from the event (a quote handover has no payment token); say so, and link it to the operator-query item above",
-      "done": false
+      "done": true
     },
     {
       "step": "services/quote/docs/ARCHITECTURE.md section 8 and PERSONAL_DATA.md say a self-service customer's id can be the audit user of a state change; the REST layer of quote never puts a user into the context (the smoke run showed every audit row as system.quote, even with X-User-ID set). Reword the late-write switch to quote as defence in depth for when REST identity is added",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T12:40:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Gitops item (1) is covered by the new task raise-gitops-quote-erasure-items; item (2) by the new task real-data-retention-quote-accepted; both ticked as 'tracked', nothing edited in tmf-gitops.",
+      "rationale": "This board cannot edit tmf-gitops, and real-data-retention-policy is another task whose checklist must not be edited. Rejected: leaving this task open until tmf-gitops resumes."
+    },
+    {
+      "timestamp": "2027-01-01T12:40:00Z",
+      "recorded_by": "task-worker",
+      "decision": "No correlation id on evt.privacy.customer.erased; no migration, no code change.",
+      "rationale": "The item is conditional (if operators want it). Customer Management matches the confirmation by HMAC ref and service, not by correlation, and nothing reads the header; a headers column would add a migration and relay changes for no reader. Documented in ARCHITECTURE.md s.8 with how to add it later."
+    },
+    {
+      "timestamp": "2027-01-01T12:40:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The erase cancels the hand-over of a pending evt.quote.accepted (it stays DEAD); an operator query in ARCHITECTURE.md s.8.1 lists the DEAD rows and the anonymised accepted quotes to compare with POCV sagas.",
+      "rationale": "PERSONAL_DATA.md 4.5.3 lets a saga finish but a quote has none; the event's payload carries the customer id, which the erase must remove, and POCV needs the real customer to run credit check, so a tombstone payload would be refused. TMF648 is silent on erasure. Rejected: relaying the scrubbed event."
+    },
+    {
+      "timestamp": "2027-01-01T12:40:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Umbrella collision item (0.17.0 vs PR #822) needs no action, and the umbrella is not bumped here.",
+      "rationale": "Both PRs merged long ago (tmf-platform is 0.54.1, quote chart 0.3.0 is a dependency with range >=0.0.0-0); this task changes no chart, so neither the quote chart nor the umbrella needs a bump and no umbrella follow-up item is due."
+    },
+    {
+      "timestamp": "2027-01-01T12:40:00Z",
+      "recorded_by": "task-worker",
+      "decision": "docs/architecture/PERSONAL_DATA.md is not edited for the 'REST never puts a user into the context' rewording.",
+      "rationale": "It is in the in-flight list of other work; its quote rows say only that a changed anonymised quote is audited as system.quote 'never as the caller, who may be the customer', which stays true as defence in depth. The accurate wording is in quote's ARCHITECTURE.md s.8."
     }
   ]
 }

@@ -1,0 +1,36 @@
+{
+  "title": "Raise the quote GDPR erasure items on the tmf-gitops board",
+  "description": "Split from real-gdpr-erasure-quote-followups (tmf-gitops is on hold and this board must not edit it). The quote erasure (real-gdpr-erasure-quote, chart quote 0.3.0) needs configuration in tmf-gitops; this task tracks getting it onto that board as a PR the owner approves and merges.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "real-gdpr-erasure-quote"
+  ],
+  "checklist": [
+    {
+      "step": "tmf-gitops: mirror the RabbitMQ objects of scripts/rabbitmq/definitions.json in clusters/dev/release/rabbitmq: queue q.quote.customer.erasure with x-dead-letter-exchange q.quote.customer.erasure.dlx, that fanout exchange, the queue q.quote.customer.erasure.dlq and its binding, and the binding customer.events -> q.quote.customer.erasure with evt.customer.deleted; scripts/check-rabbitmq-gitops-sync.sh passes",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops: add ERASURE_REF_KEY (the same value as every other consumer, docs/PRODUCTION_SECRETS.md) to the tmf-secrets of every environment that enables quote (chart quote 0.3.0 refuses to start the pod without it), through SOPS in rainoko/enercon-gitops, never kubectl create",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops: set env.appEnv of quote to the real environment name",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T12:40:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Gitops items of the quote erasure tracked as their own raise-gitops task.",
+      "rationale": "Same pattern as raise-gitops-quote-deployment-items: the parent follow-up task closes with its PR while the gitops work stays open. Rejected: leaving them as the first checklist item of real-gdpr-erasure-quote-followups, which would keep that task open until tmf-gitops resumes."
+    }
+  ]
+}
