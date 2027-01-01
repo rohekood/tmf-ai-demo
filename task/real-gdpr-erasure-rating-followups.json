@@ -23,6 +23,10 @@
     {
       "step": "000006 audit_redact and 000005 set no lock_timeout: harmless today (CREATE TABLE and CREATE FUNCTION only), but record in the file header that no existing table is locked so the next reader does not add DDL to them",
       "done": false
+    },
+    {
+      "step": "Correction to the item on 000005/000006 lock_timeout: 000005 up and down now set SET LOCAL lock_timeout = '5s' (PR #1091 rework), so only 000006 (function plus GRANT) is exempt; reword that item's header-comment advice accordingly (000006 header: no table is touched, so no lock_timeout by MIGRATIONS.md s.3)",
+      "done": false
     }
   ]
 }
