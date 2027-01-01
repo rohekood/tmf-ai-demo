@@ -301,7 +301,11 @@ it is **anonymised**, not deleted: the order, saga and item structure stay, the 
   `outbox_events.headers`.
 * **Canonical id.** The use case canonicalises the event's customer id (`erasure.CanonicalCustomerID`) before it stores
   it, and the erase matches the canonical form. Rows stored before this change under a non-canonical form of a uuid
-  (upper case, braced, unhyphenated) are not found by it: `real-gdpr-erasure-order-decomposition-canonical-customer-id`.
+  (upper case, braced, `urn:uuid:`, unhyphenated) are rewritten by migration `000008_canonical_customer_id` (the customer id
+  column, `service_order.customerId`, the outbox payloads and the uuid `user`/`X-User-ID` headers, the audit copies and a uuid
+  `audit.user_name`), and BEFORE INSERT OR UPDATE triggers on `decompositions` and `outbox_events` keep every writer canonical
+  (the SQL `canonical_customer_id` is `erasure.CanonicalCustomerID`, no trimming). It is an irreversible data change: a backup and
+  a maintenance window agreed with the owner (MIGRATIONS.md s.3); rolling back means restoring the backup.
 * **Late writes** (PERSONAL_DATA.md 4.5). `SaveDecomposition` checks the ledger under the customer's lock in the
   transaction that stores the record. For an erased customer the decomposition is a legal record, so it is **stored
   anonymised** under a tombstone id of its own, with no place id, and the outbox command (`cmd.service.order.create`

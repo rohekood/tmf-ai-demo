@@ -1,7 +1,7 @@
 {
   "title": "Canonical customer ids in order-decomposition's stored decompositions",
   "description": "The order-decomposition erase (real-gdpr-erasure-order-decomposition) matches the canonical form of a customer id (erasure.CanonicalCustomerID) exactly, and the service now stores that form. Decompositions stored before it may hold a uuid customer id as it arrived (upper case, braced, urn:uuid: or unhyphenated), in the customer_id column, in service_order.customerId, in outbox payloads and in the audit copies, which an erase by the canonical id would miss. Model: appointment migration 000009_canonical_customer_id.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/order-decomposition",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "A migration rewrites decompositions.customer_id, service_order.customerId, the customerId of outbox_events payloads and the audit copies (customer_id and the uuid-form user_name) to the canonical form, with a BEFORE INSERT OR UPDATE trigger as the permanent safety net, as appointment 000009; docs/architecture/MIGRATIONS.md s.3 maintenance-window note and a test over every id form",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T16:11:27Z",
+      "recorded_by": "task-worker",
+      "decision": "The SQL canonical_customer_id does not trim white space; it equals erasure.CanonicalCustomerID exactly. The migration also rewrites the uuid-form user and X-User-ID headers of outbox_events, and both triggers (decompositions, outbox_events) canonicalise service_order / payload customerId as well as the column.",
+      "rationale": "Appointment's 000009 trims because its Go side trims; order-decomposition's use case calls erasure.CanonicalCustomerID without TrimSpace, so a trimming trigger would store a different id than the Go side matches and the ledger ref would differ. Rejected: copying appointment's btrim. The erase clears outbox headers by exact match on the customer's id (actsForCustomer), so headers in another form would survive an erase; rejected leaving them out. Outbox trigger fires only on UPDATE OF payload, headers so the relay's status updates are untouched."
     }
   ]
 }
