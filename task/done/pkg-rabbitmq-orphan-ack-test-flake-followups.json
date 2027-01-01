@@ -57,5 +57,10 @@
       }
     ],
     "notes": "Round-1 blocker fixed. amqp091 v1.17.0 verified: NotifyClose closes the passed chan immediately if already shut down, sends *Error then closes on abnormal loss (non-blocking send into buffer 1, background fallback otherwise), closes on graceful close; recovery not enabled. newConsumer is the only NotifyClose site and a consumer is single-use per channel (Close is terminal), so no stale notification reaches a later drain. Healthy Close still waits (select cannot fire before we close the channel ourselves). Mutations: removing the chClosed case fails both dead-connection tests (5s waitFor); forcing skip-drain fails the wait and overrun tests. New tests -race -count=30 pass; pkg/rabbitmq/... -race ok; coverage pkg 100%; golangci-lint 0 issues; vet and standalone modules clean. CI: all 40 non-summary jobs passed on head 73f6d296; only the aggregate 'CI summary' job was still pending for a runner after ~55 min (runner queue starvation, no failures)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T10:26:26Z",
+    "verdict": "merge",
+    "notes": "Re-ran: TestConsumer_Close* -race -count=20 pass; go test -race -p 1 ./rabbitmq/... pass; coverage-gate pkg 100%; golangci-lint 0 issues; go vet; check-modules-standalone; validate-task-board clean. Mutations: chClosed case replaced by dead channel makes both dead-connection tests fail; waiting on c.done instead of finished fails 3 tests. Skimmed full diff (consumer.go, README, tests); services only call Close with default 5s grace, none needs longer (handlers overrunning are abandoned/redelivered as before). CI was still queued/pending at decision time."
   }
 }
