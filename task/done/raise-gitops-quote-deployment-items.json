@@ -74,5 +74,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Board-only, re-review after rework round 1. Item 5 restored in last position as 'MOVED to raise-gitops-quote-deployment-items-followups: Link the tmf-gitops PR here and close this task when it is merged', ticked; decisions append-only (original triage and pr-reviewer decisions untouched, task-worker decision appended); the follow-up task carries the link-the-PR item and the quote image unblock item; items 2-4 verified as carried by tmf-gitops origin/main task/enable-quote.json (RabbitMQ step, values and quote.enabled, tmf.yaml network-policy step, pricingSource ordering note); PR changes only this task and its followups file, no other task's checklist edited; board validated. Only CodeQL Analyze jobs were still pending, irrelevant to a board-only change."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T17:11:44Z",
+    "verdict": "merge",
+    "notes": "Re-checked head 36889f23: item 5 restored last as ticked MOVED to raise-gitops-quote-deployment-items-followups; decisions append-only vs origin/main (first 3 identical) and vs a39e5767 (only task-worker decision appended); follow-up task exists with link-PR and image-unblock items; diff touches only this task (moved to done) and its followups file; validate-task-board passes (1144 files, no violations). Board-only, no tests/smoke applicable."
   }
 }
