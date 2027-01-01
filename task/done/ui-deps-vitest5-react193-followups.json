@@ -1,0 +1,52 @@
+{
+  "title": "Follow-ups from ui-deps-vitest5-react193 review",
+  "description": "Non-blocking findings from the review of PR #942 (https://github.com/rohekood/tmf-ai-demo/pull/942), parent task ui-deps-vitest5-react193.",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "services/self-service/ui",
+  "depends_on": [
+    "ui-deps-vitest5-react193"
+  ],
+  "checklist": [
+    {
+      "step": "Upgrade @testing-library/jest-dom to 8.x (peer vitest >=5 <6, @testing-library/dom >=10) and delete the local shim services/self-service/ui/src/test/jest-dom-vitest.d.ts with its two eslint-disables; yarn build, lint, test and the 100% coverage gate must stay green",
+      "done": true
+    },
+    {
+      "step": "Fix the existing task ui-stories-tests-ci-wiring: it names .github/workflows/self-service-ci.yml, which no longer exists (CI is ci.yml + scripts/ci-plan.sh); update its area/description, and note that test:stories needs Playwright Chromium in the UI job. This is the CI gap PR #942 deliberately left open (CI never runs test:stories, the only consumer of @vitest/browser-playwright)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T23:21:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Upgraded @testing-library/jest-dom to ^8.0.0 (8.0.0 published; peers vitest >=5 <6 optional, @testing-library/dom >=10 <11, both satisfied) and deleted the shim. setup.ts now imports '@testing-library/jest-dom/vitest'.",
+      "rationale": "8.x's types only augment vitest via the /vitest entry, not the bare import (the bare import left toBeInTheDocument untyped in tsc). Rejected: keeping the shim."
+    },
+    {
+      "timestamp": "2026-12-31T23:21:30Z",
+      "recorded_by": "task-worker",
+      "decision": "ui-stories-tests-ci-wiring is already closed (PR #947 merged the CI job, which runs test:stories on the runner's Chrome); I only corrected its stale area/description (self-service-ci.yml -> ci.yml + scripts/ci-plan.sh) in task/done/, kept it closed, and the Chromium note is in its description.",
+      "rationale": "The checklist premise (CI never runs test:stories) is out of date; reopening it would be wrong."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-deps-vitest5-react193-followups",
+    "pr_number": 1008,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1008",
+    "pushed_at": "2026-12-31T23:21:53Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T23:46:52Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1008",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "jest-dom 8.0.0 verified (testing-library repo, published by GitHub Actions, npmjs tarball, peers vitest >=5 <6 optional, dom >=10 <11). Lockfile diff only jest-dom. yarn test 2018/2018, UI coverage gate 100%, lint, build green; removing the setup.ts import fails 949 tests. CI incl. UI and UI stories green."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T00:51:24Z",
+    "verdict": "merge",
+    "notes": "Re-ran: npm view jest-dom@8.0.0 (testing-library repo, published via GitHub Actions OIDC with SLSA provenance, peers vitest >=5 <6 optional and @testing-library/dom >=10 <11); yarn.lock diff limited to jest-dom entry + workspace ref; yarn install --immutable, yarn test (180 files, 2018 tests pass), scripts/coverage-gate.sh ui (100%), yarn lint, yarn build all pass. Own mutation: removing the setup.ts jest-dom import fails 949 tests (Invalid Chai property toBeInTheDocument); reverted. validate_tasks.py clean. Diff skimmed incl. ui-stories-tests-ci-wiring area/description correction. CI on head: all jobs green incl. Self-service UI, UI stories and CI summary; one Go (account-payment) golangci-lint job failed with an infra HTTP 403 downloading the linter, unrelated to this change, passed on rerun."
+  }
+}
