@@ -41,5 +41,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Local run with containers (host override, -race -p 1 -count=1): all TestRun_ tests plus TestStartServiceWith_IsolatesByDefault, TestGuardSequential_FailsWhenAnotherTestIsolating and TestStartContainer_RetriesOnce pass; coverage gate services/billing-invoicing 100%; golangci-lint 0 issues, go vet and gofmt clean. Mutations all caught: removing isolatedBroker from startServiceWith, disabling the guard, never releasing the guard, removing the retry. Wait strategy 'Server startup complete' matches the module default (which is a regex, 60s); only the timeout changed. Three items ticked on delivered code and proven by the run."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T22:22:53Z",
+    "verdict": "merge",
+    "notes": "Re-ran with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal: go test -race -p 1 -count=1 ./cmd/server/... ok (182s); coverage-gate.sh go for services/billing-invoicing 100%; golangci-lint 0 issues; board validator clean. Mutation: startContainer returning the first error instead of retrying makes TestStartContainer_RetriesOnce fail; reverted. Diff skimmed: three items met as worded (isolation-by-default test, parallel guard with recording-TB test, 3m timeout plus one retry). Decision entry is append-only with a real timestamp before pushed_at; follow-up task billing-dlq-test-isolation-flake-followups-followups-followups is well formed and records the 12-minute worst case vs the 9m go test timeout."
   }
 }
