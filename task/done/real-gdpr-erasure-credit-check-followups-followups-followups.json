@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "CI green at 4449e244 (Go customer-management race tests and 100% gate). AddConfirmation keeps the first informative outcome; completion unaffected. Branch predates #1101 (doc-only ARCHITECTURE.md change in customer-management, disjoint files, PR mergeable CLEAN), so no regression of #1101. Only this task's own checklist edited; decision recorded. Two non-blocking findings tracked in the -followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T17:49:08Z",
+    "verdict": "merge",
+    "notes": "Read the full diff: AddConfirmation keeps a stored retained/erased outcome on a later nothing_found, informative outcomes still replace; completion unaffected. Test covers both directions (retained kept; nothing_found replaced by erased, then kept). Empty-outcome guard unpinned is non-blocking (replacing empty by nothing_found is harmless) and tracked in the -followups task, which exists with 2 items. golangci-lint on services/customer-management: 0 issues. validate-task-board clean. Diff vs CI-green 4449e244 is task JSON only; no other task checklist edited. CI is the test record (green at 4449e244)."
   }
 }
