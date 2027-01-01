@@ -1,0 +1,49 @@
+{
+  "title": "Follow-ups from raise-gitops-resource-allocation-chart-items",
+  "description": "Follow-up of raise-gitops-resource-allocation-chart-items. Its items 2 to 5 were handed off here (MOVED) because the resource-allocation manifests are not on tmf-gitops main: only the board task enable-resource-allocation (tmf-gitops PR #31) is. They are carried verbatim and unticked; the corrections for the dev cluster are separate items below. Delivered by the tmf-gitops task enable-resource-allocation, which is also blocked on the image: resource-allocation has no release tag yet, its first build (run 53185349517) was cancelled and awaits the owner.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "raise-gitops-resource-allocation-chart-items"
+  ],
+  "checklist": [
+    {
+      "step": "Same tmf-gitops task: the RabbitMQ topology as in scripts/rabbitmq/definitions.json: topic exchange ex.domain.resource; fanout exchange q.resource.allocation.dlx, queue q.resource.allocation (x-dead-letter-exchange q.resource.allocation.dlx) and queue q.resource.allocation.dlq, bindings ex.domain.resource -> q.resource.allocation for cmd.resource.order.create and cmd.resource.order.cancel, and q.resource.allocation.dlx -> q.resource.allocation.dlq; the same shape for q.resource.checkout (ex.domain.order, cmd.inventory.resource.reserve and cmd.inventory.resource.release) with its q.resource.checkout.dlx and .dlq, and for q.resource.capacity (ex.domain.market, query.inventory.resource.capacity) with its q.resource.capacity.dlx and .dlq; set RABBITMQ_PASSIVE_DECLARE=true under resource-allocation.env.extra; run scripts/check-rabbitmq-gitops-sync.sh against the gitops checkout and make it clean",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: resource-allocation.enabled=true in clusters/dev/release/apps/tmf-platform.yaml with resource-allocation.env.authIssuerUrl and authAudience (the umbrella refuses to render without them) and optionally env.appEnv, env.outboxRetention and env.inventory.* (with appEnv production the stand-in network inventory needs env.inventory.allowStandin=\"true\", and env.inventory.seedPools must stay empty or \"false\"); Auth0 scopes resourceorder:create:any and resourceorder:cancel:any for the fulfilment identity and operators, resourceorder:read:any, resourcespecification:read:any and resourcepool:read:any for operators, resourcepool:manage:any for operators only (no customer claim: the service has no customer scope)",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task, when networkPolicy is enabled in the cluster: pin networkPolicy.egress.postgres.to and rabbitmq.to (ipBlock) and list any HTTP caller under resource-allocation.networkPolicy.ingress.from. No ingress or route for resource-allocation",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    },
+    {
+      "step": "Correction to the carried items (do not reword them): on the dev cluster the Secret is resource-allocation-secrets (env.secretName, SOPS-encrypted in rainoko/enercon-gitops, never kubectl create) holding RESOURCE_ALLOCATION_DB_URL and RABBITMQ_URL, not tmf-secrets (the chart default); the values block sets env.secretName accordingly. tmf-gitops enable-resource-allocation carries this",
+      "done": false
+    },
+    {
+      "step": "Correction to the carried network policy item (do not reword it): the dev cluster keeps the chart networkPolicy values off (dev-network-policies decision), so the equivalent rules are in clusters/dev/release/infra/network-policies/tmf.yaml: the resource-allocation pod in the allow-rabbitmq-egress and allow-postgres-egress lists, plus public-address HTTPS 443 egress for the Auth0 JWKS (the chart's networkPolicy.egress.auth); no HTTP caller, no ingress or route",
+      "done": false
+    },
+    {
+      "step": "Correction to the carried values item (do not reword it): record the dev stock choice on enable-resource-allocation (env.inventory.seedPools \"true\" only while appEnv is not production; appEnv production needs env.inventory.allowStandin \"true\"), and the image precondition (a resource-allocation-v* release image, clusters/dev/images/resource-allocation ImageRepository and ImagePolicy) that the carried items do not mention",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:24:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 2-5 of raise-gitops-resource-allocation-chart-items live here, unticked and verbatim; corrections are separate items.",
+      "rationale": "Never tick an item without its deliverable: tmf-gitops main (11f95f6) has only the board task enable-resource-allocation, no topology, values or network policy for resource-allocation. Correction items follow docs/TASK_BOARD_CONVENTIONS.md and the follow-up wording rule: the carried text is unchanged, the dev-cluster differences (Secret resource-allocation-secrets, netpol via tmf.yaml, stock choice, image precondition) are new items. Rejected: rewording the carried items to the dev facts, which would hide what the parent originally asked."
+    }
+  ]
+}
