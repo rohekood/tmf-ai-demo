@@ -52,5 +52,11 @@
       "rationale": "Deterministic: verified it fails when the lock statement is replaced by a no-op (writers never wait). Both orders of arrival covered."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-service-inventory-terminate-on-cancel-followups",
+    "pr_number": 1026,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1026",
+    "pushed_at": "2027-01-01T02:29:34Z"
+  }
 }
