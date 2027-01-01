@@ -35,5 +35,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Failing CI log confirmed 4111 only inside correlationId. Check decodes the body, drops correlationId, re-marshals and searches all remaining fields (nested too) for all three secrets; none dropped. Mutations (token in message; nested new field with card number) both fail the test; reverted. -race -count=200 stable. bff tests, coverage 100%, golangci-lint, vet, gofmt, standalone modules pass. Follow-up filed: rabbitmq broker tests fail with -count>1 (exchange durable mismatch). CI summary job still pending though all real jobs pass."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T02:28:48Z",
+    "verdict": "merge",
+    "notes": "Diff skimmed: only the test decodes the refusal, drops correlationId, re-marshals; all three secrets still checked. Own mutations (token appended to message; new nested detail field with card number) fail the test; reverted. -race -count=200 stable. bff tests (http, cmd, auth, config, devissuer, events, logx, ratelimit) pass with -race; coverage gate 100%; golangci-lint 0 issues; go vet; check-modules-standalone; validate-task-board clean. Note: internal/transport/rabbitmq fails under -race locally (DATA RACE: fanout_consumer_test.go:252 write vs debug_consumer.go:357 closeReason read from a leaked goroutine), pre-existing, untouched by this PR; CI Go (bff) job passes. CI green on head incl. CI summary (run 53072260848)."
   }
 }
