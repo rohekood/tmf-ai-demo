@@ -28,5 +28,12 @@
       "decision": "Item 1 is met by creating the follow-up task real-audit-log-retention-erasure-requests (depends_on real-audit-log-retention) instead of editing real-audit-log-retention.",
       "rationale": "Rules forbid editing another task's checklist; the description edit the item suggests would also change that task. Rejected: adding a checklist item there. The follow-up carries the erasure_requests coverage (INSERT/UPDATE and pruner DELETE audit rows) once the retention design exists."
     }
-  ]
+  ],
+  "stage": "in_review",
+  "git": {
+    "branch": "task/real-gdpr-erasure-customer-management-followups-followups",
+    "pr_number": 1101,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1101",
+    "pushed_at": "2027-01-01T13:30:57Z"
+  }
 }
