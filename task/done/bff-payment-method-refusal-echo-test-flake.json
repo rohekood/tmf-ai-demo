@@ -1,8 +1,7 @@
 {
   "title": "Fix flaky TestCheckout_MissingOrMalformedPaymentMethodIsRefused no-echo check",
   "description": "The test asserts that a refused checkout does not echo the payment token by searching the whole response body for \"4111\" in every case. The body also carries correlationId, a random UUID, which contains \"4111\" by chance, so the test failed in CI (run 53059881537, PR #1011, which changes no Go code) at payment_method_test.go:82 (empty token case) and was green on an earlier run. Fix the test so the search covers only the fields that could echo a secret (every field except the random correlationId), without weakening the no-echo property for the card-number and free-text cases.",
-  "status": "inprogress",
-  "stage": "in_review",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/self-service/bff",
   "skill": null,
@@ -29,5 +28,12 @@
     "pr_number": 1020,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1020",
     "pushed_at": "2027-01-01T01:21:12Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T01:54:53Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1020",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Failing CI log confirmed 4111 only inside correlationId. Check decodes the body, drops correlationId, re-marshals and searches all remaining fields (nested too) for all three secrets; none dropped. Mutations (token in message; nested new field with card number) both fail the test; reverted. -race -count=200 stable. bff tests, coverage 100%, golangci-lint, vet, gofmt, standalone modules pass. Follow-up filed: rabbitmq broker tests fail with -count>1 (exchange durable mismatch). CI summary job still pending though all real jobs pass."
   }
 }

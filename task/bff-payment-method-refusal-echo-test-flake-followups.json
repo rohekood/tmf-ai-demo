@@ -1,0 +1,14 @@
+{
+  "title": "Follow-ups from bff-payment-method-refusal-echo-test-flake review",
+  "description": "Non-blocking findings from the review of PR #1020 (task bff-payment-method-refusal-echo-test-flake).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/self-service/bff",
+  "depends_on": ["bff-payment-method-refusal-echo-test-flake"],
+  "checklist": [
+    {
+      "step": "internal/transport/rabbitmq broker tests (fanout_consumer_broker_test.go:93,143,196) fail with -count>1: the second iteration gets PRECONDITION_FAILED inequivalent arg 'durable' for exchange 'ex.domain.order' (received true, current false) because the shared test broker keeps the exchange an earlier test declared non-durable. Make the tests declare the exchange the same way or delete it on cleanup, so 'go test -count=3 ./internal/transport/rabbitmq' passes (the worker also saw this package fail once in a count=1 run; check whether the same exchange clash is the cause)",
+      "done": false
+    }
+  ]
+}
