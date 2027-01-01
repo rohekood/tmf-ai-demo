@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from e2e-order-state-completed-after-saga-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #1053 (https://github.com/rohekood/tmf-ai-demo/pull/1053) for task e2e-order-state-completed-after-saga-followups-followups-followups-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "tests/e2e",
   "depends_on": [
@@ -10,11 +10,20 @@
   "checklist": [
     {
       "step": "scripts/check-e2e-module-inputs.sh: the awk state (blk, raw) is not reset between files because the *.go files are cat-ed into one stream; an unterminated /* in one (invalid Go) file silently hides every buildService call in the files after it, so the guard could pass wrongly (an unterminated raw string only over-counts, it never hides). Reset state per file (run awk per file, or reset on FNR==1 with awk over the file list) and add a test with an unterminated /* in the first of two files",
-      "done": false
+      "done": true
     },
     {
       "step": "scripts/ci-changed-modules.test.sh: add a test for the documented gofmt shapes not yet covered by the 11 new cases: a // or backtick inside a rune literal adjacent to a call on the next line ('`' then buildService), and a backtick in a // comment followed by a real call (reviewer verified both by hand on mawk and gawk; pin them so the awk state machine cannot regress)",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T13:19:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Reset the awk state per file by running awk once over the file list with an FNR==1 reset, instead of cat-ing the files into one stream. The gofmt-shape tests assert on a commented-out call following the rune/comment backtick (want fail), since an open raw string only over-counts and a real call would be counted either way.",
+      "rationale": "Rejected one awk process per file in a shell loop (more plumbing, same effect) and tests with a real call on the next line only (they pass even with the bug, so vacuous); both kept where they add coverage. Only mawk is installed (no gawk), so tests ran on mawk; shellcheck 0.10.0 static binary is clean."
     }
   ]
 }
