@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-customer-engagement-resend-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #986 (https://github.com/rohekood/tmf-ai-demo/pull/986) of gap-025-customer-engagement-resend-followups-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/customer-engagement",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T22:52:15Z",
@@ -27,5 +26,12 @@
     "pr_number": 1245,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1245",
     "pushed_at": "2027-01-01T22:52:38Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T22:56:10Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1245",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Test-only. usecase tests pass with -race; coverage gate 100% for services/customer-engagement (with TESTCONTAINERS_HOST_OVERRIDE); golangci-lint 0 issues, vet and gofmt clean; board validator clean. Mutation left <= 0 -> left < 0 in lockForDelivery: two tests fail at once with 'asked to pause 0s' (no hang); reverted. No visible surface, no smoke run."
   }
 }
