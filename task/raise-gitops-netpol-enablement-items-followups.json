@@ -31,6 +31,10 @@
     {
       "step": "Link the tmf-gitops PR here and close this task when it is merged",
       "done": false
+    },
+    {
+      "step": "Fix the numbering in this task's description: it refers to items as 1 (Prometheus), 2 (OTLP), 3 (ingress-nginx) but the checklist order is networkPolicy.enabled (1), Prometheus (2), OTLP (3), ingress-nginx/PDB (4), host pin (5), link and close (6)",
+      "done": false
     }
   ],
   "decisions": [],

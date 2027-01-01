@@ -1,7 +1,7 @@
 {
   "title": "Raise the network policy enablement items on the tmf-gitops board",
   "description": "The charts now ship opt-in NetworkPolicy, PDB and HPA (gap-030-chart-resources-hpa-pdb-netpol). Turning them on is deployment config that lives in the tmf-gitops repository, which this board must not edit. This task tracks getting those items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -29,7 +29,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T21:06:00Z",
@@ -88,21 +87,10 @@
     "pushed_at": "2027-01-01T21:09:00Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T21:07:19Z",
+    "reviewed_at": "2027-01-01T21:08:50Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1177",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Item 1 is ticked but its deliverable (a PR on the tmf-gitops board adding a task for networkPolicy.enabled plus egress ipBlocks in tmf-platform.yaml) does not exist; gitops deliberately keeps chart networkPolicy off (dev-network-policies decision), so the item as worded will not be done. Per docs/TASK_BOARD_CONVENTIONS.md never tick an item whose deliverable is not in the change: untick it and either hand it off as 'MOVED to <task>: <original text>' (receiving task carries it unticked, plus a decisions entry), or record a question for the owner/drop decision.",
-        "file": "task/raise-gitops-netpol-enablement-items.json",
-        "line": 13
-      },
-      {
-        "summary": "Item 5 ('Link the tmf-gitops PR here and close this task when it is merged') is ticked on the basis of dev-network-policies PR #23, which is not a PR raised for this task's item 1; resolve together with item 1 (task cannot close while item 1 is unticked).",
-        "file": "task/raise-gitops-netpol-enablement-items.json",
-        "line": 24
-      }
-    ],
-    "notes": "Gitops facts verified on tmf-gitops origin/main 3bcb3d6: tmf.yaml default-deny plus NAS 192.168.10.254/32 egress (5672/5671, 5432, 6379 qualification only); dev-network-policies decision keeps chart networkPolicy off; monitoring-stack-prometheus-operator names this task and carries the Prometheus ingress item; ingress-nginx removed, Envoy admitted by namespace label; PR #36 edits tmf.yaml/README only, no overlap. Items 2-4 are verbatim MOVED, carried unticked in the follow-up; no other task's checklist edited. Only item 1 (and dependent item 5) block."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after round 1. Board-only. All 5 items verbatim with the MOVED prefix vs origin/main; ticked per current MOVED practice (#1169-#1171). Decisions append-only (first 6 identical to the needs_work commit; 2 appended). Follow-up carries items 1-5 in full, unticked, plus the host-pin item. Only these two task files changed; no other task checklist edited. Non-blocking: follow-up description numbers its items inconsistently with its checklist (tracked as a follow-up checklist item). Item 1 closure relies on an owner decision (see follow-up description)."
   }
 }
