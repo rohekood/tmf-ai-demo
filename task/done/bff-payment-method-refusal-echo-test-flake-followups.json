@@ -32,5 +32,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Test-only. Diff read in full; no t.Parallel in the package and -p 1 across packages, so deleting the shared-broker exchanges in cleanup is safe; it mirrors declareEventExchanges. Durable declaration would match production but leave exchanges behind; delete is acceptable. golangci-lint 0 issues, go vet, gofmt, check-modules-standalone pass. Local container runs not possible (host overloaded / key quota); CI (Go self-service/bff with race tests and 100% coverage gate, pkg, pocv, modules standalone, scripts) passed at 760c5a7d. Non-blocking findings tracked in bff-payment-method-refusal-echo-test-flake-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T14:59:21Z",
+    "verdict": "merge",
+    "notes": "Read the full diff: test-only, declareDebugExchanges t.Cleanup deletes ex.domain.* exchanges before channel close; matches root cause in the decision. golangci-lint on internal/transport/rabbitmq: 0 issues. validate-task-board clean. Follow-ups task bff-payment-method-refusal-echo-test-flake-followups-followups exists with the two items (cleanup before declare loop; do not ignore ExchangeDelete errors). git diff --stat 760c5a7d..HEAD shows only task JSON. Tests and coverage rest on CI: Go (services/self-service/bff), pkg, pocv, modules standalone all success at 760c5a7d; local container tests not possible (key quota). Checks at the new head were still pending when looked at."
   }
 }
