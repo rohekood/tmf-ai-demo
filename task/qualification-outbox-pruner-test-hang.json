@@ -49,5 +49,11 @@
       "decision": "Not verified locally: -count=20 pass and the 100% coverage gate. The host's kernel key quota was full after the reproduction ('crun: create keyring ... Disk quota exceeded'), so no container started; the 4th checklist item is left unticked and CI's 'Go (services/qualification)' job is the record. gofmt, go vet and golangci-lint on ./cmd/... are clean.",
       "rationale": "Not claiming a result no gate printed."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/qualification-outbox-pruner-test-hang",
+    "pr_number": 1157,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1157",
+    "pushed_at": "2027-01-01T17:30:07Z"
+  }
 }
