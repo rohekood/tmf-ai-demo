@@ -15,6 +15,10 @@
     {
       "step": "The moved task gap-025-compensation-alert-assurance-consumer should name the broker parts explicitly: queue, q.<name>.dlx exchange and q.<name>.dlq queue, the binding in scripts/rabbitmq/definitions.json, the topology test, and the gitops/chart mirror of the queues (tmf-gitops, owner merges); and it should update docs/interfaces/assurance.json for the consumed event",
       "done": false
+    },
+    {
+      "step": "The jeopardy alert omits the optional TMF641 href on the alert and on the serviceOrder ref (publisher does not know the REST base path). Decide whether consumers need it (Assurance consumer task gap-025-compensation-alert-assurance-consumer): if so, add a configured public base path and emit both hrefs (plus @type ServiceOrderJeopardyAlert) with a test; otherwise record that consumers resolve the order by id. Also pin the Go struct against the documented payload keys (the contract test pins doc text, the publisher test pins the struct, nothing ties them)",
+      "done": false
     }
   ]
 }

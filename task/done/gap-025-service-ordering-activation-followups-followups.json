@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-service-ordering-activation-followups review",
   "description": "Non-blocking findings from the review of PR #1025 (https://github.com/rohekood/tmf-ai-demo/pull/1025), parent task gap-025-service-ordering-activation-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/service-ordering",
   "depends_on": [
@@ -72,17 +72,10 @@
     "pushed_at": "2027-01-01T04:12:02Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T05:16:16Z",
+    "reviewed_at": "2027-01-01T06:11:50Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1036",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "file": "services/service-ordering/internal/adapter/publisher/events.go",
-        "line": 182,
-        "summary": "The event is documented and decided as the TMF641 ServiceOrderJeopardyAlert, but the payload uses alertType and a flat serviceOrderId. TMF641 names the field jeopardyType and links the order with a serviceOrder reference (id, href). Per CLAUDE.md, follow TMF or record a decision citing the source for the deviation; neither is done (docs/interfaces/service-ordering.json:36, ARCHITECTURE.md:551-554)."
-      }
-    ],
-    "notes": "Round 1 blocker fixed: evt.service.order.jeopardy.alert.created is declared in docs/interfaces/service-ordering.json and pinned by TestContractDocumentsTheCommandEventAndRoutes (mutation: renaming the key fails it). lock_timeout in 000009 up/down pinned by TestMigration000009_SetsALockTimeout (removing it fails). TestFindCompensation_ForUpdateWaitsForTheTransactionHoldingTheRow fails with the FOR UPDATE removed and passes -count=5 (bounded waits). service-ordering tests per package pass with -race, coverage 100%, golangci-lint 0, vet, modules-standalone clean. CI: all 40 real jobs pass; only the CI summary aggregate job was still queued at review time. Follow-up file keeps the lost-result-event decision and the Assurance task tightening. pr-decision override: accept not confirmed because the alert payload claims TMF641 ServiceOrderJeopardyAlert but deviates from its field names (alertType vs jeopardyType, flat serviceOrderId vs serviceOrder ref) without a decision. Outbox transaction, bounded 5 sends, terminal state and the MOVED decision were found sound. Tests and CI were not re-run for this round."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 blocker fixed: alert is now {id, jeopardyType, exception, message, name, serviceOrder:{id,@referredType}, alertDate} plus documented extensions serviceOrderItemId, activationExternalId, state, attempts, matching TMF641 v4 ServiceOrderJeopardyAlert (id, href, alertDate, name, jeopardyType, exception, message, serviceOrder: ServiceOrderRef) from recall (no vendored spec); extensions do not collide with TMF names; doc, ARCHITECTURE s.9, contract test and publisher test agree with the Go struct; decision recorded append-only. Mutations all fail their tests: @referredType tag renamed (TestCompensation_AFailedResultQueuesOneJeopardyAlert), event key renamed (TestContractDocumentsTheCommandEventAndRoutes), lock_timeout removed (TestMigration000009_SetsALockTimeout), FOR UPDATE removed (TestFindCompensation_ForUpdateWaitsForTheTransactionHoldingTheRow). service-ordering tests per package pass with -race, coverage 100%, golangci-lint 0, vet, modules-standalone clean. CI: 37 real jobs pass, none failed; only the CI summary aggregate job was still queued. Non-blocking finding (optional href, struct/doc tie) added to gap-025-service-ordering-activation-followups-followups-followups."
+  }
 }
