@@ -17,11 +17,11 @@
       "done": false
     },
     {
-      "step": "Payload equals docs/interfaces/promotion.json; a contract test feeds the produced JSON through services/pricing's HandleCampaignEvent decoding rules (field names, UUID id, percent range) without importing Pricing code (golden JSON in both repos' tests)",
+      "step": "Payload equals docs/interfaces/promotion.json; a contract test feeds the produced JSON through services/pricing's HandleCampaignEvent decoding rules (field names, UUID id, percent range) without importing Pricing code (golden JSON in both services' tests)",
       "done": false
     },
     {
-      "step": "Outbox relay to tmf.events at-least-once with X-Correlation-ID, never an Authorization token; PROMOTION_REPUBLISH_ON_START (default off) queues one updated per release promotion",
+      "step": "Outbox relay to tmf.events at-least-once with X-Correlation-ID, never an Authorization token; PROMOTION_REPUBLISH_ON_START (default off) queues one updated per release promotion. Test: the republished event carries the stored lastUpdate as updatedAt (no bump, so updatedAt still equals lastUpdate), and does not change lastUpdate",
       "done": false
     },
     {
