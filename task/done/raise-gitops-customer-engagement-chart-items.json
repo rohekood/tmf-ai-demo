@@ -1,0 +1,87 @@
+{
+  "title": "Raise the Customer Engagement deployment items on the tmf-gitops board",
+  "description": "services/customer-engagement and releases/charts/customer-engagement exist (gap-025-customer-engagement-chart) and the umbrella has customer-engagement.enabled: false. Deploying it is configuration in the tmf-gitops repository, which this board must not edit. This task tracks getting these items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-customer-engagement-chart"
+  ],
+  "checklist": [
+    {
+      "step": "MOVED to raise-gitops-customer-engagement-chart-items-followups: Database tmf_customer_engagement_db and its role (as in scripts/db-init.sql); the chart's service reads CUSTOMER_ENGAGEMENT_DB_URL from tmf-secrets",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-customer-engagement-chart-items-followups: Secret key in tmf-secrets: CUSTOMER_ENGAGEMENT_DB_URL; RABBITMQ_URL already exists",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-customer-engagement-chart-items-followups: RabbitMQ topology (clusters/dev/release/rabbitmq/customer-engagement), as in scripts/rabbitmq/definitions.json. Exchanges: q.customer.engagement.dlx and q.customer.engagement.bills.dlx (fanout, durable). Queues: q.customer.engagement (x-dead-letter-exchange q.customer.engagement.dlx), q.customer.engagement.dlq, q.customer.engagement.bills (x-dead-letter-exchange q.customer.engagement.bills.dlx), q.customer.engagement.bills.dlq (all durable). Bindings: ex.domain.order -> q.customer.engagement for evt.order.management.created, .completed, .held, .cancelled and .reviewed; ex.domain.billing -> q.customer.engagement.bills for evt.bill.issued; q.customer.engagement.dlx -> q.customer.engagement.dlq and q.customer.engagement.bills.dlx -> q.customer.engagement.bills.dlq (no routing key). The Customer Management RPC binding (customer.events, query.customer.get) exists already; the user needs publish rights on customer.events for the RPC; the service publishes no domain events. ex.domain.order and ex.domain.billing exist already. Then run scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout>: nothing may be reported for customer-engagement (the gitops copy's older three-binding list must be brought up to date)",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-customer-engagement-chart-items-followups: Auth0: an API with scopes communication:read, communication:read:any, loyalty:read and loyalty:read:any (services/customer-engagement/docs/ARCHITECTURE.md, docs/architecture/API_AUTH.md) for the self-service BFF (customer scopes, from gap-025-customer-engagement-bff-ui) and operator tooling; the customer id claim (https://tmf.rohekood.com/customer_id, or CUSTOMER_ID_CLAIM_KEY) must be added to customer tokens",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-customer-engagement-chart-items-followups: Values in clusters/dev/release/apps/tmf-platform.yaml: customer-engagement.enabled=true, customer-engagement.env.authIssuerUrl (the exact issuer, trailing slash) and authAudience (the render fails without them); optionally env.customerIdClaimKey and env.loyalty.pointsExpiryDays, pointValue and redeemMaxShare (owner-set points rules; service defaults 0 = never expire, 0.01, 0.5)",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-customer-engagement-chart-items-followups: Enable networkPolicy for customer-engagement with the other charts (see raise-gitops-netpol-enablement-items): ingress is denied unless networkPolicy.ingress.bffPods is true (set it when the BFF reads this service) or a peer is listed in ingress.from; pin egress to Postgres, RabbitMQ and the issuer",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-customer-engagement-chart-items-followups: Notification channel: the service only has the mock log channel (no e-mail or SMS provider config exists yet); when a real channel lands (gap-025-customer-engagement-real-channel) add its provider settings and secrets here. Nothing to configure for the mock",
+      "done": true
+    },
+    {
+      "step": "Customer Management must be deployed and answer query.customer.get (points accrual needs it)",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-customer-engagement-chart-items-followups: Link the tmf-gitops PR here and close this task when it is merged",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-29T22:41:49Z",
+      "recorded_by": "task-worker",
+      "decision": "Gitops deployment items tracked as their own raise-gitops task.",
+      "rationale": "Same pattern as raise-gitops-assurance-chart-items: this board must not edit tmf-gitops, so the items are listed here until a PR on that board carries them."
+    },
+    {
+      "timestamp": "2027-01-01T21:23:52Z",
+      "recorded_by": "task-worker",
+      "decision": "The customer-engagement gitops items are carried by the existing tmf-gitops board task enable-customer-engagement; no new gitops task or PR was raised. Items 1-7 and 9 are handed off as MOVED to raise-gitops-customer-engagement-chart-items-followups (ticked, carried verbatim and unticked there); item 8 is ticked as met on gitops main.",
+      "rationale": "Checked tmf-gitops origin/main (11f95f6) and open PRs on 2027-01-01: task/enable-customer-engagement.json (depends on enable-billing-invoicing) already folds this task and lists the database, Secret, RabbitMQ topology (five order + one billing + two dead-letter bindings), Auth0, values, network policy and mock-channel items. A duplicate gitops task would conflict with it; rejected. None of those manifests is on gitops main: clusters/dev/release/rabbitmq has no customer-engagement directory, clusters/dev/images has no customer-engagement, tmf-platform.yaml has no customer-engagement block and tmf.yaml does not list it, so ticking them as done would be false; they are MOVED per docs/TASK_BOARD_CONVENTIONS.md. Item 8 (Customer Management deployed and answering query.customer.get) is met on tmf-gitops main: clusters/dev/release/apps/tmf-platform.yaml sets customer-management.enabled=true (image customer-management-v0.6.9, Secret customer-management-secrets) and clusters/dev/release/rabbitmq/customer-management/bindings.yaml has Binding customer-rpc-get (customer.events -> customer_rpc_queue, routing key query.customer.get; last changed in ad359f5, tmf-gitops PR #32); the handler is services/customer-management/internal/transport/rabbitmq/listener.go. No new tmf-ai-demo gap task: the chart, Secret-name and role wording gaps are already tracked by gap-025-customer-engagement-chart-followups (it says the role is missing from db-init.sql, and the PASSIVE_DECLARE hint), and the corrections are carried as separate items in the follow-up."
+    },
+    {
+      "timestamp": "2027-01-01T21:25:35Z",
+      "recorded_by": "pr-reviewer",
+      "decision": "Correction to the 2027-01-01 decision: gap-025-customer-engagement-chart-followups tracks the PASSIVE_DECLARE hint and the db-init.sql role wording, not the Secret-name gap.",
+      "rationale": "Reviewed against that task file: its three items are PASSIVE_DECLARE, the role wording and the binding count. The Secret-name gap (chart default tmf-secrets vs customer-engagement-secrets) is carried as correction item 9 of the follow-up and tracked as a new follow-up item; the edit to the gap-025 checklist is not made here (no edits to another task's checklist). Item 8 verified on tmf-gitops origin/main 11f95f6: customer-management.enabled=true and Binding customer-rpc-get (customer.events -> customer_rpc_queue, query.customer.get, ad359f5 / PR #32)."
+    }
+  ],
+  "git": {
+    "branch": "task/raise-gitops-customer-engagement-chart-items",
+    "pr_number": 1207,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1207",
+    "pushed_at": "2027-01-01T21:26:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:25:35Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1207",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only; CI not awaited by instruction. Items verbatim (MOVED prefix only); follow-up carries 7 moved items unticked verbatim plus separate corrections; item 8 met on gitops main. One non-blocking finding tracked on the follow-up (item 15)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:26:22Z",
+    "verdict": "merge",
+    "notes": "Checklist verbatim vs origin/main (only MOVED prefix on items 1-7 and 9); follow-up carries those 8 items verbatim and unticked, corrections separate. Item 8 confirmed on tmf-gitops origin/main 11f95f6: Binding customer-rpc-get (customer.events -> customer_rpc_queue, query.customer.get) and customer-management.enabled=true. Spot-checked decisions: no customer-engagement manifests on gitops main (enable-customer-engagement is only a task); db-init.sql has only CREATE DATABASE and chart secretName defaults to tmf-secrets. Decisions append-only. Diff is only this task's 3 board files; validate-task-board passes. Board practice: ticked MOVED is a hand-off (owner-board-moved-item-tick-policy pending)."
+  }
+}
