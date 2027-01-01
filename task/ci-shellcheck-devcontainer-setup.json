@@ -39,6 +39,12 @@
       "recorded_by": "task-worker",
       "decision": "Changed scripts/shellcheck.sh version probe to `grep -qx ... < <(shellcheck --version)`.",
       "rationale": "shellcheck 0.12.0 reports SC2337 (grep -q race under pipefail) on the pipe form. Process substitution is the fix it suggests. Rejected a disable directive, which would hide a real race."
+    },
+    {
+      "timestamp": "2027-01-01T18:35:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Moved the shellcheck pin from 0.10.0 to 0.12.0 in scripts/shellcheck.sh (version, header, image tag plus digest), the harness.json setup text and scripts/README.md, matching main's ci.yml SHELLCHECK_IMAGE.",
+      "rationale": "Main's CI now pins koalaman/shellcheck v0.12.0 by digest; a 0.10.0 pin here would lint differently from CI. The repo has no .devcontainer (the devcontainer install is the separate workspace task), so nothing to change there. Earlier checklist text mentioning 0.10.0 is left as history."
     }
   ],
   "git": {
