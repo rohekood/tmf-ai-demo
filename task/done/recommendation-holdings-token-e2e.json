@@ -1,7 +1,7 @@
 {
   "title": "Compose-level evidence that recommendation reads Product Inventory with the service token",
   "description": "Follow-up of real-product-inventory-api-auth-followups-2. The recommendation service is proven at unit/wiring level (services/recommendation/cmd/server/main_test.go) to present the service token on the holdings call, and (since PR #1003) the stub there counts the holdings call and asserts Bearer svc-token, but no compose or e2e case exercises it with a seeded product and a catalog offering (the compose smoke returns 201 with an empty catalog, which never reads holdings). Needs shared areas (docker-compose.yml, scripts/ci-*, tests/e2e).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/recommendation",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T10:28:55Z",
@@ -31,5 +30,12 @@
     "pr_number": 1066,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1066",
     "pushed_at": "2027-01-01T10:29:16Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T11:28:26Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1066",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "e2e suite passed (108s, 66s for Test22 alone); go vet, golangci-lint, check-modules-standalone, check-e2e-module-inputs, ci-changed-modules.test pass. Mutations: dropping the Authorization header fails Test22 (502 instead of 201); treating a 401 from product-inventory as no holdings fails the tampered-token control (201 not 502). Product-inventory runs with real AUTH_ISSUER_URL verification. CI: all jobs pass except Scripts, which fails only on the known wfm.md citation (fixed by PR #1064). Non-blocking findings in recommendation-holdings-token-e2e-followups."
   }
 }
