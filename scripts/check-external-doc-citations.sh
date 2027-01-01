@@ -43,14 +43,19 @@ if [ "${1:-}" = "--self-test" ]; then
   expect blank-end fail pkg/a.go:1-2
   expect lone-brace fail pkg/a.go:5
   expect reversed fail pkg/a.go:4-3
+  # shellcheck disable=SC2016 # literal backticks in the fixture
   expect symbol-in-range pass '`F` (`pkg/a.go:3-5`)'
+  # shellcheck disable=SC2016 # literal backticks in the fixture
   expect symbol-qualified pass '`a.F` (`pkg/a.go:3-5`)'
+  # shellcheck disable=SC2016 # literal backticks in the fixture
   expect symbol-outside-range fail '`G` (`pkg/a.go:3-5`)'
+  # shellcheck disable=SC2016 # literal backticks in the fixture
   expect symbol-not-identifier pass '`look up: ...` (`pkg/a.go:3-5`)'
   expect anchor-style fail pkg/a.go#L3
   expect unparsed-extension fail pkg/a.json:3
   expect unparsed-alongside-parsed fail 'pkg/a.go:3 and pkg/b.json:4'
   expect plain-port-not-a-citation pass 'pkg/a.go:3 and host.example:8080'
+  # shellcheck disable=SC2016 # literal backticks in the fixture
   printf 'See `pkg/a.go:3` and `pkg/gone.go:1`.\n' >"$tmp/docs/x.md"
   if [ "$("$0" --files "$tmp/docs" "$tmp/repo")" != "pkg/a.go" ]; then
     echo "self-test files: want only pkg/a.go"; fails=$((fails + 1))
@@ -119,7 +124,8 @@ for doc in "$docs"/*.md; do
     if [ "$end" != "$start" ] && [ -z "${line//[[:space:]]/}" ]; then
       echo "$doc: $cite: last line $end of $file is blank"; bad=$((bad + 1))
     fi
-    if [[ "$ident" =~ ^[A-Za-z_][A-Za-z0-9_.]*$ ]] && ! sed -n "${start},${end}p" "$file" | grep -qwF -- "${ident##*.}"; then
+    span="$(sed -n "${start},${end}p" "$file")"
+    if [[ "$ident" =~ ^[A-Za-z_][A-Za-z0-9_.]*$ ]] && ! grep -qwF -- "${ident##*.}" <<<"$span"; then
       echo "$doc: $cite: '$ident' does not occur in the cited lines of $file"; bad=$((bad + 1))
     fi
   done < <(grep -oE "(\`[^\`]+\` ?\(\`)?[A-Za-z0-9_./-]+\.($parsed):[0-9]+(-[0-9]+)?" "$doc")

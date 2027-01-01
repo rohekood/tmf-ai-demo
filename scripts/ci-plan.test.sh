@@ -196,6 +196,7 @@ printf '# rules\n' >"$cited/scripts/ci-module-inputs.txt"
 printf 'package a\n\nfunc F() {\n\treturn\n}\n' >"$cited/services/a/a.go"
 printf 'package a\n\nfunc G() {\n\treturn\n}\n' >"$cited/services/a/other.go"
 printf 'package a\n\nfunc H() {\n\treturn\n}\n' >"$cited/services/a/gone.go"
+# shellcheck disable=SC2016 # literal backticks in the fixture
 printf 'See `services/a/a.go:3` and `services/a/gone.go:3`.\n' >"$cited/docs/interfaces/external/x.md"
 git -C "$cited" init -q -b main
 git -C "$cited" config user.email t@example.com

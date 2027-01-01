@@ -38,6 +38,12 @@
       "recorded_by": "task-worker",
       "decision": "Rebased onto current origin/main; the only conflict was scripts/ci-plan.sh. Kept this PR's cited-files scripts rule and folded main's $ui_inputs alternatives into its first group so UI-input changes still trigger the scripts job.",
       "rationale": "Taking main's plain services/.*\\.(go|ts|tsx) rule would drop the PR's intent; taking the PR's rule alone would drop main's ui_inputs. ci-plan.test.sh, the citation guard and its self-test pass; shellcheck is not installed in this environment."
+    },
+    {
+      "timestamp": "2027-01-01T18:28:01Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed the CI Scripts job failure at 50603ea8: shellcheck v0.12.0 reported SC2337 (grep -q in a pipe under pipefail) at the identifier check in check-external-doc-citations.sh, and SC2016 (info) on the literal-backtick fixtures in that script self-test and in ci-plan.test.sh. Changed the identifier check to capture the cited span and grep a here-string, and added per-line shellcheck disable=SC2016 directives with a reason on the literal-backtick fixtures.",
+      "rationale": "The fixtures must keep literal backticks, so double quotes would change the test; a reasoned disable directive is the repo convention (see scripts/README.md). Rejected relaxing the shellcheck severity or the CI step. Verified locally: citation checker and its --self-test, ci-plan.test.sh, ci-summary.test.sh pass; shellcheck itself cannot run locally, CI is the record."
     }
   ],
   "git": {
