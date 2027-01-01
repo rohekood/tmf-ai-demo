@@ -74,5 +74,10 @@
       }
     ],
     "notes": "Re-review after rework round 1. Rating tests per package with -race (all ok), coverage gate services/rating 100%, golangci-lint 0 issues, go vet, gofmt, check-modules-standalone, all pass. Mutations caught: rows counted as inserted when skipped (repository and publisher tests fail); publish in a separate transaction from the insert (rollback-together tests fail); href changed; isBilled renamed (payload tests and contract test fail). billingAccount.id as customer id matches Rating's read API and billing-invoicing (which passes the same id to Rating as billingAccount.id); Account Payment's own account id is not known to Rating, so the convention is consistent; noted as a follow-up. CI run 53095201260 was still queued behind runner shortage at the 45 min limit: Go (services/rating), Go (pkg), Go modules build standalone, Detect changes and CodeQL passed; about 29 other Go module jobs (unrelated modules) were still pending, none failed. No smoke run: no user-visible surface."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T06:27:29Z",
+    "verdict": "merge",
+    "notes": "Re-ran: rating tests per package with -race -p 1 (all ok), coverage gate services/rating 100%, golangci-lint 0 issues, go vet clean, check-modules-standalone ok, validate-task-board clean. Skimmed the diff: payload is a TMF678 AppliedCustomerBillingRate in the project envelope and matches the read API dto.go field for field; insert and outbox row share one transaction. Mutation (RowsAffected==1 changed to >=0 in CreateCharges) failed 7 repository and usecase tests; reverted. PERSONAL_DATA.md outbox row and scrub: acceptable as follow-up, since the rows are PENDING/PUBLISHED relay bookkeeping pruned after 168h by the wired pruner, docs and migration state the personal data, and open task real-gdpr-erasure-rating already requires the outbox scrub and the rating PERSONAL_DATA rows (sibling outbox services were registered the same way, in the inventory). CI was still pending (queued, nothing started) on head 883cad8c when checked: the orchestrator must re-check CI before merging."
   }
 }
