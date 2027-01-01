@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T19:17:35Z",
@@ -57,5 +57,11 @@
       "decision": "Local evidence: usecase, handler and domain packages pass with -race at 100.0% coverage, golangci-lint is clean and modules build standalone. The repository tests (OpenCases paging, collection row per bill) and cmd/server could not run here: testcontainers fail with 'crun: create keyring ... Disk quota exceeded' (tried twice). So checklist items 2 and 3 stay unticked until CI's Go (billing-invoicing) job shows them passing.",
       "rationale": "Never tick a test item without evidence; the SQL paging query is only verified by CI."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-dunning-overdue-bills-followups",
+    "pr_number": 1160,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1160",
+    "pushed_at": "2027-01-01T19:18:38Z"
+  }
 }
