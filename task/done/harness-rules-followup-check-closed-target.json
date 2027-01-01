@@ -24,5 +24,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Docs-only CLAUDE.md change. Rule is clear, scoped to prioritise/schedule items, consistent with the #1149 cross-task paragraph and does not touch the MOVED wording. Checklist item delivered. CI only had Analyze jobs pending at review; no code touched. One non-blocking follow-up recorded."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T19:31:45Z",
+    "verdict": "merge",
+    "notes": "Docs-only. Read the full diff: CLAUDE.md adds one rule under the follow-up bullet, consistent with existing harness rules. Followups file is new and holds only the reviewer finding; no other task checklist edited. validate-task-board passes (1168 files, no violations). No code touched, so tests/coverage/smoke not applicable. CLAUDE.md is a humanMergePaths path."
   }
 }
