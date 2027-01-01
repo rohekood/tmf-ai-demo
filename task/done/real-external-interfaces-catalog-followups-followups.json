@@ -57,5 +57,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "All four checklist deliverables verified. Citation checker (254 citations) and --self-test pass; ci-plan.test.sh passes; shellcheck v0.12.0 -x clean on the three changed scripts; SC2016 disables are per-line, on literal-backtick fixtures, with reasons. Changed citations (gis.md 126-130, payment-gateway.md rest_handler.go:402-403, wfm.md ports.go:140, notification-channel.md, nms.md prose vs activation.go:306-330) checked against the code. Only this task's own checklist edited. CI at b791c7ab green. Three non-blocking findings tracked in real-external-interfaces-catalog-followups-followups-followups. Overlap: #1077 edits the same header/self-test region of the checker (textual conflict likely, semantic duplication of the symbol check); wfm.md hunks differ so #1077/#1158 should merge cleanly."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T20:53:36Z",
+    "verdict": "merge",
+    "notes": "Re-ran check-external-doc-citations.sh (254 ok) and --self-test, ci-plan.test.sh, ci-summary.test.sh (all pass); shellcheck v0.12.0 -x clean on the 3 changed scripts; validate-task-board clean. Read the full diff (checker unparsed-shape cross-check, symbol check, --files mode, ci-plan.sh cited-file/removed-file trigger and its cases, doc citation fixes). git diff b791c7ab HEAD is task JSON only (this task moved to done plus the new follow-ups task). No other task checklist edited."
   }
 }
