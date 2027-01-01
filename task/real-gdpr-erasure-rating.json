@@ -1,7 +1,7 @@
 {
   "title": "GDPR erasure: rating erases or anonymises a customer's data on evt.customer.deleted",
   "description": "Priority: P2. rating holds personal data (inventory: docs/architecture/PERSONAL_DATA.md, services section) but does not act on evt.customer.deleted, so an erased customer's data stays here for ever. Rated charges are the source of bill lines (D3). Evidence: docs/architecture/PERSONAL_DATA.md; contract: docs/architecture/PERSONAL_DATA.md section 4; event shapes: docs/interfaces/customer-erasure.json. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/rating",
   "skill": "service-architecture-review",
@@ -112,8 +112,15 @@
   "review": {
     "reviewed_at": "2027-01-01T19:05:45Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1091",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Re-review after the rebase at 64396cdf. The earlier blocker (merge conflicts in PERSONAL_DATA.md and check-helm-charts.sh) is resolved: the diff against origin/main shows only the rating rows (charges, audit, outbox, status tables) and the rating ERASURE_REF_KEY/env.erasure checks, and no main hunk is reverted. Chart versions: rating 0.2.0 to 0.3.0, tmf-platform 0.55.1 to 0.56.0 (main is 0.2.0 and 0.55.1); if #1092 merges first with 0.56.0, a later rebase is not a finding. Local shellcheck v0.12.0 -x on scripts/check-helm-charts.sh clean. CI at 64396cdf green including Go (services/rating) race tests and the 100% gate (test and coverage record). Earlier clean findings hold: migrations 000005/000006 are still the next free numbers, consumer gated by RATING_ERASURE_QUEUE (unset = off), scripts/rabbitmq/definitions.json unchanged since the clean sync check. Only tasks created or owned by this PR are edited. No new non-blocking findings; existing follow-ups in real-gdpr-erasure-rating-followups stand."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Migration 000005 (erased_customers) creates and drops a table but sets no lock_timeout in the up or the down file. docs/architecture/MIGRATIONS.md s.3 and the s.5 checklist exempt only files that run CREATE OR REPLACE FUNCTION plus GRANT; 'anything touching a table ... needs it'. Add 'SET LOCAL lock_timeout = '5s';' to both files (appointment 000007 up has it and asserts it in its erase_test.go:404-407), keep the -- LOSSY: line first in the down file, and update TestErasureMigrations_AreTheKitsTemplatesRendered (migrations_test.go:37-41), which today asserts the up file equals the kit template byte for byte. 000006 is function-only plus GRANT and stays exempt.",
+        "file": "services/rating/internal/adapter/repository/migrations/000005_erased_customers.up.sql",
+        "line": 1
+      }
+    ],
+    "notes": "Re-review after the rebase at 64396cdf. The earlier blocker (merge conflicts in PERSONAL_DATA.md and check-helm-charts.sh) is resolved: the diff against origin/main shows only the rating rows (charges, audit, outbox, status tables) and the rating ERASURE_REF_KEY/env.erasure checks, and no main hunk is reverted. Chart versions: rating 0.2.0 to 0.3.0, tmf-platform 0.55.1 to 0.56.0 (main is 0.2.0 and 0.55.1); if #1092 merges first with 0.56.0, a later rebase is not a finding. Local shellcheck v0.12.0 -x on scripts/check-helm-charts.sh clean. CI at 64396cdf green including Go (services/rating) race tests and the 100% gate (test and coverage record). Earlier clean findings hold: migrations 000005/000006 are still the next free numbers, consumer gated by RATING_ERASURE_QUEUE (unset = off), scripts/rabbitmq/definitions.json unchanged since the clean sync check. Only tasks created or owned by this PR are edited. No new non-blocking findings; existing follow-ups in real-gdpr-erasure-rating-followups stand. OVERRIDE by pr-decision: the accept missed the missing lock_timeout on 000005 up and down (MIGRATIONS.md s.3). Everything else re-verified: golangci-lint services/rating 0 issues, check-helm-charts OK, check-rabbitmq-gitops-sync OK, external-doc-citations 253 ok, shellcheck v0.12.0 clean, check-modules-standalone OK, chart versions rating 0.3.0 and umbrella 0.56.0, erased guards in CreateCharges/CreateUsageCharge, outbox exchange routing and RATING_ERASURE_QUEUE gate read and correct."
+  },
+  "stage": "needs_work"
 }
