@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from design-tmf677-promotion-campaign-producer-followups-followups review",
   "description": "Non-blocking findings from the review of PR #1029 (https://github.com/rohekood/tmf-ai-demo/pull/1029), parent task design-tmf677-promotion-campaign-producer-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "docs/design (promotion service TMF671)",
   "depends_on": [
@@ -13,11 +13,17 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/design-tmf677-promotion-campaign-producer-followups-followups-followups",
     "pr_number": 1069,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1069",
     "pushed_at": "2027-01-01T12:33:27Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T12:35:08Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1069",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs-only rewrap. Word-level comparison of the doc against main shows identical words; the rewrapped lines are at most 98 chars. Single checklist item delivered. validate-task-board clean. No visible surface. No findings."
   }
 }
