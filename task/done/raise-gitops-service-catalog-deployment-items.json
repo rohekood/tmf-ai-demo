@@ -51,5 +51,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Board-only. Item 1 asks only for a PR adding a gitops board task: met by enable-service-catalog on tmf-gitops main (PR #31). Items 2-4 are verbatim MOVED with matching decision and unticked-scope carried on the follow-up; no other task checklist edited. Decision claims verified (dev uses <svc>-secrets; network-policies/tmf.yaml holds allow-lists; PR #33 adds only ex.domain.service)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:09:22Z",
+    "verdict": "merge",
+    "notes": "Board-only. Diff is exactly the parent (moved to done/) and the followups file. Item 1 met by task/enable-service-catalog.json on tmf-gitops origin/main. Items 2-4 verified verbatim vs origin/main with only the MOVED prefix; followups carries them in full, unticked. Decisions append-only (2 kept, 1 added). validate-task-board passes (no violations)."
   }
 }
