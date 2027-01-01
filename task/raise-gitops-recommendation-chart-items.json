@@ -60,5 +60,11 @@
       "rationale": "enable-recommendation on tmf-gitops main states the dev cluster uses per-service Secrets (<svc>-secrets, SOPS in rainoko/enercon-gitops), the release name is tmf-platform (http://tmf-platform-product-inventory:8080), and dev chart networkPolicy values stay off so network-policy items translate into clusters/dev/release/infra/network-policies/tmf.yaml. The chart (releases/charts/recommendation/values.yaml: env.rabbitmq.secretKey RABBITMQ_URL, productInventory.clientSecret.secretKey RECOMMENDATION_CLIENT_SECRET; tmf-platform values.yaml recommendation guard comments) confirms the key names and guard conditions in the carried items are accurate."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/raise-gitops-recommendation-chart-items",
+    "pr_number": 1204,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1204",
+    "pushed_at": "2027-01-01T21:24:13Z"
+  }
 }
