@@ -57,11 +57,21 @@ const (
 type REST struct {
 	svc  ports.Invoicing
 	auth apiauth.Authenticator
+	// policy sets the paymentDueDate of a bill (its payment terms).
+	policy domain.DunningPolicy
 }
 
 // NewREST returns the REST handler over svc that accepts the tokens auth accepts.
 func NewREST(svc ports.Invoicing, auth apiauth.Authenticator) *REST {
-	return &REST{svc: svc, auth: auth}
+	return &REST{svc: svc, auth: auth, policy: domain.DefaultDunningPolicy()}
+}
+
+// WithPaymentTerms sets the policy whose payment terms give the paymentDueDate of a bill (the
+// default is domain.DefaultDunningPolicy); it is the policy the dunning uses, so the date the
+// customer sees is the date that makes the bill overdue (plus the grace).
+func (h *REST) WithPaymentTerms(p domain.DunningPolicy) *REST {
+	h.policy = p
+	return h
 }
 
 // Register mounts the routes and a JSON 404 for every other path on mux, each behind the token
@@ -176,7 +186,7 @@ func (h *REST) runBill(w http.ResponseWriter, r *http.Request) {
 	if res.State == domain.RunCreated {
 		status = http.StatusCreated
 	}
-	writeJSON(w, status, fromRun(req.BillingAccount.ID, res))
+	writeJSON(w, status, fromRun(req.BillingAccount.ID, res, h.policy))
 }
 
 // allocatePayments allocates the later payments of one billing account to the bills they name (the
@@ -224,7 +234,7 @@ func (h *REST) listBills(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]billDTO, len(items))
 	for i, b := range items {
-		out[i] = fromBill(b)
+		out[i] = fromBill(b, h.policy)
 	}
 	w.Header().Set("X-Total-Count", strconv.FormatInt(total, 10))
 	writeJSON(w, http.StatusOK, out)
@@ -243,7 +253,7 @@ func (h *REST) getBill(w http.ResponseWriter, r *http.Request) {
 		writeFailure(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, fromBill(b))
+	writeJSON(w, http.StatusOK, fromBill(b, h.policy))
 }
 
 func (h *REST) listCreditNotes(w http.ResponseWriter, r *http.Request) {

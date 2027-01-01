@@ -41,6 +41,10 @@ type Service struct {
 	dun       ports.DunningRepository
 	dunPub    ports.DunningPublisher
 	dunPolicy domain.DunningPolicy
+	dunPage   int
+	// failing counts the passes in a row in which a step of a bill failed (count).
+	failMu  sync.Mutex
+	failing map[string]int
 }
 
 // New returns the service over its repository, transaction manager, charge source, payment source

@@ -3,6 +3,7 @@ package repository_test
 import (
 	"context"
 	"os"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -37,7 +38,7 @@ func newOverdue(t *testing.T, db *gorm.DB, before time.Time, limit int) []domain
 
 func openCases(t *testing.T, db *gorm.DB) []domain.DunningCase {
 	t.Helper()
-	got, err := repository.NewRepo(db).OpenCases(context.Background())
+	got, err := repository.NewRepo(db).OpenCases(context.Background(), "", 100)
 	require.NoError(t, err)
 	return got
 }
@@ -187,13 +188,55 @@ func TestOpenCases_AreTheOverdueRecordsAndTheResolvedOnesThatOweMoneyAgain(t *te
 
 	got := openCases(t, db)
 	require.Len(t, got, 2, "the paid, resolved bill is closed")
-	assert.Equal(t, overdue.ID, got[0].BillID)
-	assert.Equal(t, domain.DunningOverdue, got[0].State)
-	assert.Equal(t, int64(11998), got[0].AmountDue)
-	assert.Equal(t, "EUR", got[0].Currency)
-	assert.Equal(t, overdue.BillDate, got[0].BillDate)
-	assert.Equal(t, reversed.ID, got[1].BillID)
-	assert.Equal(t, domain.DunningResolved, got[1].State, "it owes money again: the plan reopens it")
+	byID := map[string]domain.DunningCase{got[0].BillID: got[0], got[1].BillID: got[1]}
+	assert.Less(t, got[0].BillID, got[1].BillID, "by bill id")
+	assert.Equal(t, domain.DunningOverdue, byID[overdue.ID].State)
+	assert.Equal(t, int64(11998), byID[overdue.ID].AmountDue)
+	assert.Equal(t, "EUR", byID[overdue.ID].Currency)
+	assert.Equal(t, overdue.BillDate, byID[overdue.ID].BillDate)
+	assert.Equal(t, domain.DunningResolved, byID[reversed.ID].State, "it owes money again: the plan reopens it")
+	assert.NotContains(t, byID, paid.ID)
+}
+
+func TestOpenCases_ArePagedByBillIDSoABacklogIsNeverLoadedWhole(t *testing.T) {
+	db := newDB(t)
+	var ids []string
+	for _, period := range []string{"2026-07", "2026-08", "2026-09", "2026-10", "2026-11"} {
+		b := unpaid("c1", period)
+		require.NoError(t, create(t, db, b))
+		require.True(t, start(t, db, domain.DunningCase{DunningRecord: domain.DunningRecord{BillID: b.ID, BillingAccountID: "c1", OverdueAt: t0}}, t0))
+		ids = append(ids, b.ID)
+	}
+	sort.Strings(ids)
+	r := repository.NewRepo(db)
+	var seen []string
+	after := ""
+	pages := 0
+	for {
+		page, err := r.OpenCases(context.Background(), after, 2)
+		require.NoError(t, err)
+		require.LessOrEqual(t, len(page), 2, "a page is bounded by the limit")
+		for _, c := range page {
+			seen = append(seen, c.BillID)
+		}
+		pages++
+		if len(page) < 2 {
+			break
+		}
+		after = page[len(page)-1].BillID
+	}
+	assert.Equal(t, ids, seen, "every case once, in bill id order")
+	assert.Equal(t, 3, pages)
+}
+
+func TestCreateBills_EveryIssuedBillGetsItsCollectionInTheSameTransaction(t *testing.T) {
+	db := newDB(t)
+	a, b := unpaid("c1", "2026-10"), bill("c2", "2026-11", "EUR", uuid.NewString())
+	require.NoError(t, create(t, db, a, b))
+	var withoutCollection int64
+	require.NoError(t, db.Raw(`SELECT count(*) FROM bills b LEFT JOIN bill_collections c ON c.bill_id = b.id WHERE c.bill_id IS NULL`).Scan(&withoutCollection).Error)
+	assert.Zero(t, withoutCollection, "NewOverdue joins bill_collections: a bill without a row would never be chased")
+	assert.Len(t, newOverdue(t, db, t0.Add(time.Hour), 10), 1, "the unpaid bill is found through its collection row")
 }
 
 func TestDunningRepo_FailsOutsideATransactionAndOnABrokenDatabase(t *testing.T) {
@@ -221,7 +264,7 @@ func TestDunningRepo_FailsOutsideATransactionAndOnABrokenDatabase(t *testing.T) 
 	require.NoError(t, db.Exec(`DROP TABLE bill_dunning`).Error)
 	_, err = r.NewOverdue(ctx, t0, 1)
 	assert.Error(t, err)
-	_, err = r.OpenCases(ctx)
+	_, err = r.OpenCases(ctx, "", 1)
 	assert.Error(t, err)
 	_, err = r.GetBill(ctx, b.ID)
 	assert.Error(t, err, "a bill is read with its dunning record")

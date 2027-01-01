@@ -400,7 +400,8 @@ happen only on request, owner decision).
 * **The schedule is a placeholder.** The owner has not decided these numbers (task
   `real-dunning-schedule-owner-decision`); they are settings with marked defaults, validated at start
   (`domain.DunningPolicy`): `DUNNING_PAYMENT_TERMS_DAYS` (14: the due date, TMF678 `paymentDueDate`, is the
-  bill date plus this), `DUNNING_GRACE_DAYS` (3: the bill is overdue this long after its due date; it also
+  bill date plus this; the bill shows it as `paymentDueDate`, from the same setting, so the customer sees the date
+  that makes the bill overdue once the grace has passed), `DUNNING_GRACE_DAYS` (3: the bill is overdue this long after its due date; it also
   outlasts the collection worker's retries, so a bill still being charged is not chased),
   `DUNNING_REMINDER_DAYS` (`3,10`: days after the bill became overdue; `none` for no reminders),
   `DUNNING_SUSPEND_AFTER_DAYS` (30; `0` never asks for a suspension) and `DUNNING_SUSPEND_MIN_AMOUNT` (cents, 0:
@@ -413,8 +414,7 @@ happen only on request, owner decision).
   (bill date + terms + grace, so reminders count from when it really became overdue, not from when a pass
   noticed), `reminders_sent`, `suspension_requested_at`, `resolved_at`. Audited like the other tables.
   Additive: the previous release ignores it.
-* **The worker.** When enabled every replica runs a `DunningWorker`: `Service.DunningPass` records the unpaid
-  bills past `terms + grace` (`NewOverdue`), then works every open case by `DunningPolicy.Plan`: **resolve**
+* **The worker.** When enabled every replica runs a `DunningWorker`: `Service.DunningPass` works every open case by `DunningPolicy.Plan` (read a page of 200 at a time by bill id, so a backlog is never loaded whole), then records the unpaid bills past `terms + grace` (`NewOverdue`, at most one batch per pass, only bills with a `bill_collections` row: `CreateBills` inserts that row in the bill's own transaction and migration 000011 backfilled the old ones, so no issued bill lacks one; a bill recorded by a pass is first worked by the next). The plan: **resolve**
   an overdue bill that owes nothing any more (paid, credited), **reopen** a resolved one that owes money again
   (a payment Account Payment voided or refunded, section 4a), send the **reminder** that is due and ask for the
   **suspension** that is due. A reminder left due by a long pause is sent once, as the latest number, never

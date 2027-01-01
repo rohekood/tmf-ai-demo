@@ -365,7 +365,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	// the API under /tmf-api/ and an unknown one alike, is behind the token check (a 401 without a
 	// valid token, so an unknown path is not a map of the API).
 	mux := http.NewServeMux()
-	handler.NewREST(uc, authn).Register(mux)
+	handler.NewREST(uc, authn).WithPaymentTerms(dunning.policy).Register(mux)
 	probes := health.New(sqlDB.PingContext, sup.Conn).WithConsumers(sup.ConsumersHealthy).Handler()
 	for _, p := range []string{"GET /healthz", "GET /readyz", "GET /health"} {
 		mux.Handle(p, probes)
