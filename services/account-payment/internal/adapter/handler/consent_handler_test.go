@@ -154,15 +154,17 @@ func TestRecordConsentRefusals(t *testing.T) {
 		status int
 		code   string
 	}{
-		"not json":           {"{no", nil, 400, "badRequest"},
-		"unknown field":      {strings.Replace(consentBodyJSON, `"channel"`, `"givenAt":"2020-01-01T00:00:00Z","channel"`, 1), nil, 400, "badRequest"},
-		"no party":           {`{"paymentMethod":{"id":"t"},"consentText":{"id":"v1"},"channel":"web"}`, nil, 400, "badRequest"},
-		"party not customer": {strings.Replace(consentBodyJSON, `"customer"`, `"payer"`, 1), nil, 400, "badRequest"},
-		"no method":          {`{"relatedParty":[{"id":"c","role":"customer"}],"consentText":{"id":"v1"},"channel":"web"}`, nil, 400, "badRequest"},
-		"no text":            {`{"relatedParty":[{"id":"cust-1","role":"customer"}],"paymentMethod":{"id":"t"},"channel":"web"}`, nil, 400, "badRequest"},
-		"invalid":            {consentBodyJSON, domain.ErrInvalid, 400, "badRequest"},
-		"no account":         {consentBodyJSON, domain.ErrUnknownAccount, 422, "unknownAccount"},
-		"storage":            {consentBodyJSON, errors.New("db down"), 500, "internalError"},
+		"not json":                 {"{no", nil, 400, "badRequest"},
+		"unknown field":            {strings.Replace(consentBodyJSON, `"channel"`, `"givenAt":"2020-01-01T00:00:00Z","channel"`, 1), nil, 400, "badRequest"},
+		"no party":                 {`{"paymentMethod":{"id":"t"},"consentText":{"id":"v1"},"channel":"web"}`, nil, 400, "badRequest"},
+		"party not customer":       {strings.Replace(consentBodyJSON, `"customer"`, `"payer"`, 1), nil, 400, "badRequest"},
+		"no method":                {`{"relatedParty":[{"id":"c","role":"customer"}],"consentText":{"id":"v1"},"channel":"web"}`, nil, 400, "badRequest"},
+		"no text":                  {`{"relatedParty":[{"id":"cust-1","role":"customer"}],"paymentMethod":{"id":"t"},"channel":"web"}`, nil, 400, "badRequest"},
+		"invalid":                  {consentBodyJSON, domain.ErrInvalid, 400, "badRequest"},
+		"no account":               {consentBodyJSON, domain.ErrUnknownAccount, 422, "unknownAccount"},
+		"not the account's method": {consentBodyJSON, domain.ErrUnknownPaymentMethod, 422, "unknownPaymentMethod"},
+		"changed while recorded":   {consentBodyJSON, domain.ErrConsentChanged, 409, "consentChanged"},
+		"storage":                  {consentBodyJSON, errors.New("db down"), 500, "internalError"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newConsentFixture(t)

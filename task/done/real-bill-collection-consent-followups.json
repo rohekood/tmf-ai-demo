@@ -1,0 +1,98 @@
+{
+  "title": "Follow-ups from real-bill-collection-consent review",
+  "description": "Non-blocking findings from the review of PR #1030 (task real-bill-collection-consent).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/account-payment, services/billing-invoicing, docs/interfaces",
+  "depends_on": [
+    "real-bill-collection-consent"
+  ],
+  "checklist": [
+    {
+      "step": "docs/interfaces/billing-invoicing.json: the collection.failureReason list (line ~67) names noPaymentMethod, unknownAccount, ... but not the new skipped reasons noConsent, consentWithdrawn, consentAfterBill (nor predatesCollection); add them and say that state skipped carries them",
+      "done": true
+    },
+    {
+      "step": "billIssuedAt (billing's clock, bills.bill_date) is compared with given_at (account-payment's clock): the two services' clocks may differ by seconds, so a bill issued just before a consent could be judged covered. Document the assumed clock sync in both ARCHITECTURE.md files, or decide a tolerance/explicit rule, and pin it with a test",
+      "done": true
+    },
+    {
+      "step": "SaveConsent's read-back of the standing consent fails with a plain 500 when the standing row was withdrawn between the insert and the read (consent.go comment says the caller records again); map gorm.ErrRecordNotFound there to a retry (loop once) so a BFF retry is not shown an error",
+      "done": true
+    },
+    {
+      "step": "A consent can be recorded for any payment method token by a token with paymentconsent:write for the own customer, without Account Payment checking that the method was ever used on that account; harmless for charging (the method on file comes from the account's own payments) but record it as an accepted property or validate it, and say which in the ARCHITECTURE.md",
+      "done": true
+    },
+    {
+      "step": "services/account-payment/internal/core/domain/consent.go: the 'erased' guard is a case-sensitive prefix match (strings.HasPrefix(ref,\"erased\")), broader than the tombstone form erasure writes ('erased:<uuid>'); decide whether to narrow it to 'erased' exactly or 'erased:' prefix so a legitimate PSP token that merely starts with the letters 'erased' is not refused (real token formats such as Stripe pm_/tok_ and Adyen never do), and record the decision",
+      "done": true
+    },
+    {
+      "step": "services/billing-invoicing/cmd/server/collection_test.go: reverting the locked accessors (ap.issued[id], ap.amounts[billID], ap.refused read directly) is NOT caught by -race -count=10 locally, because those reads happen after synchronising HTTP/Eventually steps; the CI-only race came from a late handler still writing. Make the test deterministic: wait until all requests for the bills have settled (or stop the replica) before reading the fake, and add a brief comment, so the accessors are not the only safeguard",
+      "done": true
+    },
+    {
+      "step": "docs/interfaces/account-payment.json (consent route, ~ the unknownPaymentMethod sentence) and services/account-payment/docs/ARCHITECTURE.md 3c: tell a caller what to do on 422 unknownPaymentMethod: the checkout answers 202 and the payment is captured later by the saga, so a caller that records the consent right after placing the order gets 422 because the payment is not there yet; it must record only after the order's payment is done, and may retry a 422 for a short bounded time, then surface it (nothing was stored, a retry is safe)",
+      "done": true
+    },
+    {
+      "step": "Same docs (pulled in from real-bill-collection-consent-followups-followups): state explicitly that a voided or refunded payment still counts as proof of the method (only declined does not), and that the proof is the token on the customer's own account, so a PSP that reused one token across customers would need a provider-side binding (none of the supported providers does)",
+      "done": true
+    },
+    {
+      "step": "Fix the 'payment-done event or order state' wording in docs/interfaces/account-payment.json (consent route) and services/account-payment/docs/ARCHITECTURE.md 3c: name the real signal (a payment with status done on the customer's account via GET paymentManagement/v4/payment; the saga's evt.payment.transaction.authorized is internal, and the order is created after payment so its state is no signal) and keep the bounded-retry advice; same text in both",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T08:19:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Cross-service clock rule: a consent covers a bill only when given at least 10 s (domain.ConsentClockSkew) before billIssuedAt; no clock sync assumed.",
+      "rationale": "Billing's bill_date and Account Payment's given_at are different hosts' clocks. A margin in the not-charging direction guarantees a consent that postdates the bill is never taken for one before it, which is the owner's rule that pre-consent bills are not auto-charged. Cost: a consent in the last 10 s before a bill is consentAfterBill (skipped); rare, as consent is given at checkout. Rejected: comparing on one clock (Billing cannot read the consent; AP only knows Billing's time), a tolerance in the charging direction, and documenting sync only (unenforced). Pinned by TestConsentFor and the usecase skew test."
+    },
+    {
+      "timestamp": "2027-01-01T08:19:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Consent ownership is validated: RecordConsent requires a non-declined payment of the customer's own account with the same token (Repository.HasPaymentMethod); else 422 unknownPaymentMethod.",
+      "rationale": "TMF670 ties a payment method to the party/account it belongs to and TMF676 payments refer to it; a consent for a method not on the account is false evidence and an authorisation gap for a paymentconsent:write token. Consequence: the checkout records the consent after the payment it names (documented in AP ARCHITECTURE.md 3c; no migration needed). Rejected: accepting as a property; counting declined payments (proves nothing, as for the method on file). The internal consent contract stays an extension resource, not claimed as TMF."
+    },
+    {
+      "timestamp": "2027-01-01T08:19:35Z",
+      "recorded_by": "task-worker",
+      "decision": "SaveConsent read-back race: retry the insert once; if the standing consent keeps vanishing answer domain.ErrConsentChanged (409 consentChanged).",
+      "rationale": "A withdrawal between insert and read makes the next insert succeed, so one retry resolves it. The residual case is answered 409 with a retry hint rather than 500. Rejected: an unbounded loop, and a transaction around both steps (would hold the unique-index lock longer for no gain)."
+    },
+    {
+      "timestamp": "2027-01-01T08:19:35Z",
+      "recorded_by": "task-worker",
+      "decision": "The erased guard is narrowed to the exact word 'erased' or the prefix 'erased:' (case sensitive, as erasure writes 'erased:<uuid>').",
+      "rationale": "A legitimate PSP token that merely starts with those letters must not be refused; the tombstone form is the only thing that must never be named. Rejected: keeping the broad prefix, and case-insensitive matching (erasure writes lowercase only)."
+    },
+    {
+      "timestamp": "2027-01-01T08:19:35Z",
+      "recorded_by": "task-worker",
+      "decision": "collection_test: added collectingAP.settle (waits for in-flight handlers) before the reads, plus a dedicated -race test of the accessors under concurrent handler writes.",
+      "rationale": "The locked accessors were the only safeguard and reverting them was not caught. The new test fails under -race when the lock in an accessor is removed (verified by mutation). Rejected: stopping the replica (the tests share it across assertions)."
+    }
+  ],
+  "git": {
+    "branch": "task/real-bill-collection-consent-followups",
+    "pr_number": 1055,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1055",
+    "pushed_at": "2027-01-01T08:20:05Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T10:17:22Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1055",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3 (re-review of round-2 fix). Docs-only delta since the first accepted review (docs/interfaces/account-payment.json, services/account-payment/docs/ARCHITECTURE.md, task JSON). Guidance verified against code: GET /tmf-api/paymentManagement/v4/payment exists (rest_handler.go listPayments); filter is account.id (AccountFilter); payments newest first (created_at DESC, id), offset/limit (default 100, max 500) and X-Result-Count supported; status value is 'done' (domain.PaymentDone) and paymentMethod.id is in the response (paymentOf). The route is open (no token or own-records check; only refund, collection and consent routes are behind tokens), so the BFF can call it; the order-created-after-payment and internal-saga-event claims match the earlier verification. Tests both modules -race -p 1 pass; coverage 100% both; golangci-lint and go vet clean; check-modules-standalone ok; CI all green incl. CI summary. Non-blocking findings tracked in real-bill-collection-consent-followups-followups: docs do not say the list route is open until gap-025, how to get the billing account id, or that a payment voided/refunded before the poll never shows done."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T10:54:33Z",
+    "verdict": "merge",
+    "notes": "Re-ran both modules tests by package (-race -p 1), coverage gates for account-payment and billing-invoicing (100%), golangci-lint, go vet, check-modules-standalone, validate-task-board: all pass. Skimmed full diff. Mutations: removing the ConsentClockSkew margin fails TestConsentFor; removing the requireConsent call in CollectBill fails six usecase tests (pre-consent bills never auto-charged). Reviewer non-blocking findings (list route open today, how to get billing account id, voided/refunded payment never shows done) are acceptable follow-ups, tracked in real-bill-collection-consent-followups-followups. CI at decision time: Go (account-payment), Go (billing-invoicing) and most jobs green; Scripts job fails on External interface doc citations (docs/interfaces/external/wfm.md cites services/appointment/internal/usecase/scheduling.go:290, stale on main after #1046), not caused by this PR; a few Go jobs and CI summary were still pending. Orchestrator must re-check CI before merging."
+  }
+}

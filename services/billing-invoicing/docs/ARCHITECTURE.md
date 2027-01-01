@@ -310,12 +310,16 @@ A bill nobody charges is only a document, so each issued bill is charged through
   `true` or `false` stops the service at start.
 * **Consent: no consent, no charge (`real-bill-collection-consent`).** The call to Account Payment carries
   `billIssuedAt` (the bill's date). Account Payment charges only when the customer agreed to recurring charges
-  with the payment method on file **at or before that time** and has not withdrawn it (its ARCHITECTURE.md section
+  with the payment method on file **at least 10 s before that time (clock skew margin)** and has not withdrawn it (its ARCHITECTURE.md section
   3b); otherwise it answers 409 `noConsent`, `consentWithdrawn` or `consentAfterBill` and captures nothing. Billing
   records that as **`skipped` with that code as `failureReason`** (`CollectionResult.NotCharged`): no charge, visible
   on the bill's `collection`, never retried (a bill issued before the customer agreed is never charged
   automatically, and a withdrawal stops the charge of a bill already issued), and not logged as an error. It is
-  decided by Account Payment, where the money moves, so no caller can skip it; Billing only needs the time. Rejected: a
+  decided by Account Payment, where the money moves, so no caller can skip it; Billing only needs the time.
+  **Clocks**: the time sent is Billing's (`bills.bill_date`), Account Payment compares it with its own clock, and no clock
+  synchronisation is assumed: a consent covers a bill only when given at least 10 s before `billIssuedAt` (Account Payment's
+  ARCHITECTURE.md section 3c, "Two clocks"), so skew never charges a bill on a consent that postdates it. The reasons of a
+  skipped collection (`predatesCollection`, `noConsent`, `consentWithdrawn`, `consentAfterBill`) are listed in the contract's `collection.failureReason`. Rejected: a
   new state `notConsented` (a second migration of the state check for the same meaning as `skipped`) and reading the consent in Billing
   too (two copies of the rule). A later re-queue of a skipped bill is an operator action (`real-recurring-bill-collection-followups`).
 * **The worker.** When enabled, every replica runs a `CollectionWorker` (`BILL_COLLECTION_INTERVAL`, default 15s) that

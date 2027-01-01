@@ -15,7 +15,7 @@ import (
 // never reaches the gateway. Only a bill that was never charged resolves the method and asks the
 // gateway, with the bill's key, which the gateway honours too (a crash between its answer and our
 // row asks again with the same key). It charges only under the customer's consent to recurring
-// charges with that method, given at or before the bill was issued and not withdrawn (section 3c of
+// charges with that method, given at least ConsentClockSkew before the bill was issued and not withdrawn (section 3c of
 // the ARCHITECTURE.md); a replay of a stored payment needs none, it is not a new charge.
 func (u *useCase) CollectBill(ctx context.Context, req domain.CollectRequest) (domain.Payment, bool, error) {
 	if err := req.Validate(); err != nil {

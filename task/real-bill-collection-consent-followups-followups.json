@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from real-bill-collection-consent-followups review",
+  "description": "Non-blocking findings from the review of PR #1055 (task real-bill-collection-consent-followups).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/account-payment, services/self-service",
+  "depends_on": [
+    "real-bill-collection-consent-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Ordering constraint for real-bill-collection-consent-checkout: the checkout is asynchronous (POST /api/orders/checkout answers 202 and Account Payment captures the payment later, from the saga command), so when the bff records the consent right 'after the order is placed' no payment with that token exists yet and RecordConsent answers 422 unknownPaymentMethod (HasPaymentMethod accepts every non-declined payment, but payments are only ever done/declined/voided/refunded, never pending, so there is no half-way state). Amend that task: record the consent only after the payment of the order is observed done (poll GET /tmf-api/paymentManagement/v4/payment?account.id=<billing account id> for a payment with status done and paymentMethod.id equal to the token; payment events are internal saga traffic), retry a 422 unknownPaymentMethod for a short bounded time, and surface a final failure; add a bff test for the ordering and a smoke with the mock gateway",
+      "done": false
+    },
+    {
+      "step": "docs/interfaces/account-payment.json (consent route) and services/account-payment/docs/ARCHITECTURE.md 3c: the poll guidance does not say that GET payment is open today (no token, no own-records check; gap-025-account-payment-api-auth will gate it and then needs a customer/:any read scope for this list), how the caller learns the billing account id (GET account?relatedParty.id=<customer id>), or that a payment voided/refunded before the poll never shows status done (poll for any status except declined, as HasPaymentMethod accepts, or rely on the bounded 422 retry); add these and have the checkout task use the same read",
+      "done": false
+    }
+  ]
+}

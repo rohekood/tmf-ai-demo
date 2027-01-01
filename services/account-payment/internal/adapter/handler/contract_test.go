@@ -63,6 +63,11 @@ func TestContractDocumentsTheRoutes(t *testing.T) {
 		"billIssuedAt", "noConsent", "consentWithdrawn", "consentAfterBill", "skipped"} {
 		assert.Contains(t, collect, decision, "the bill collection's decisions are documented")
 	}
+	assert.Contains(t, collect, "clock-skew margin", "the skew rule between Billing's and this service's clock is documented")
+	record := doc["POST "+ConsentPath].Description
+	for _, decision := range []string{"unknownPaymentMethod", "consentChanged", "erased:<anything>"} {
+		assert.Contains(t, record, decision, "the consent record's refusals are documented")
+	}
 	for _, route := range []string{"POST " + ConsentPath, "GET " + ConsentPath, "GET " + ConsentPath + "/{id}", "POST " + ConsentPath + "/{id}/withdraw"} {
 		for _, decision := range []string{ScopeConsentRead, ScopeConsentReadAny, ScopeConsentWrite, ScopeConsentWriteAny, "401", "403", "insufficient_scope", "audit user"} {
 			assert.Contains(t, doc[route].Description, decision, route+" documents its scopes")

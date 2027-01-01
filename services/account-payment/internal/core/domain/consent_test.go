@@ -40,6 +40,11 @@ func TestConsentRequestValidate(t *testing.T) {
 	r := ok
 	r.OrderID = ""
 	assert.NoError(t, r.Validate(), "a consent outside an order")
+	for _, token := range []string{"erasedtoken", "erased_1", "erasedX", "Erased:tok_1", "pm_erased"} {
+		r := ok
+		r.PaymentMethodRef = token
+		assert.NoError(t, r.Validate(), token+": only the form erasure writes is refused")
+	}
 }
 
 func TestNewConsentIsActiveAndStoredPrecision(t *testing.T) {
@@ -61,7 +66,11 @@ func TestConsentFor(t *testing.T) {
 	}{
 		"none":                      {nil, ErrNoConsent},
 		"standing before the bill":  {[]Consent{standing}, nil},
-		"given at the issue time":   {[]Consent{{GivenAt: issued}}, nil},
+		"exactly the margin before": {[]Consent{{GivenAt: issued.Add(-ConsentClockSkew)}}, nil},
+		// A consent given after the bill by the other clock's skew must never cover it.
+		"just inside the margin":    {[]Consent{{GivenAt: issued.Add(-ConsentClockSkew + time.Nanosecond)}}, ErrConsentAfterBill},
+		"given at the issue time":   {[]Consent{{GivenAt: issued}}, ErrConsentAfterBill},
+		"a second after the bill":   {[]Consent{{GivenAt: issued.Add(time.Second)}}, ErrConsentAfterBill},
 		"withdrawn":                 {[]Consent{withdrawn}, ErrConsentWithdrawn},
 		"only after the bill":       {[]Consent{late}, ErrConsentAfterBill},
 		"withdrawn and one after":   {[]Consent{withdrawn, late}, ErrConsentWithdrawn},

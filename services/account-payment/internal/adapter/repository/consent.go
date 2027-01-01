@@ -22,10 +22,26 @@ func (row ConsentTable) domain() domain.Consent {
 		GivenAt: row.GivenAt.UTC(), WithdrawnAt: withdrawn}
 }
 
+// saveConsentAttempts is how often SaveConsent inserts and reads back before it gives up: a standing
+// consent withdrawn between the two steps makes the next insert succeed, so a second attempt decides.
+const saveConsentAttempts = 2
+
 // SaveConsent inserts the consent; the unique index of the standing agreements (account, method, text
 // version, order) turns a repeat of a consent that still stands into a no-op, and the standing one is
-// read back and returned instead.
+// read back and returned instead. When the standing one was withdrawn between the insert and the read
+// the insert is tried again once (it now succeeds); a consent that keeps vanishing is
+// domain.ErrConsentChanged, an answer the caller can retry, not an internal error.
 func (r *postgresRepo) SaveConsent(ctx context.Context, c domain.Consent) (domain.Consent, bool, error) {
+	for range saveConsentAttempts {
+		stored, created, err := r.saveConsentOnce(ctx, c)
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return stored, created, err
+		}
+	}
+	return domain.Consent{}, false, domain.ErrConsentChanged
+}
+
+func (r *postgresRepo) saveConsentOnce(ctx context.Context, c domain.Consent) (domain.Consent, bool, error) {
 	row := ConsentTable{ID: c.ID, AccountID: c.AccountID, PaymentMethodRef: c.PaymentMethodRef, TextVersion: c.TextVersion,
 		Channel: c.Channel, OrderID: c.OrderID, GivenAt: c.GivenAt, CreatedAt: c.GivenAt, UpdatedAt: c.GivenAt}
 	var inserted bool
@@ -47,8 +63,10 @@ func (r *postgresRepo) SaveConsent(ctx context.Context, c domain.Consent) (domai
 	var existing ConsentTable
 	err = r.conn(ctx).Where(`account_id = ? AND payment_method_ref = ? AND text_version = ? AND order_id = ? AND withdrawn_at IS NULL`,
 		c.AccountID, c.PaymentMethodRef, c.TextVersion, c.OrderID).First(&existing).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return domain.Consent{}, false, err
+	}
 	if err != nil {
-		// The standing consent was withdrawn between the insert and this read: the caller records again.
 		return domain.Consent{}, false, fmt.Errorf("db read standing consent failed: %w", err)
 	}
 	return existing.domain(), false, nil
@@ -112,4 +130,18 @@ func consentsOf(rows []ConsentTable) []domain.Consent {
 		out[i] = row.domain()
 	}
 	return out
+}
+
+// HasPaymentMethod reports whether the account paid with the method: one of its payments the gateway
+// did not decline carries the token (the proof that the method is the customer's own and on this
+// account).
+func (r *postgresRepo) HasPaymentMethod(ctx context.Context, accountID, paymentMethodRef string) (bool, error) {
+	var n int64
+	err := r.conn(ctx).Model(&PaymentTable{}).
+		Where("account_id = ? AND payment_method_id = ? AND status <> ?", accountID, paymentMethodRef, domain.PaymentDeclined).
+		Limit(1).Count(&n).Error
+	if err != nil {
+		return false, fmt.Errorf("db check payment method failed: %w", err)
+	}
+	return n > 0, nil
 }
