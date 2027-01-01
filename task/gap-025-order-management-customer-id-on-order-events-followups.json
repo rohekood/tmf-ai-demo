@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T21:41:03Z",
@@ -25,5 +25,11 @@
       "decision": "Added customerId to the cancelled, held and reviewed payload descriptions in the pocv architecture doc (line 281, where the cancelled payload now sits) and the order-management test comments; in the pocv handler comments for HandleOrderHeld/HandleOrderReviewed, added customerId and said pocv reads only sagaId/orderId (ignores customerId). Comment/doc-only change, no code behaviour, so no new tests.",
       "rationale": "TMF622 order events carry the order's resource reference and the event payload describes the order, so the customer belongs in the documented payload; docs/interfaces/order-management.json already lists customerId on all three events. Rejected making pocv read customerId: it would be unused. Edits in services/pocv are limited to comments/docs."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-order-management-customer-id-on-order-events-followups",
+    "pr_number": 1236,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1236",
+    "pushed_at": "2027-01-01T21:41:28Z"
+  }
 }
