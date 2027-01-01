@@ -92,5 +92,10 @@
       }
     ],
     "notes": "Tests by package pass (cmd/server needed a rerun after a RabbitMQ container start timeout), 100% coverage every package, lint/vet/fmt/standalone/citations/rabbitmq sync clean. Mutation: scrubbing the wrong customer id in the outbox scrub fails TestEraseCustomer_AnonymisesTheDecompositionsRedactsTheAuditScrubsTheOutboxAndConfirms. merge-tree against PR 1065, 1086, 1085, 1081, 1083 is clean."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T13:17:45Z",
+    "verdict": "merge",
+    "notes": "Re-ran scripts/coverage-gate.sh go for services/order-decomposition: one clean run, 100.0%. go test -count=1 ./... per package all ok (with TESTCONTAINERS_HOST_OVERRIDE), golangci-lint 0 issues, check-modules-standalone and check-external-doc-citations (253) ok. Skimmed the full diff. Migrations vs MIGRATIONS.md s.1/s.3: 000006 adds a table and 000007 adds functions in the audit schema, nothing the previous release reads or writes, so running old pods stay correct on the new schema (expand-safe); a fresh start of the old image on a version-7 database fails with 'no migration found' as s.1 states for every migration, the generic rollback limit, not specific to this PR. Versions 000006/7 follow main's highest 000005, both up and down present, lock_timeout set, lossy down commented. Old code never touches the new objects, expand-safe. Followups task has the canonical-id ordering and docs/test items and the canonical-customer-id task exists; consumer is off by default. Own mutation: inverting the SiteID strip filter in erase.go fails TestEraseCustomer_AnonymisesTheDecompositions... and TestEraseCustomer_OddServiceOrdersAreAnonymisedAsFarAsTheyGo; reverted."
   }
 }
