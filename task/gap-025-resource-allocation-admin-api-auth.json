@@ -30,5 +30,11 @@
       "rationale": "TMF685 has no administration API of its own; TMF652/685 leave authorisation to the operator, so least privilege applies: the list is a read (operators hold resourcepool:read:any, no service credential does), and requiring manage for it would stop read-only operators from auditing pool state. Rejected: a new scope (nothing distinguishes it from read) and moving the list to manage (over-restricts reads)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-resource-allocation-admin-api-auth",
+    "pr_number": 1024,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1024",
+    "pushed_at": "2027-01-01T02:17:08Z"
+  }
 }
