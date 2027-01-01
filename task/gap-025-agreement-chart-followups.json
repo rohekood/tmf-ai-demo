@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-agreement-chart",
   "description": "Items left out of PR for gap-025-agreement-chart because they depend on other tasks or touch other charts.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "releases/charts",
   "depends_on": [
@@ -9,18 +9,26 @@
   ],
   "checklist": [
     {
-      "step": "When the BFF calls agreement (gap-025-agreement-read-api-auth item 3), add an opt-in networkPolicy.ingress.bffPods peer to releases/charts/agreement (as order-management has), the bff chart's AGREEMENT_URL env and umbrella/check-helm-charts.sh assertions; the bff chart is not touched by gap-025-agreement-chart",
-      "done": false
+      "step": "MOVED to gap-025-agreement-chart-auth-wiring: When the BFF calls agreement (gap-025-agreement-read-api-auth item 3), add an opt-in networkPolicy.ingress.bffPods peer to releases/charts/agreement (as order-management has), the bff chart's AGREEMENT_URL env and umbrella/check-helm-charts.sh assertions; the bff chart is not touched by gap-025-agreement-chart",
+      "done": true
     },
     {
-      "step": "When gap-025-agreement-read-api-auth lands, wire AUTH_ISSUER_URL, AUTH_AUDIENCE and CUSTOMER_ID_CLAIM_KEY (and APP_ENV if read) in releases/charts/agreement, the HTTPS 443 egress for the issuer's JWKS, an umbrella auth guard like rating's and check-helm-charts.sh cases; update values.yaml and the umbrella comment that say the API is unauthenticated",
-      "done": false
+      "step": "MOVED to gap-025-agreement-chart-auth-wiring: When gap-025-agreement-read-api-auth lands, wire AUTH_ISSUER_URL, AUTH_AUDIENCE and CUSTOMER_ID_CLAIM_KEY (and APP_ENV if read) in releases/charts/agreement, the HTTPS 443 egress for the issuer's JWKS, an umbrella auth guard like rating's and check-helm-charts.sh cases; update values.yaml and the umbrella comment that say the API is unauthenticated",
+      "done": true
     },
     {
-      "step": "Close raise-gitops-agreement-deployment-items or raise-gitops-agreement-chart-items as a duplicate of the other (overlapping scope)",
-      "done": false
+      "step": "MOVED to gap-025-agreement-duplicate-gitops-task: Close raise-gitops-agreement-deployment-items or raise-gitops-agreement-chart-items as a duplicate of the other (overlapping scope)",
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T23:39:41Z",
+      "recorded_by": "task-worker",
+      "decision": "No chart change in this task: items 1 and 2 are handed off to a new task depending on gap-025-agreement-read-api-auth, item 3 to its own task.",
+      "rationale": "Items 1 and 2 wire a BFF caller and auth env that do not exist yet (read-api-auth is open); adding values now would be untestable dead config and would be rewritten by that task. Item 3 closes a task, which a worker never does, and the target task is on open PR #1223. Rejected: editing either gitops raise task here (another task's checklist)."
+    }
+  ],
+  "stage": "implementing"
 }

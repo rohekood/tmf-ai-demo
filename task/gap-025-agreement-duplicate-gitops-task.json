@@ -1,0 +1,16 @@
+{
+  "title": "Close the duplicate Agreement gitops raise task",
+  "description": "Follow-up of gap-025-agreement-chart-followups item 3, carried here verbatim. Closing a task is a reviewer action (a worker never closes) and raise-gitops-agreement-deployment-items is on an open PR (#1223), so the closure was not done in that task. raise-gitops-agreement-chart-items-followups says it overlaps the other and that each fact is delivered once and the others closed by linking the same gitops PR.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "releases/charts",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Close raise-gitops-agreement-deployment-items or raise-gitops-agreement-chart-items as a duplicate of the other (overlapping scope)",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
