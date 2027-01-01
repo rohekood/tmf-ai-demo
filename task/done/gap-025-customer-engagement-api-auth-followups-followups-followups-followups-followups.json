@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-customer-engagement-api-auth-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of gap-025-customer-engagement-api-auth-followups-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1014), all about services/customer-engagement/docs/ARCHITECTURE.md section 8.1.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/customer-engagement",
   "depends_on": [
@@ -70,17 +70,10 @@
     "pushed_at": "2027-01-01T04:19:44Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T04:49:29Z",
+    "reviewed_at": "2027-01-01T05:45:10Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1037",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "pr-decision: the script's final 'balance = ledger sum' check (ARCHITECTURE.md section 8.1 step 4) is new in this PR, is described in the doc as aborting the script, and no test pins it (mutation to IF false THEN passes all TestRunbook81_*). A cheap test exists (test-only trigger on loyalty_accounts). Fixing here, not as a follow-up.",
-        "file": "services/customer-engagement/docs/ARCHITECTURE.md",
-        "line": 713
-      }
-    ],
-    "notes": "Overridden by pr-decision: tests, coverage 100%, lint, vet and standalone modules re-run and pass; ExpirePoints poison-lot path confirmed pre-existing (only Redeem lowers remaining; Expire and Reverse zero it) and item 6 tick honest. Overridden only because the runbook's own safety assertion is untested in a PR whose point is a tested runbook. Follow-up items 1 and 3 remain in the follow-up task."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1. TestRunbook81_FixScriptRefusesABalanceThatIsNotTheLedgerSum: mutation IF bal <> led -> IF false makes it fail ('An error is expected but got nil'); each test uses its own CREATE DATABASE (newDatabaseURL, dropped WITH FORCE in cleanup), so the test-only trigger cannot leak; -count=5 of TestRunbook81 passes. Per-package tests with -race -p 1 pass, coverage gate 100%, golangci-lint 0 issues, go vet clean, check-modules-standalone ok. Non-blocking: the sum(remaining) check and the no-account-row check of the script are also untested (mutations survive); filed in the open follow-ups task. CI run 53091741161 on 2ec026ce was still queued (runner backlog, never started) after 45 minutes, so CI is NOT confirmed for this head."
+  }
 }

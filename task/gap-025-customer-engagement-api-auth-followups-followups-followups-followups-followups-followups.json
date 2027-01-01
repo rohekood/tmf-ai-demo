@@ -15,6 +15,10 @@
     {
       "step": "runbookBlocks (runbook_8_1_test.go) takes the two sql blocks by position (blocks[0] the fix script, blocks[1] the recovery) and requires exactly 2 in section 8.1: a third sql block added for another purpose fails the test loudly with a misleading message. Select the blocks by content (the one containing ':end_cmd;' and the one containing 'schema_migrations') and require each exactly once, so documentation blocks can be added",
       "done": false
+    },
+    {
+      "step": "Two more checks of the 8.1 fix script are untested (mutations pass every TestRunbook81_*): step 4 'IF rem <> want THEN' (sum(remaining) check) and step 3 'the customer has no loyalty account row to update' (count < 1). Add a case each, like the balance = ledger one (for example a test-only trigger on loyalty_transactions that changes remaining, and a database with no account row for the customer)",
+      "done": false
     }
   ]
 }
