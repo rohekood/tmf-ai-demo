@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Smoke run for held|referred passed, all three screenshots inspected; assertions mutation-tested (changing the 'Nothing has been reserved or charged' copy fails both notice scenarios). Full smoke twice: run 1 failed once in the pre-existing 'checkout' scenario (test card group), run 2 passed. statuses option defaults to 200 so existing scenarios are unchanged. No other task checklist edited. Non-blocking findings tracked in real-credit-bureau-port-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:07:32Z",
+    "verdict": "merge",
+    "notes": "Read the run.mjs diff (three new smoke scenarios; statuses option defaults to 200 so existing scenarios unchanged). Re-ran SMOKE_ONLY='held|referred' node smoke/run.mjs: 3 scenarios ok, smoke passed; viewed all three screenshots (warning HELD badge, under-review notice with plain-words reasons and order id, no failure alert, no raw codes). yarn lint and tsc -b clean; validate-task-board clean (1166 files). Diff since 51ca5e6d is task JSON only. No other task checklist edited; follow-up task real-credit-bureau-port-followups-followups-followups exists with 3 items (incl. the checkout flake)."
   }
 }
