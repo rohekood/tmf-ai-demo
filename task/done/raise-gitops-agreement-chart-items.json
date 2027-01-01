@@ -60,5 +60,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Board-only PR, CI not awaited per orchestrator. Six items verbatim with only the MOVED prefix, carried verbatim and unticked in the follow-up with corrections as separate items; decisions append-only; only this task's two files changed. Decision claims verified on tmf-gitops main (no agreement manifests; enable-agreement from merged PR #31; tmf.yaml lists; erasure Secret and expectedServices) and against definitions.json and the chart (env.secretName, env.erasure, appEnv, privacy.events). One non-blocking finding (expectedServices) added to the follow-up."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:22:10Z",
+    "verdict": "merge",
+    "notes": "Board-only PR. Re-checked: six items verbatim vs origin/main with only the MOVED prefix (scripted compare); follow-up carries all six verbatim and unticked, corrections as separate items; decisions append-only (original entry unchanged, 3 of 3 prior preserved across commits). Verified on tmf-gitops origin/main: no agreement manifests exist, enable-agreement from merged PR #31 folds this task, its description states agreement-secrets, customer-management-erasure and the tmf.yaml lists; definitions.json has the erasure queue the corrections name; chart values have secretName/erasure/appEnv. Items ticked as hand-off per board practice; follow-up carries them unticked and a decision records it. Diff holds only this task's files; validate_tasks.py passes (1199 files)."
   }
 }
