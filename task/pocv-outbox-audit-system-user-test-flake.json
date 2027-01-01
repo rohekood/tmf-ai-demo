@@ -1,0 +1,36 @@
+{
+  "title": "Fix the TestOutboxWorker_AuditsTheSystemUser CI flake (reaper race on first container start)",
+  "description": "TestOutboxWorker_AuditsTheSystemUser failed in CI on unrelated PRs #1136 (run 53171291561) and #1147 (run 53175954362), in ~0.6s with 'get logs: ... can not get logs from container which is dead or marked for removal'. Root cause: the test is not at fault. The full message is 'cannot start postgres: run postgres: generic container: create container: reaper: from container ...: wait for reaper ...: unexpected container status \"removing\"'. testcontainers-go shares one Ryuk reaper container across every package of one `go test ./...` session; the worker package's first container start (this test, first alphabetically) finds the previous package's reaper still being removed. The next start in the same package succeeded. Fix is test-only: retry the container start when (and only when) it fails with that reaper race, with no sleeps. The assertion on the audited system user is unchanged. Kept out of outbox_worker.go/outbox_worker_erasure_test.go (PR #1107) and out of pkg/. The same race can hit every other testcontainers start; that is a follow-up (pocv-container-start-reaper-race-rollout).",
+  "status": "inprogress",
+  "stage": "implementing",
+  "milestone": "M5",
+  "area": "services/pocv",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Root cause found from the CI logs: reaper 'removing' race on the package's first container start, recorded in the description",
+      "done": true
+    },
+    {
+      "step": "startPostgres retries the start on the reaper race only (container_retry_test.go retryReaperRace, bounded, no sleeps); the audit assertion is untouched",
+      "done": true
+    },
+    {
+      "step": "Regression check: TestRetryReaperRace feeds the exact CI error and fails if the retry is removed (recovers after race; gives up after the attempts; does not retry other errors)",
+      "done": true
+    },
+    {
+      "step": "services/pocv lint (golangci-lint, gofmt, go vet) clean; pocv coverage gate stays 100% (CI 'Go (services/pocv)' job; containers cannot start locally because of a keyring quota error)",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T20:16:58Z",
+      "recorded_by": "task-worker",
+      "decision": "Retry the container start locally in the worker test helper (max 3 attempts, only for the reaper 'removing' error) instead of disabling Ryuk or editing shared helpers.",
+      "rationale": "Disabling Ryuk (TESTCONTAINERS_RYUK_DISABLED) would leak containers on a crashed run and changes the whole CI environment; a sleep would be non-deterministic; pkg/ is owned by other in-flight work. A bounded retry on one precise error keeps the test deterministic and the assertion strict."
+    }
+  ],
+  "questions": []
+}

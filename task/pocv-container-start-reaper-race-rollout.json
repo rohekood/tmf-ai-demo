@@ -1,0 +1,26 @@
+{
+  "title": "Roll the reaper-race start retry out to the other pocv and repo testcontainers starts",
+  "description": "Split from pocv-outbox-audit-system-user-test-flake. The testcontainers-go Ryuk reaper is shared across packages of one `go test ./...`; the first container start of a package can fail with 'wait for reaper ...: unexpected container status \"removing\"' while the previous package's reaper is being removed. The fix there is local to services/pocv/internal/adapter/worker (retryReaperRace). Every other container start (other pocv packages, other services) has the same exposure. Preferred: one shared helper in pkg/ (a sharedAreas path: needs its own non-parallel PR, and check PR #1132 which owns the container helpers) and then roll out.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/pocv, pkg",
+  "depends_on": [
+    "pocv-outbox-audit-system-user-test-flake"
+  ],
+  "checklist": [
+    {
+      "step": "Decide and record: shared helper in pkg/ versus per-service copies",
+      "done": false
+    },
+    {
+      "step": "Apply it to the pocv packages that start containers (cmd/mock-billing, adapter/handler, adapter/repository, app, infrastructure/postgres) with a test using the CI error text",
+      "done": false
+    },
+    {
+      "step": "Other services: one task per service if the shared helper lands",
+      "done": false
+    }
+  ],
+  "decisions": [],
+  "questions": []
+}
