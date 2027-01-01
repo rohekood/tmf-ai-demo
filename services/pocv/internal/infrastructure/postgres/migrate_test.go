@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -741,19 +742,61 @@ func releaseNoteSQL(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, after, ok := strings.Cut(string(b), "### Re-running the cleanup")
-	if !ok {
-		t.Fatal("release notes lack the 'Re-running the cleanup' section")
+	stmt, err := cleanupSQLFromNotes(string(b))
+	if err != nil {
+		t.Fatal(err)
 	}
-	_, block, ok := strings.Cut(after, "```sql\n")
+	return stmt
+}
+
+// cleanupSQLFromNotes extracts the first ```sql block of the "Re-running the cleanup"
+// section, bounded by the next heading so a later section's block is never picked.
+func cleanupSQLFromNotes(doc string) (string, error) {
+	_, section, ok := strings.Cut(doc, "### Re-running the cleanup")
 	if !ok {
-		t.Fatal("release notes lack the sql block")
+		return "", errors.New("release notes lack the 'Re-running the cleanup' section")
+	}
+	if i := strings.Index(section, "\n#"); i >= 0 {
+		section = section[:i]
+	}
+	_, block, ok := strings.Cut(section, "```sql\n")
+	if !ok {
+		return "", errors.New("the 'Re-running the cleanup' section lacks the sql block")
 	}
 	stmt, _, ok := strings.Cut(block, "```")
 	if !ok {
-		t.Fatal("unterminated sql block")
+		return "", errors.New("unterminated sql block")
 	}
-	return stmt
+	return stmt, nil
+}
+
+// TestCleanupSQLFromNotes pins the section bound: a sql block in a later section must
+// not be picked when the cleanup section lost its own block, and the first block wins
+// inside the section.
+func TestCleanupSQLFromNotes(t *testing.T) {
+	const head = "## X\n\n### Re-running the cleanup\n\ntext\n\n"
+	cases := []struct {
+		name, doc, want, wantErr string
+	}{
+		{"own block", head + "```sql\nSELECT 1;\n```\n\n### Next\n\n```sql\nSELECT 2;\n```\n", "SELECT 1;\n", ""},
+		{"later section block ignored", head + "no block\n\n### Next\n\n```sql\nSELECT 2;\n```\n", "", "lacks the sql block"},
+		{"no section", "## X\n```sql\nSELECT 2;\n```\n", "", "lack the 'Re-running"},
+		{"unterminated", head + "```sql\nSELECT 1;\n", "", "unterminated"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := cleanupSQLFromNotes(c.doc)
+			if c.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), c.wantErr) {
+					t.Fatalf("err = %v, want containing %q", err, c.wantErr)
+				}
+				return
+			}
+			if err != nil || got != c.want {
+				t.Fatalf("got %q, %v; want %q", got, err, c.want)
+			}
+		})
+	}
 }
 
 // TestReleaseNoteCleanupMatchesMigration000014 runs the operator snippet from the release

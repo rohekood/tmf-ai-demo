@@ -23,12 +23,12 @@ situations:
   roster with `Technicians` and offers a slot when at least one technician can take it and holds
   no appointment of the platform in it.
 * **Booking, reschedule and reassignment** (`Book`, `services/appointment/internal/usecase/scheduling.go:195`;
-  `moveTo`, `services/appointment/internal/usecase/scheduling.go:386`; `AssignTechnician`,
-  `services/appointment/internal/usecase/scheduling.go:443`): the technician is read again with
+  `moveTo`, `services/appointment/internal/usecase/scheduling.go:393`; `AssignTechnician`,
+  `services/appointment/internal/usecase/scheduling.go:450`): the technician is read again with
   `TechnicianForBooking` just before the change commits, then the work order is handed over with
   `Dispatch` inside the same database transaction (`services/appointment/internal/usecase/scheduling.go:230`).
 * **Cancellation** (`Cancel`, `services/appointment/internal/usecase/scheduling.go:254`): `CancelDispatch`
-  withdraws the work order in the cancel transaction (`CancelDispatch`, `services/appointment/internal/usecase/scheduling.go:290`).
+  withdraws the work order in the cancel transaction (`CancelDispatch`, `services/appointment/internal/usecase/scheduling.go:294`).
 * **Status** (inbound): the WFM tells the platform that a visit started or finished, section 2.6.
 
 The platform keeps its own booking record, the guard against a technician being booked twice in a
@@ -97,7 +97,7 @@ booked, rescheduled or its technician changed, before the platform's transaction
 failure undoes the change.
 
 Request (`DispatchRequest`, `services/appointment/internal/core/ports/ports.go:104`, built by `dispatchOf`,
-`services/appointment/internal/usecase/scheduling.go:564`):
+`services/appointment/internal/usecase/scheduling.go:571`):
 
 | Field | Type | Required | Constraint |
 |---|---|---|---|
@@ -134,7 +134,7 @@ The provider reports what happens in the field by calling the platform, not the 
 `Content-Type: application/merge-patch+json` and the body `{"state": "inProgress"}` when the
 technician has started the visit, then `{"state": "completed"}` when it is done. The handler is
 `services/appointment/internal/adapter/handler/handler.go:381` (`ChangeWorkOrderState`), the use case
-`ChangeWorkOrderState` (`services/appointment/internal/usecase/scheduling.go:660`). Rules, from `Transition`
+`ChangeWorkOrderState` (`services/appointment/internal/usecase/scheduling.go:667`). Rules, from `Transition`
 (`Transition`, `services/appointment/internal/core/domain/domain.go:135`):
 
 * A visit starts before it is completed: `completed` on a work order that is not `inProgress` is a
@@ -216,7 +216,7 @@ The platform needs, and recommends as the contract of an adapter:
   (`appointmentTimeout`, `services/self-service/bff/internal/transport/http/me_appointment_handlers.go:25`).
 * **Ceiling in the use case:** the platform does not rely on the adapter for that bound. Every
   `Dispatch` and `CancelDispatch` made inside a transaction (`boundedWFM`,
-  `services/appointment/internal/usecase/scheduling.go:447`; used by `dispatch` and `cancelDispatch`
+  `services/appointment/internal/usecase/scheduling.go:523`; used by `dispatch` and `cancelDispatch`
   in `Book`, `Cancel`, `moveTo` and `AssignTechnician`) runs under a context with a deadline,
   5 seconds by default (`DefaultWorkforceTimeout`, `services/appointment/internal/usecase/scheduling.go:61`),
   set with `APPOINTMENT_WFM_TIMEOUT` (a positive Go duration such as `3s`; anything else stops the
