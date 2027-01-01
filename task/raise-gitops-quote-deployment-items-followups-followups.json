@@ -23,6 +23,10 @@
     {
       "step": "Correction to item 1: cite the tmf-gitops PR that delivers enable-quote (PR #31 only added its board task; the manifests are not yet on tmf-gitops main)",
       "done": false
+    },
+    {
+      "step": "Resolve the quote erasure env key mismatch: releases/charts/quote uses env.erasureRefKey.* while the other charts and tmf-gitops enable-quote use env.erasure.*; align the chart (or the enable-quote values) and bump the chart version. The description of this task says it is tracked on raise-gitops-quote-erasure-items-followups, but that task does not exist and raise-gitops-quote-erasure-items does not mention it, so this item is its only tracking",
+      "done": false
     }
   ],
   "decisions": [
