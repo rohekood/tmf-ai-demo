@@ -256,7 +256,14 @@ database) answers the same GIS query and replaces `mock-gis`: never enable both 
   from `services/pocv/Dockerfile` with `CMD_PATH=./cmd/mock-billing/main.go`), as in `docker-compose.yml`.
   CI publishes both from `.github/workflows/mock-providers-ci.yml` (reusing `_service-ci-template.yml` with its
   `build_args` input); tags follow `mock-gis-v<semver>` / `mock-billing-v<semver>` plus `latest`. GitOps overrides
-  `image.tag` per release.
+  `image.tag` per release. Pull requests build both images without pushing (`push: false`), so a broken Dockerfile or
+  `CMD_PATH` fails before merge.
+- Releasing after a non-mock change: a release is cut only when a commit touches `services/*/cmd/mock-*/`
+  (`semantic-release-monorepo` scopes to the service path). A change to `services/qualification/Dockerfile`,
+  `services/pocv/Dockerfile`, their `go.mod`/`go.sum` or `pkg/**` runs the workflow but releases nothing, so the
+  published image stays stale. To ship it, run the "Mock providers CI/CD" workflow on `main` with `workflow_dispatch`
+  (Actions tab or `gh workflow run mock-providers-ci.yml --ref main`): it force-cuts a patch tag
+  (`mock-gis-v<x.y.z+1>`, `mock-billing-v<x.y.z+1>`), builds and pushes both images, then bump `image.tag` in GitOps.
 - Env: only `RABBITMQ_URL`, from `tmf-secrets` key `RABBITMQ_URL` like the other consumers.
 - Restarts: the mocks fail fast on connection loss: they do not reconnect in-process, they exit 1
   (`mock-gis` after a 2s pause, so an outage does not spin) and rely on being

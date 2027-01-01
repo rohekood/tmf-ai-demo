@@ -5,6 +5,14 @@ name: Mock providers CI/CD
 # (releases/charts/mock-*) deploy. Each is the qualification / pocv Dockerfile built with
 # CMD_PATH pointing at the mock binary. (There is no mock-inventory any more:
 # services/resource-allocation answers the inventory RPCs.)
+#
+# On pull_request the images are built (so a broken Dockerfile or CMD_PATH fails before merge) but
+# never pushed or released: the template skips the registry login and sets push: false.
+#
+# Releases: semantic-release-monorepo only cuts a version when a commit touches the service_path
+# (services/*/cmd/mock-*/). A change to the Dockerfile, go.mod/go.sum or pkg/** runs this workflow
+# but releases nothing; run it with workflow_dispatch on main to force a patch release (see
+# releases/README.md).
 'on':
   workflow_dispatch:
   push:
@@ -13,6 +21,19 @@ name: Mock providers CI/CD
       - 'feature/**'
       - 'feat/**'
       - 'fix/**'
+    paths:
+      - 'services/qualification/cmd/mock-gis/**'
+      - 'services/qualification/Dockerfile'
+      - 'services/qualification/go.mod'
+      - 'services/qualification/go.sum'
+      - 'services/pocv/cmd/mock-billing/**'
+      - 'services/pocv/Dockerfile'
+      - 'services/pocv/go.mod'
+      - 'services/pocv/go.sum'
+      - 'pkg/**'
+      - '.github/workflows/mock-providers-ci.yml'
+      - '.github/workflows/_service-ci-template.yml'
+  pull_request:
     paths:
       - 'services/qualification/cmd/mock-gis/**'
       - 'services/qualification/Dockerfile'

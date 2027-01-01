@@ -1,0 +1,62 @@
+{
+  "title": "Follow-ups from gap-028-mock-images-ci review",
+  "description": "Non-blocking findings from the review of gap-028-mock-images-ci (PR https://github.com/rohekood/tmf-ai-demo/pull/1078).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": ".github/workflows",
+  "depends_on": [
+    "gap-028-mock-images-ci"
+  ],
+  "checklist": [
+    {
+      "step": "Build both mock images in PR CI without publishing: add a pull_request path (e.g. a docker build job in ci.yml or a push:false input on _service-ci-template.yml) so a change to the mock Dockerfiles/CMD_PATH is caught before merge; today only push to main/feature/feat/fix branches runs mock-providers-ci.yml, and it pushes to ghcr.",
+      "done": true
+    },
+    {
+      "step": "Releases of mock-gis/mock-billing are cut only when a commit touches services/*/cmd/mock-*/ (semantic-release-monorepo scopes to service_path); changes to the Dockerfile, go.mod/go.sum or pkg/** trigger the workflow but release nothing, so the published image goes stale. Decide and document (or adjust) how those changes reach a new image, e.g. a workflow_dispatch note in releases/README.md.",
+      "done": true
+    },
+    {
+      "step": "Pin the actions used by _service-ci-template.yml (checkout, docker/*, cycjimmy/semantic-release-action) by commit SHA if the project wants SHA pins; they are referenced by tag today (pre-existing, no repo policy found).",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T15:08:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Pin the six third-party actions in _service-ci-template.yml by commit SHA with a version comment.",
+      "rationale": "ci.yml already pins actions/checkout, setup-go, setup-node, golangci-lint-action and setup-helm by SHA with '# vX' comments, so SHA pinning is the project practice; the template was the outlier. Rejected leaving tags: mutable tags on a workflow that holds packages:write."
+    },
+    {
+      "timestamp": "2027-01-01T15:08:13Z",
+      "recorded_by": "task-worker",
+      "decision": "PR build via a pull_request trigger on mock-providers-ci.yml with the same paths; the shared template skips ghcr login and sets push:false when event_name is pull_request.",
+      "rationale": "Smallest change, no new input, no other caller has a pull_request trigger so they are unaffected. Rejected a job in ci.yml (PR #1084 edits ci.yml, and it would duplicate the build args). Both platforms are still built so arm64 breakage is caught."
+    },
+    {
+      "timestamp": "2027-01-01T15:08:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Document workflow_dispatch on main as the way to release Dockerfile/go.mod/pkg changes; no change to release scoping.",
+      "rationale": "The template's dispatch path already force-cuts a patch tag and pushes. Widening semantic-release scope would create releases for unrelated pkg/** changes. Documented in releases/README.md and the workflow header."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-028-mock-images-ci-followups",
+    "pr_number": 1119,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1119",
+    "pushed_at": "2027-01-01T15:08:50Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T16:20:02Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1119",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Accepted. PR runs skip ghcr login, push:false, no secret use; other callers have no pull_request trigger; all six SHA pins verified against tags (semantic-release-action pin is v8.1.4, tip of v8 branch); docs match behaviour; CI incl. Workflow lint and both mock build jobs green at 4debe041. Non-blocking items tracked in gap-028-mock-images-ci-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T16:20:48Z",
+    "verdict": "merge",
+    "notes": "Read full diff. PR runs skip ghcr login and push:false; semantic-release, tag push and Force patch release steps are gated to main/workflow_dispatch; no secrets reachable on pull_request. All six SHA pins verified against tags via gh api (semantic-release-action pin = v8.1.4). Docs in releases/README.md and workflow header match behaviour. git diff --stat 4debe041 HEAD is task JSON only. validate-task-board clean. Workflow-only change, so relied on green CI at 4debe041 (Workflow lint, both mock build jobs) instead of Go coverage. Follow-up task for the pin comment and read-only token exists."
+  }
+}
