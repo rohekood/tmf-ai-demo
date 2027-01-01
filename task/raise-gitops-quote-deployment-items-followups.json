@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from raise-gitops-quote-deployment-items review",
+  "description": "Follow-up of raise-gitops-quote-deployment-items (PR #1136). Item 5 of that task (link the tmf-gitops PR that delivers the quote manifests) cannot be ticked yet: the quote items are on the tmf-gitops board as enable-quote (tmf-gitops PR #31) but the manifests are not on tmf-gitops main, and enable-quote is blocked because no quote-v* image has been published to ghcr.io/rohekood/quote (tmf-ai-demo has no quote release pipeline).",
+  "status": "open",
+  "milestone": "M4",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "raise-gitops-quote-deployment-items"
+  ],
+  "checklist": [
+    {
+      "step": "Link the tmf-gitops PR that delivers the quote manifests (enable-quote: quote queues, quote.enabled, network policy) on the task once it is merged to tmf-gitops main, and close this follow-up then (replaces item 5 of raise-gitops-quote-deployment-items)",
+      "done": false
+    },
+    {
+      "step": "Unblock enable-quote: publish a quote-v* release image to ghcr.io/rohekood/quote (add a quote release/CI workflow if missing) so the gitops image precondition can be met",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T17:02:20Z",
+      "recorded_by": "pr-reviewer",
+      "decision": "Item 5 of raise-gitops-quote-deployment-items lives here, unticked, until the manifests PR is merged.",
+      "rationale": "Never tick an item without its deliverable: PR #31 only added the board task, the manifests are not on gitops main, and enable-quote is blocked on a missing quote image. The parent closes because its purpose (items on the gitops board) is delivered."
+    }
+  ]
+}
