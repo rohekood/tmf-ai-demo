@@ -24,7 +24,7 @@
     },
     {
       "step": "Narrow captureLogsWithoutGeneratedFields in me_appointment_handlers_test.go so it is as strong as the original captureLogs for caller data: in ReplaceAttr drop the attribute keyed time only when its value is slog.KindTime (the record's own timestamp), and drop correlation_id only when its value parses as a uuid (uuid.Parse); a top-level attribute keyed time or correlation_id carrying any other value (e.g. slog.Error(..., \"time\", \"Tallinn-secret-city\")) must stay in the captured log. Proof: that mutation in the handler makes TestAppointment_NeverLogsTheCallersArea fail (then reverted), -race -count=200 still passes.",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -53,5 +53,5 @@
     ],
     "notes": "Root cause confirmed from run 53068668747 attempt 1 (99999 in the time field). Mutations (postcode logged, city in a nested group) fail the test; -race -count=200 stable; bff tests, coverage 100%, lint, vet, standalone modules, CI summary pass. Two non-blocking items tracked in bff-appointment-area-log-test-flake-followups. OVERRIDDEN by pr-decision: the reviewer's first non-blocking item is in fact a weakening the checklist forbids; moved into this task's checklist and removed from the followups file."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

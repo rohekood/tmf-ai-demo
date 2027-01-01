@@ -11,6 +11,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/google/uuid"
 )
 
 const (
@@ -496,8 +498,18 @@ func captureLogsWithoutGeneratedFields(t *testing.T) *bytes.Buffer {
 	old := slog.Default()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{
 		ReplaceAttr: func(groups []string, a slog.Attr) slog.Attr {
-			if len(groups) == 0 && (a.Key == slog.TimeKey || a.Key == "correlation_id") {
+			if len(groups) != 0 {
+				return a
+			}
+			// Only the generated values go: the record's own time, and a uuid correlation id.
+			// A handler logging other data under those keys stays in the output and is searched.
+			if a.Key == slog.TimeKey && a.Value.Kind() == slog.KindTime {
 				return slog.Attr{}
+			}
+			if a.Key == "correlation_id" && a.Value.Kind() == slog.KindString {
+				if _, err := uuid.Parse(a.Value.String()); err == nil {
+					return slog.Attr{}
+				}
 			}
 			return a
 		},
