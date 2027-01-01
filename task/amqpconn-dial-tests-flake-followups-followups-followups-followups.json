@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from amqpconn-dial-tests-flake-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #1156 (task amqpconn-dial-tests-flake-followups-followups-followups).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/qualification",
   "depends_on": [
@@ -10,15 +10,36 @@
   "checklist": [
     {
       "step": "Correct the record: the first decision of amqpconn-dial-tests-flake-followups-followups-followups was reworded in place during rework round 1 instead of appended (decisions are append-only). It never reached main, so no action beyond noting it; future reworks must append a superseding decision and leave the old text.",
-      "done": false
+      "done": true
     },
     {
       "step": "The same task's decision says the rollout names services/qualification cmd/server as its reference implementation; the rollout's stated reference is amqpconn_test.go awaitBroker (cmd/server main_test.go is cited as an example copy). Fix the wording via a new superseding decision.",
-      "done": false
+      "done": true
     },
     {
-      "step": "The MOVED checklist item in amqpconn-dial-tests-flake-followups-followups-followups is ticked; revisit once owner-board-moved-item-tick-policy is decided.",
+      "step": "MOVED to moved-item-tick-revisit: The MOVED checklist item in amqpconn-dial-tests-flake-followups-followups-followups is ticked; revisit once owner-board-moved-item-tick-policy is decided.",
       "done": false
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:39:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Correction of record for the parent task amqpconn-dial-tests-flake-followups-followups-followups: its first decision (timestamp 2027-01-01T16:49:10Z) was reworded in place during rework round 1 (the 17:50:00Z entry says it was reworded) instead of a superseding decision being appended, although decisions are append-only. The reword never reached main (PR #1156 is its only carrier), so no file on main needs changing. From now on a rework appends a superseding decision and leaves the old text.",
+      "rationale": "Only a record is needed: the wrong edit cannot be undone on main because it was never merged. Rejected: editing the parent's file again (would repeat the same violation) and a new rework round on it (no behaviour change to make)."
+    },
+    {
+      "timestamp": "2027-01-01T21:39:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Supersedes the reference-implementation wording in the parent task's first decision (16:49:10Z), which says the rollout names services/qualification cmd/server as its reference implementation. The rollout task amqp-broker-readiness-rollout names services/qualification/internal/infrastructure/amqpconn/amqpconn_test.go awaitBroker as its reference implementation, and cites services/qualification/cmd/server/main_test.go only as an example of the per-service copy. The per-service-copy conclusion of the parent decision is unchanged.",
+      "rationale": "Append a superseding entry rather than edit the old text, per append-only decisions. Verified against the rollout's first checklist item on origin/main. Rejected: rewording the parent decision in place (not append-only)."
+    },
+    {
+      "timestamp": "2027-01-01T21:39:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3 (the MOVED item in the parent is ticked; revisit once owner-board-moved-item-tick-policy is decided) stays unticked here and is handed to the new task moved-item-tick-revisit, which depends_on owner-board-moved-item-tick-policy. The step text is kept verbatim with a MOVED prefix.",
+      "rationale": "It cannot be delivered until the owner answers, so ticking it would be a tick without a deliverable, and ticking it as 'handed over' would itself presume the policy the owner has not set. The unticked item keeps this task from closing until the owner decides; that is intended. Rejected: ticking it (no deliverable, presumes the open policy) and deleting it (items are never removed)."
     }
   ]
 }
