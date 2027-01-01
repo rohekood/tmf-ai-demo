@@ -1,7 +1,7 @@
 {
   "title": "Raise the Order Decomposition chart items on the tmf-gitops board",
   "description": "releases/charts/order-decomposition and the tmf-platform umbrella wiring (order-decomposition.enabled, default false) landed in gap-025-order-decomposition-chart. Deploying it is configuration in the tmf-gitops repository, which this board must not edit (and which is on hold). This task tracks getting those items onto the tmf-gitops board as a PR there, not a change here. It lists every cluster item of the chart, including the service catalog access and the topology of the catalog queue that raise-gitops-order-decomposition-deployment-items (older, narrower) does not name.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -50,11 +50,17 @@
       "rationale": "Checked tmf-gitops origin/main on 2027-01-01: only task/enable-order-decomposition.json (PR #31) and task/enable-service-catalog.json exist for this; there is no clusters/dev/release/rabbitmq/order-decomposition, no clusters/dev/images/order-decomposition, no order-decomposition or service-catalog values in tmf-platform.yaml and no network-policy rule, and open gitops PR #33 (enable-service-catalog) is not merged. So the topology, values, network policy and the PR link are not on gitops main and are not claimed done; the follow-up tracks them. enable-order-decomposition already covers every item, so a new gitops task would duplicate it. Corrections go in separate items of the follow-up: in dev the Secret is order-decomposition-secrets (not tmf-secrets) and the chart networkPolicy values stay off (rules go in network-policies/tmf.yaml); the chart and service now also have a customer-erasure queue (q.order-decomposition.customer.erasure in scripts/rabbitmq/definitions.json, ORDER_DECOMPOSITION_ERASURE_QUEUE in services/order-decomposition/cmd/server/main.go) that check-rabbitmq-gitops-sync.sh will check, tracked already in real-gdpr-erasure-order-decomposition-followups (item 2), so no new tmf-ai-demo task. Tag state: no order-decomposition-v* tag exists yet but .github/workflows/order-decomposition-ci.yml has a build-and-push job, so enable-order-decomposition wording 'no CI workflow' is stale; noted as a follow-up item. Rejected: ticking items 2-5 as done (manifests not on gitops main), and editing another task's checklist."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/raise-gitops-order-decomposition-chart-items",
     "pr_number": 1205,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1205",
     "pushed_at": "2027-01-01T21:24:22Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:25:06Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1205",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only PR; verified without waiting for CI. Item 1 and the MOVED items 2-5 are verbatim vs origin/main (only the MOVED prefix added) and the follow-up carries items 2-5 verbatim and unticked, corrections in separate items. Decisions append-only. Claims checked: tmf-gitops main has only task/enable-order-decomposition.json and enable-service-catalog.json, no order-decomposition rabbitmq/images/values/netpol, gitops PR #33 open; order-decomposition-secrets and http://tmf-platform-service-catalog:8080 match enable-order-decomposition; order-decomposition-ci.yml has build-and-push and no order-decomposition-v* tag exists; real-gdpr-erasure-order-decomposition-followups item 2 tracks the erasure queue mirror. No other task edited."
   }
 }
