@@ -41,5 +41,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Board-only. Items verbatim plus MOVED prefix; follow-up carries all three unticked; decision claims verified on tmf-gitops main 3bcb3d6 (no agreement in tmf-platform.yaml or rabbitmq dir; expectedServices lists only shopping-cart; enable-agreement carries all three; rabbitmq-queue-metrics-dlq-alerts covers DLQs) and erase.go keys the confirmation by customerID per ERASURE_RUNBOOK 8.1. Validator clean. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:12:35Z",
+    "verdict": "merge",
+    "notes": "Board-only diff (3 task files). Items verbatim vs origin/main with only the MOVED prefix; follow-up carries all three unticked in full. Checked tmf-gitops origin/main 3bcb3d6: no agreement in clusters, expectedServices lists only shopping-cart, enable-agreement carries the three items (folds this task). erase.go NewConfirmation keyed by customerID, ERASURE_RUNBOOK 8.1 exists. Decisions append-only (single entry from the handoff commit). validate-task-board clean."
   }
 }
