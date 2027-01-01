@@ -33,7 +33,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2027-01-01T07:51:30Z",
@@ -71,5 +71,18 @@
     "pr_number": 1051,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1051",
     "pushed_at": "2027-01-01T07:58:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T08:10:03Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1051",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Refund wording 'Any payment already taken is refunded in full' is not exactly true on every path the UI offers. Account Payment's cancel refund (CancelSagaPayment, services/account-payment/internal/usecase/saga.go) refunds only the checkout saga payment (payments keyed by the saga id). A completed, not-yet-fulfilled order is cancellable, and Billing can already have billed and collected its first bill (install fee, an on-demand bill run reads the order's charges as soon as it completes; Rating charges are not reversed and the bill payment names a bill, not the saga): that bill payment is not refunded by the cancel. Also a refund the gateway refuses is dead-lettered for an operator. Fix: word the promise to what is automatic, e.g. 'The payment taken at checkout for this order is refunded in full to the payment method it was taken from', in CancelOrderSection.tsx, OrderConfirmationPage.tsx, their tests, the smoke assertion (run.mjs) and ANALYSIS_ORDERING.md; or make the cancel refund bill payments too (separate task).",
+        "file": "services/self-service/ui/src/features/ordering/CancelOrderSection.tsx",
+        "line": 33
+      }
+    ],
+    "notes": "Verified: owner 'Refund on request only' (2026-12-29) is about credit balances (done/real-product-termination-refund-policy-followups.json); real-payment-refund-on-cancel closed and refunds the saga's done payment in full automatically on evt.order.management.cancelled; OM RequestCancel accepts completed (409 for acknowledged/inProgress/held/rejected or fulfilled/installed) so keeping the button on completed is right and the 409 is shown (smoke order-cancel-refused). Timing lookup result discarded, error paths identical. Mutations: removing the no-customer lookup, dropping pendingCancellation, dropping rejected from the hidden set all fail tests. BFF tests (-race -p 1) pass, coverage gate 100% bff and ui, golangci-lint 0, vet, check-modules-standalone, yarn lint/lint:classes pass; smoke order-cancel, -refused, -not-offered pass and screenshots look right. CI still pending (CodeQL go/Detect changes) at review time."
   }
 }
