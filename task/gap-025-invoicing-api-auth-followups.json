@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-invoicing-api-auth review",
   "description": "Non-blocking findings from the review of PR #835 (https://github.com/rohekood/tmf-ai-demo/pull/835), parent task gap-025-invoicing-api-auth.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/billing-invoicing",
   "depends_on": [
@@ -51,8 +51,16 @@
   "review": {
     "reviewed_at": "2027-01-01T22:23:18Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1239",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Full billing-invoicing race tests (-p 1), coverage gate 100%, golangci-lint, gofmt, vet all pass locally. Mutation (disable the customer-claim refusal) fails the handler test. PERSONAL_DATA 3.9 correction checked against migrations 000001/5/6/8/11/12 and code (billing_account_id = customer id). X-User-ID decision consistent with 4.9/4.10. Item 1's 'make the erasure task treat rows as customer-keyed' is met only through the corrected 3.9 row (the erasure task cites it as evidence); editing that task's checklist is barred, and the remaining contradiction is tracked in gap-025-invoicing-api-auth-followups-followups. No visible surface, so no smoke run."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "file": "task/gap-025-invoicing-api-auth-followups.json",
+        "line": 1,
+        "severity": "blocking",
+        "comment": "Checklist item 1 ('Correct the row and make real-gdpr-erasure-billing-invoicing treat bills/credit_notes ... as customer-keyed data') is ticked done, but its second half is not in the change: the erasure task is untouched and still says 'Bills and bill lines hold no customer column'. CLAUDE.md: never tick an item unless its deliverable is in the change; a handed-off item must say 'MOVED to <task-id>' and carry a decisions entry naming the receiving task. Fix: reword item 1 to the part delivered (correct PERSONAL_DATA.md 3.9) and add a separate item 'MOVED to gap-025-invoicing-api-auth-followups-followups: make real-gdpr-erasure-billing-invoicing treat the billing tables as customer-keyed', plus an append-only decisions entry naming that receiving task. Everything else re-verified (tests, mutation)."
+      }
+    ],
+    "notes": "Full billing-invoicing race tests (-p 1), coverage gate 100%, golangci-lint, gofmt, vet all pass locally. Mutation (disable the customer-claim refusal) fails the handler test. PERSONAL_DATA 3.9 correction checked against migrations 000001/5/6/8/11/12 and code (billing_account_id = customer id). X-User-ID decision consistent with 4.9/4.10. Item 1's 'make the erasure task treat rows as customer-keyed' is met only through the corrected 3.9 row (the erasure task cites it as evidence); editing that task's checklist is barred, and the remaining contradiction is tracked in gap-025-invoicing-api-auth-followups-followups. No visible surface, so no smoke run. pr-decision override: re-ran billing-invoicing race tests (pass) and the mutation (handler test fails, reverted); code and docs hold. But item 1 was ticked though half its deliverable (the erasure task treating rows as customer-keyed) is not in the change; the doc-only route is a hand-off and must be recorded as MOVED with a decisions entry."
+  },
+  "stage": "needs_work"
 }
