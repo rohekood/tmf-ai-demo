@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from raise-gitops-agreement-erasure-items",
+  "description": "Created by raise-gitops-agreement-erasure-items, which hands these three items off (MOVED) because none of the manifests is on tmf-gitops main yet. They are tracked there by enable-agreement (on gitops main 3bcb3d6; folds this task), rabbitmq-queue-metrics-dlq-alerts (the DLQ depth alert) and, for the broker user's publish right on privacy.events, raise-gitops-per-service-broker-users on the tmf-ai-demo board (its checklist is not edited here). Item 3 is correct as worded: the agreement confirmation is keyed by the customer ref (services/agreement/internal/usecase/erase.go), unlike party-management. Tick each once the manifests are on tmf-gitops main.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "tmf-gitops",
+  "depends_on": [
+    "raise-gitops-agreement-erasure-items"
+  ],
+  "checklist": [
+    {
+      "step": "tmf-gitops: agreement release values (env.erasure secret reference through SOPS); the tmf-gitops owner lifts the hold or approves this item first",
+      "done": false
+    },
+    {
+      "step": "scripts/check-rabbitmq-gitops-sync.sh passes with q.agreement.customer.erasure, its dead-letter exchange and DLQ, the agreement broker user may publish to privacy.events, and the DLQ depth alert covers the new DLQ",
+      "done": false
+    },
+    {
+      "step": "customer-management's ERASURE_EXPECTED_SERVICES includes agreement",
+      "done": false
+    }
+  ]
+}
