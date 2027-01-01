@@ -43,5 +43,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "jest-dom 8.0.0 verified (testing-library repo, published by GitHub Actions, npmjs tarball, peers vitest >=5 <6 optional, dom >=10 <11). Lockfile diff only jest-dom. yarn test 2018/2018, UI coverage gate 100%, lint, build green; removing the setup.ts import fails 949 tests. CI incl. UI and UI stories green."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T00:51:24Z",
+    "verdict": "merge",
+    "notes": "Re-ran: npm view jest-dom@8.0.0 (testing-library repo, published via GitHub Actions OIDC with SLSA provenance, peers vitest >=5 <6 optional and @testing-library/dom >=10 <11); yarn.lock diff limited to jest-dom entry + workspace ref; yarn install --immutable, yarn test (180 files, 2018 tests pass), scripts/coverage-gate.sh ui (100%), yarn lint, yarn build all pass. Own mutation: removing the setup.ts jest-dom import fails 949 tests (Invalid Chai property toBeInTheDocument); reverted. validate_tasks.py clean. Diff skimmed incl. ui-stories-tests-ci-wiring area/description correction. CI on head: all jobs green incl. Self-service UI, UI stories and CI summary; one Go (account-payment) golangci-lint job failed with an infra HTTP 403 downloading the linter, unrelated to this change, passed on rerun."
   }
 }
