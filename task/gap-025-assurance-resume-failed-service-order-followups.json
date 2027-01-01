@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T23:53:43Z",
@@ -21,5 +21,11 @@
       "decision": "Comment-only change: service-ordering chart 0.1.0 -> 0.1.1 and umbrella 0.57.0 -> 0.57.1 (patch), Chart.lock refreshed from a temp copy. scripts/rabbitmq/definitions.json untouched (queue already provisioned by the parent task).",
       "rationale": "No values or templates change, so a minor bump is not warranted; KUBERNETES.md section 6 still requires the chart and umbrella bump. Rejected a minor bump as needless churn. The umbrella is above the 0.51.0 the item asked for."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-assurance-resume-failed-service-order-followups",
+    "pr_number": 1258,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1258",
+    "pushed_at": "2027-01-01T23:54:05Z"
+  }
 }
