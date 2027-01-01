@@ -266,8 +266,8 @@ every scope is an `:any` scope.
 | `resourceorder:cancel:any` | `POST .../cancelResourceOrder` | the fulfilment service identity, operators |
 | `resourceorder:read:any` | `GET .../resourceOrder[/{id}]` | operators |
 | `resourcespecification:read:any` | `GET .../resourceSpecification[/{id}]` | operators |
-| `resourcepool:read:any` | `GET .../pool[/{id}]`, `GET .../pool/{id}/resource` | operators |
-| `resourcepool:manage:any` | `POST .../pool/{id}/resource` (add), `POST .../retire` | operators only, never a service credential (retiring drains a pool) |
+| `resourcepool:read:any` | `GET .../pool[/{id}]`, `GET .../pool/{id}/resource` (the administration list, retired resources included) | operators; no service credential |
+| `resourcepool:manage:any` | `POST .../pool/{id}/resource` (add), `POST .../retire` | operators only, never a service credential (retiring drains a pool): the fulfilment identity gets `403` on add, retire and the administration list |
 
 The audit user of a change is the token's `sub` (the fulfilment service's client id, or the operator),
 never `X-User-ID`, which is ignored. The consumers of the broker commands (`cmd.resource.order.*`,
@@ -297,7 +297,7 @@ trigger records is the token's subject (the system user for a command).
 ## 7. Persistence and operations
 * Pool administration writes (add, retire) run in the same transaction manager as the orders, so the
   audit trigger records the acting user (the token's subject) of each retirement in `audit.logged_actions`
-  (`pool_items`, action `U`, `new_data.retired_at`); nothing in the pool is ever deleted.
+  (`pool_items`, action `U`, `new_data.retired_at`), not the database role (proved over the real service by `TestRun_AuthenticatesAndAuthorisesTheAPI`); nothing in the pool is ever deleted.
 * Tables: `resource_specifications`, `pool_items` (the stand-in's stock), `resource_orders`,
   `resource_order_items` (with `resource_ref` and `resource_value`, the resource the inventory
   reserved, migration 000005), `outbox_events`; the first four have the audit trigger (`audit.logged_actions`, so who allocated

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
@@ -40,12 +41,14 @@ func TestRun_RefusesToStartWithoutAuthConfiguration(t *testing.T) {
 
 // Over the real service and database: only the exact GET probes are open; every other path needs a
 // valid token, and the audit user of a change is the token's subject, never X-User-ID.
+const uuidZero = "00000000-0000-4000-8000-000000000000"
+
 func TestRun_AuthenticatesAndAuthorisesTheAPI(t *testing.T) {
 	dbURL := newDatabase(t, "allocation_auth")
 	base, stop := runUntilServing(t, map[string]string{"DB_URL": dbURL})
 	defer func() { require.NoError(t, stop()) }()
 
-	do := func(tok, method, path, body string) int {
+	doBody := func(tok, method, path, body string) (int, []byte) {
 		req, err := http.NewRequest(method, base+path, strings.NewReader(body))
 		require.NoError(t, err)
 		if tok != "" {
@@ -56,8 +59,12 @@ func TestRun_AuthenticatesAndAuthorisesTheAPI(t *testing.T) {
 		resp, err := anonymousClient.Do(req)
 		require.NoError(t, err)
 		defer func() { _ = resp.Body.Close() }()
-		_, _ = io.Copy(io.Discard, resp.Body)
-		return resp.StatusCode
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, b
+	}
+	do := func(tok, method, path, body string) int {
+		code, _ := doBody(tok, method, path, body)
+		return code
 	}
 
 	// The probes stay open.
@@ -85,6 +92,8 @@ func TestRun_AuthenticatesAndAuthorisesTheAPI(t *testing.T) {
 	fulfilment := token("fulfilment-svc", "resourceorder:create:any", "resourceorder:cancel:any")
 	assert.Equal(t, http.StatusForbidden, do(fulfilment, http.MethodPost, poolPath+"/RS_PORT/resource", `{"name":"P-1"}`))
 	assert.Equal(t, http.StatusForbidden, do(fulfilment, http.MethodGet, poolPath, ""))
+	assert.Equal(t, http.StatusForbidden, do(fulfilment, http.MethodGet, poolPath+"/RS_PORT/resource", ""))
+	assert.Equal(t, http.StatusForbidden, do(fulfilment, http.MethodPost, poolPath+"/RS_PORT/resource/"+uuidZero+"/retire", ""))
 	assert.Equal(t, http.StatusForbidden, do(fulfilment, http.MethodGet, orderPath, ""))
 	assert.Equal(t, http.StatusForbidden, do(token("c1", "order:read"), http.MethodPost, orderPath, "{}"))
 
@@ -95,14 +104,33 @@ func TestRun_AuthenticatesAndAuthorisesTheAPI(t *testing.T) {
 	op := token("auth0|operator-7", "resourcepool:manage:any")
 	assert.Equal(t, http.StatusCreated, do(op, http.MethodPost, poolPath+"/RS_PORT/resource", `{"name":"OLT-AUTH/1/1"}`))
 
+	// A second operator, a reader only, lists the pool but cannot retire: the retirement is
+	// refused (403) and the first operator's is the one the audit trail names.
+	reader := token("auth0|reader-3", "resourcepool:read:any")
+	code, list := doBody(reader, http.MethodGet, poolPath+"/RS_PORT/resource?limit=500", "")
+	require.Equal(t, http.StatusOK, code)
+	var resources []struct{ ID, Name string }
+	require.NoError(t, json.Unmarshal(list, &resources))
+	var id string
+	for _, r := range resources {
+		if r.Name == "OLT-AUTH/1/1" {
+			id = r.ID
+		}
+	}
+	require.NotEmpty(t, id)
+	assert.Equal(t, http.StatusForbidden, do(reader, http.MethodPost, poolPath+"/RS_PORT/resource/"+id+"/retire", ""))
+	assert.Equal(t, http.StatusOK, do(token("auth0|operator-8", "resourcepool:manage:any"), http.MethodPost, poolPath+"/RS_PORT/resource/"+id+"/retire", ""))
+
 	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
 	require.NoError(t, err)
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	defer func() { _ = sqlDB.Close() }()
-	var order, item []string
+	var order, item, retired []string
 	require.NoError(t, db.Raw(`SELECT user_name FROM audit.logged_actions WHERE table_name = 'resource_orders' AND action = 'I'`).Scan(&order).Error)
 	require.NoError(t, db.Raw(`SELECT user_name FROM audit.logged_actions WHERE table_name = 'pool_items' AND action = 'I' AND new_data->>'value' = 'OLT-AUTH/1/1'`).Scan(&item).Error)
+	require.NoError(t, db.Raw(`SELECT user_name FROM audit.logged_actions WHERE table_name = 'pool_items' AND action = 'U' AND new_data->>'retired_at' IS NOT NULL AND new_data->>'id' = ?`, id).Scan(&retired).Error)
+	assert.Equal(t, []string{"auth0|operator-8"}, retired, "the audit trail names the operator who retired it, not the database role or X-User-ID")
 	assert.Equal(t, []string{"fulfilment-svc"}, order)
 	assert.Equal(t, []string{"auth0|operator-7"}, item)
 }

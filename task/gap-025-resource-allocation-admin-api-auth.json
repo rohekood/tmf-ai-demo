@@ -1,7 +1,7 @@
 {
   "title": "Resource Allocation: authenticate and authorise the pool administration routes",
   "description": "Found in the review of PR #743 (gap-025-resource-allocation-followups). POST .../pool/{id}/resource (add) and POST .../pool/{id}/resource/{resourceId}/retire (retire) of services/resource-allocation are unauthenticated: anyone who reaches the service can retire every port, VLAN id and ONT of a pool (an instant denial of allocation) or flood a pool with bogus resources. gap-025-resource-allocation-api-auth names only allocating, cancelling and reads, so its checklist does not cover these writes. Once that task has chosen the mechanism, restrict add and retire to an operator role (stricter than the fulfilment service identity) and the admin list to operators.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/resource-allocation",
   "depends_on": [
@@ -10,17 +10,25 @@
   "checklist": [
     {
       "step": "Tests first: add, retire and the admin resource list refuse unauthenticated and non-operator callers (the fulfilment service identity may allocate and cancel but not administer pools); 100% coverage of touched files",
-      "done": false
+      "done": true
     },
     {
       "step": "Who retired it: the audit trail of pool_items records the authenticated operator (not only the database role)",
-      "done": false
+      "done": true
     },
     {
       "step": "Service docs s.6, docs/interfaces/resource-allocation.json and docs/ANALYSIS.md row updated; harness:run-checks passes",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T02:14:43Z",
+      "recorded_by": "task-worker",
+      "decision": "The scope wiring (add and retire behind resourcepool:manage:any, the administration list behind resourcepool:read:any, the audit user = token sub) already landed with gap-025-resource-allocation-api-auth; this task adds the missing proofs: over the real service the fulfilment identity is 403 on add, retire and the list, a read-only operator is 403 on retire, and the audit trail names the retiring operator. The administration list keeps the read scope rather than moving to manage.",
+      "rationale": "TMF685 has no administration API of its own; TMF652/685 leave authorisation to the operator, so least privilege applies: the list is a read (operators hold resourcepool:read:any, no service credential does), and requiring manage for it would stop read-only operators from auditing pool state. Rejected: a new scope (nothing distinguishes it from read) and moving the list to manage (over-restricts reads)."
+    }
+  ],
+  "stage": "implementing"
 }
