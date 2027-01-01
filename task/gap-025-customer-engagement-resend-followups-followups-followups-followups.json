@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T22:52:15Z",
@@ -21,5 +21,11 @@
       "decision": "Put the fail-fast guard (t.Fatalf when the sleep stub is asked for a pause <= 0) in the three sleep stubs of the lock-wait tests: GivesUpAfterTheLockWait, TheLockWaitCountsQueryTime, and ARowAnotherTransactionHolds.",
       "rationale": "Mutating left <= 0 to left < 0 made a zero-length pause loop forever in the tests whose clock does not move on a zero pause. Verified by applying the mutation: two tests now fail at once with 'asked to pause 0s' instead of hanging. Rejected: a loop counter or a test-wide timeout, since the zero-length pause is the exact symptom and names the cause. No TMF intent involved (internal retry bound)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-customer-engagement-resend-followups-followups-followups-followups",
+    "pr_number": 1245,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1245",
+    "pushed_at": "2027-01-01T22:52:38Z"
+  }
 }
