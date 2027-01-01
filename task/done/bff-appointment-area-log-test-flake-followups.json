@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Task-JSON-only. bff-rabbitmq-debug-consumer-test-race is closed/accepted in task/done (PR #1044 merged, 452833ef); its decision records the repro command and root cause (closeReasonWait read at debug_consumer.go:357 vs write at fanout_consumer_test.go:252), its first checklist item is root cause confirmed and recorded. Item intent met; no other task file edited. Validator clean. Re-ran the cited race-test command: with -count=3 the three durable-exchange fanout broker tests fail with PRECONDITION_FAILED (the known, separately tracked issue); with those skipped, one run failed without a visible cause and the next passed (ok, 83s); no DATA RACE seen. Follow-ups filed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T13:13:45Z",
+    "verdict": "merge",
+    "notes": "Task-JSON-only diff (3 files). Race task bff-rabbitmq-debug-consumer-test-race decision records the repro command and root cause (debug_consumer.go:357 vs fanout_consumer_test.go:252). New follow-up task records both review findings (count=3 PRECONDITION_FAILED, one unexplained FAIL). validate-task-board clean (1115 files). No test run per instruction."
   }
 }
