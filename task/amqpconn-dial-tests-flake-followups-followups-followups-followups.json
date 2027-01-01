@@ -17,11 +17,11 @@
       "done": true
     },
     {
-      "step": "MOVED to moved-item-tick-revisit: The MOVED checklist item in amqpconn-dial-tests-flake-followups-followups-followups is ticked; revisit once owner-board-moved-item-tick-policy is decided.",
+      "step": "The MOVED checklist item in amqpconn-dial-tests-flake-followups-followups-followups is ticked; revisit once owner-board-moved-item-tick-policy is decided.",
       "done": false
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T21:39:00Z",
@@ -40,6 +40,12 @@
       "recorded_by": "task-worker",
       "decision": "Item 3 (the MOVED item in the parent is ticked; revisit once owner-board-moved-item-tick-policy is decided) stays unticked here and is handed to the new task moved-item-tick-revisit, which depends_on owner-board-moved-item-tick-policy. The step text is kept verbatim with a MOVED prefix.",
       "rationale": "It cannot be delivered until the owner answers, so ticking it would be a tick without a deliverable, and ticking it as 'handed over' would itself presume the policy the owner has not set. The unticked item keeps this task from closing until the owner decides; that is intended. Rejected: ticking it (no deliverable, presumes the open policy) and deleting it (items are never removed)."
+    },
+    {
+      "timestamp": "2027-01-01T21:41:01Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework round 1: removed the 'MOVED to moved-item-tick-revisit: ' prefix so item 3 is exactly as on origin/main (unticked), and deleted task/moved-item-tick-revisit.json, which this PR had created. This task stays open until the owner decides owner-board-moved-item-tick-policy.",
+      "rationale": "Reviewer found item 3 mixed the moved and not-moved states and the target task did not carry the item verbatim. Rejected fixing the target to carry the text verbatim, because it overlaps owner-board-moved-item-tick-policy, which already tracks the decision."
     }
   ],
   "git": {
