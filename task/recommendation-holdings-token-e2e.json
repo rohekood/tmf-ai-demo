@@ -1,7 +1,7 @@
 {
   "title": "Compose-level evidence that recommendation reads Product Inventory with the service token",
   "description": "Follow-up of real-product-inventory-api-auth-followups-2. The recommendation service is proven at unit/wiring level (services/recommendation/cmd/server/main_test.go) to present the service token on the holdings call, and (since PR #1003) the stub there counts the holdings call and asserts Bearer svc-token, but no compose or e2e case exercises it with a seeded product and a catalog offering (the compose smoke returns 201 with an empty catalog, which never reads holdings). Needs shared areas (docker-compose.yml, scripts/ci-*, tests/e2e).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/recommendation",
   "depends_on": [
@@ -14,7 +14,16 @@
     },
     {
       "step": "E2E deliverable: add a compose/e2e case (tests/e2e, docker-compose.yml, scripts/ci-*) with a seeded product and a catalog offering that asserts the recommendation response depends on the holdings read with the service token (a token-less call would 401 and yield no upsell)",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T10:28:55Z",
+      "recorded_by": "task-worker",
+      "decision": "The case is Test22 in the tests/e2e suite (host processes over testcontainers), not a docker-compose.yml change; the compose file and scripts/ci-* are untouched apart from two tests/e2e input lines in scripts/ci-module-inputs.txt (product-inventory, recommendation), which scripts/check-e2e-module-inputs.sh requires once they are built by the suite.",
+      "rationale": "The e2e harness already seeds the catalog and customer databases and runs the services as processes with the shared test issuer, whose /token endpoint serves the client-credentials grant; a compose case would need a dev-auth token issuer and a seeded stack. The negative control uses a token-endpoint stub that returns a tampered token (401 at Product Inventory) rather than an unset token env, because the service refuses to start without a credential, so the unset-env variant proves nothing about the call; no auth is weakened."
     }
   ]
 }

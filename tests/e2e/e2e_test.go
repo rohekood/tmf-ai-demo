@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
@@ -110,6 +111,8 @@ func (s *E2ESuite) SetupSuite() {
 	s.buildService("pricing", "../../services/pricing/cmd/server", "../../services/pricing")
 	s.buildService("order-management", "../../services/order-management/cmd/server", "../../services/order-management")
 	s.buildService("resource-allocation", "../../services/resource-allocation/cmd/server", "")
+	s.buildService("product-inventory", "../../services/product-inventory/cmd/server", "../../services/product-inventory")
+	s.buildService("recommendation", "../../services/recommendation/cmd/server", "")
 	s.buildService("mock-gis", "../../services/qualification/cmd/mock-gis", "")
 	s.buildService("mock-billing", "../../services/pocv/cmd/mock-billing", "")
 
@@ -216,7 +219,7 @@ func (s *E2ESuite) setupDatabases() {
 	s.Require().NoError(err)
 	defer func() { _ = conn.Close(s.ctx) }()
 
-	dbs := []string{"cart", "pocv", "party", "customer", "catalog", "qualification", "pricing", "ordermgmt", "resourcealloc"}
+	dbs := []string{"cart", "pocv", "party", "customer", "catalog", "qualification", "pricing", "ordermgmt", "resourcealloc", "productinv"}
 	for _, dbName := range dbs {
 		_, _ = conn.Exec(s.ctx, fmt.Sprintf("CREATE DATABASE %s;", dbName))
 	}
@@ -274,7 +277,7 @@ func (s *E2ESuite) startService(name, dbName, waitForLog string, extraEnv ...str
 	// Every service answers its probes on its own port: they all run on this host, and their
 	// defaults (8080, 8081) would collide.
 	cmd.Env = append(cmd.Env, fmt.Sprintf("HTTP_PORT=%s", s.freePort()))
-	if name == "order-management" || name == "resource-allocation" {
+	if name == "order-management" || name == "resource-allocation" || name == "product-inventory" {
 		cmd.Env = append(cmd.Env, "AUTH_ISSUER_URL="+s.issuer.URL, "AUTH_AUDIENCE="+apiauthtest.Audience)
 	}
 	cmd.Env = append(cmd.Env, extraEnv...)
@@ -2541,4 +2544,130 @@ func (s *E2ESuite) Test21_CustomerErasure_StartsThePartyDeletionOfTheLastCustome
 		s.Failf("a second party deletion was started", "%s", extra.Body)
 	default:
 	}
+}
+
+// Test22: the recommendation service reads what a customer holds from Product Inventory with its
+// own service token (OAuth2 client credentials, scope product:read:any), so the recommendation
+// depends on that read. Seeded: two priced Internet offerings and, in Product Inventory's database,
+// one product of the cheaper one for a customer. Holder: offered the dearer tier (an up-sell, which
+// only a known holding produces). Customer without the holding: offered starter access instead.
+// Control: the same service with a token Product Inventory rejects (401) yields no recommendation
+// at all (502), never a holdings-free one. A recommendation that stops sending the token gets 401
+// from Product Inventory on every read, so the holder's request fails instead of being up-sold.
+func (s *E2ESuite) Test22_Recommendation_ReadsHoldingsWithTheServiceToken() {
+	// CHF keeps the tiers clear of the EUR offerings other tests seed: an up-sell is within one currency.
+	basic, plus := "e2e-rec-basic-"+uuid.New().String(), "e2e-rec-plus-"+uuid.New().String()
+	s.seedTierOffering(basic, "Basic 100", 30)
+	s.seedTierOffering(plus, "Plus 500", 60)
+	holder := s.seedRecommendationCustomer()
+	newcomer := s.seedRecommendationCustomer()
+	invPort := s.freePort()
+	invURL := "http://127.0.0.1:" + invPort
+	s.startService("product-inventory", "productinv", "Product Inventory Service Started", "HTTP_PORT="+invPort)
+	defer s.stopService("product-inventory")
+
+	// The table is created by the service's migrations, so the product is seeded once it is up.
+	invDB := s.dbConn("productinv")
+	defer func() { _ = invDB.Close(s.ctx) }()
+	_, err := invDB.Exec(s.ctx, `
+		INSERT INTO products (id, order_id, order_item_id, customer_id, offering_id, quantity, status)
+		VALUES ($1, $2, 'item-1', $3, $4, 1, 'active')`, uuid.New().String(), uuid.New().String(), holder, basic)
+	s.Require().NoError(err)
+
+	recommend := func(url, customerID string) (int, []recommendedItem) {
+		body := fmt.Sprintf(`{"relatedParty":[{"id":%q,"role":"customer"}],"limit":5}`, customerID)
+		req, err := http.NewRequestWithContext(s.ctx, http.MethodPost, url+"/tmf-api/recommendationManagement/v4/queryProductRecommendation", strings.NewReader(body))
+		s.Require().NoError(err)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		s.Require().NoError(err)
+		defer func() { _ = resp.Body.Close() }()
+		var out struct {
+			Items []recommendedItem `json:"recommendationItem"`
+		}
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return resp.StatusCode, out.Items
+	}
+
+	// The service as deployed: reads with a token from the issuer Product Inventory trusts.
+	calls, _ := s.issuer.Calls()
+	port := s.freePort()
+	s.startService("recommendation", "", "Recommendation Service Started", "HTTP_PORT="+port,
+		"PRODUCT_INVENTORY_URL="+invURL, "CATALOG_CACHE_TTL=0",
+		"AUTH_TOKEN_URL="+s.issuer.URL+"token", "AUTH_AUDIENCE="+apiauthtest.Audience,
+		"PRODUCT_INVENTORY_CLIENT_ID=recommendation")
+	url := "http://127.0.0.1:" + port
+
+	status, items := recommend(url, holder)
+	s.Require().Equal(http.StatusCreated, status)
+	s.Require().NotEmpty(items)
+	s.Equal(plus, items[0].ProductOffering.ID, "a holder of Basic is offered the next tier")
+	s.Equal("up-sell", items[0].RecommendationType)
+	s.Equal("UPSELL_NEXT_TIER", items[0].ReasonCode)
+	for _, it := range items {
+		s.NotEqual(basic, it.ProductOffering.ID, "what the customer holds is never offered again")
+	}
+	after, scope := s.issuer.Calls()
+	s.Greater(after, calls, "the service fetched a token for the holdings read")
+	s.Equal("product:read:any", scope)
+
+	status, items = recommend(url, newcomer)
+	s.Require().Equal(http.StatusCreated, status)
+	s.Require().NotEmpty(items)
+	for _, it := range items {
+		s.Equal("acquisition", it.RecommendationType, "without a holding the customer is offered access, no up-sell")
+		s.Equal("STARTER_ACCESS", it.ReasonCode)
+	}
+	s.stopService("recommendation")
+
+	// Control: a token Product Inventory cannot verify is answered 401, and a recommendation that
+	// cannot read the holdings is refused rather than computed without them.
+	rejected := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"access_token": apiauthtest.Tamper(s.issuer.Token(apiauthtest.Claims{Sub: "recommendation", Scopes: []string{"product:read:any"}})),
+			"token_type":   "Bearer", "expires_in": 3600,
+		})
+	}))
+	defer rejected.Close()
+	port = s.freePort()
+	s.startService("recommendation", "", "Recommendation Service Started", "HTTP_PORT="+port,
+		"PRODUCT_INVENTORY_URL="+invURL, "CATALOG_CACHE_TTL=0",
+		"AUTH_TOKEN_URL="+rejected.URL, "AUTH_AUDIENCE="+apiauthtest.Audience,
+		"PRODUCT_INVENTORY_CLIENT_ID=recommendation")
+	defer s.stopService("recommendation")
+	status, items = recommend("http://127.0.0.1:"+port, holder)
+	s.Equal(http.StatusBadGateway, status, "a 401 from Product Inventory fails the recommendation")
+	s.Empty(items)
+}
+
+type recommendedItem struct {
+	RecommendationType string `json:"recommendationType"`
+	ReasonCode         string `json:"reasonCode"`
+	ProductOffering    struct {
+		ID string `json:"id"`
+	} `json:"productOffering"`
+}
+
+// seedTierOffering inserts an active, sellable Internet offering with a monthly price in CHF.
+func (s *E2ESuite) seedTierOffering(id, name string, monthly float64) {
+	conn := s.dbConn("catalog")
+	defer func() { _ = conn.Close(s.ctx) }()
+	_, err := conn.Exec(s.ctx, `
+		INSERT INTO categories (id, name, is_root, lifecycle_status, last_update)
+		VALUES ('e2e-category-internet', 'Internet', true, 'Active', now())
+		ON CONFLICT (id) DO NOTHING`)
+	s.Require().NoError(err)
+	price := fmt.Sprintf(`[{"id": %q, "name": "Monthly Fee", "priceType": "recurring", "price": {"value": %.2f, "unit": "CHF"}}]`, uuid.New().String(), monthly)
+	_, err = conn.Exec(s.ctx, `
+		INSERT INTO product_offerings (id, name, description, lifecycle_status, is_bundle, is_sellable, product_offering_price, category_ids)
+		VALUES ($1, $2, $3, 'Active', false, true, $4::jsonb, '["e2e-category-internet"]'::jsonb)`, id, name, name+" tier", price)
+	s.Require().NoError(err)
+}
+
+// seedRecommendationCustomer inserts an Active Standard customer and returns its id.
+func (s *E2ESuite) seedRecommendationCustomer() string {
+	id := s.seedPartyCustomer(uuid.New().String(), "Active")
+	s.seedCustomer(id, "Standard")
+	return id
 }
