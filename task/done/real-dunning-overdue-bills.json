@@ -1,7 +1,7 @@
 {
   "title": "Dunning: overdue bill state, reminders, suspension hook",
   "description": "Priority: P2. Unpaid bills never become overdue. Evidence: services/billing-invoicing. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/billing-invoicing",
   "depends_on": [
@@ -18,7 +18,7 @@
     },
     {
       "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -65,11 +65,17 @@
       "rationale": "docs/architecture/MIGRATIONS.md s.3 and s.5 item 5 and s.1 (old image on the new schema); tested from version 11 with a bill in place, and the down and up again."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/real-dunning-overdue-bills",
     "pr_number": 1108,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1108",
     "pushed_at": "2027-01-01T14:22:36Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T16:10:34Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1108",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "CI at e2ab801d fully green (Go services/billing-invoicing race tests and 100% gate); golangci-lint 0 issues, gofmt and go vet clean, board validates. TMF678 claims checked: CustomerBill.state has no overdue value, paymentDueDate and remainingAmount exist; dunning is in no TMF operation, so the dunning API field is documented as an addition. Consent-first, refund-on-request and 7-year retention respected (dunning never charges or refunds, deletes nothing). Schedule is configurable (DUNNING_*), placeholder-marked, and off by default (DUNNING_ENABLED); no new consumer or queue. Migration 000012 follows MIGRATIONS.md (lock_timeout, LOSSY down, audit trigger, additive). Mutations by reading: Plan boundaries (+3, +10, +30, min amount equal and below) and BilledBefore boundary are pinned by table tests. Non-blocking findings are in real-dunning-overdue-bills-followups. Reviewer ticked the coverage checklist item on the strength of the green CI gate. No visible UI surface changed (API field and events only); smoke not run."
   }
 }
