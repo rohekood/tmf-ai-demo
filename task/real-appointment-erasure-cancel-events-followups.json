@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-appointment-erasure-cancel-events review",
   "description": "Non-blocking findings from the review of PR #1046 (https://github.com/rohekood/tmf-ai-demo/pull/1046), task real-appointment-erasure-cancel-events.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/appointment",
   "depends_on": [
@@ -10,11 +10,20 @@
   "checklist": [
     {
       "step": "Update docs/architecture/PERSONAL_DATA.md (shared file, edit when the task editing it has merged): 3.6 outbox_events row says CancelForErasure writes no cancel events and no row exists for the relay; it now writes anonymised evt.appointment.cancelled and evt.workorder.cancelled that the scrub leaves (payload.anonymised) and the relay publishes. Fix any other sentence that says nothing is relayed for erased visits (4.9, section 5 appointment row if it does)",
-      "done": false
+      "done": true
     },
     {
       "step": "State in PERSONAL_DATA.md 3.6 and appointment ARCHITECTURE.md s.4/s.9 that the anonymised cancel events are anonymous only against the customer data of this service: they carry the appointment and work order ids, which a subscriber that kept the earlier evt.appointment.booked (with customerId) can join back to the customer, so subscribers must erase their copies on evt.customer.deleted (they do not learn the customer from the cancel event itself); also note technicianId in the events is the retained booking data (the technician name is staff data and not in the event)",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "in_review",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T10:28:02Z",
+      "recorded_by": "task-worker",
+      "decision": "Docs only. Checked against code (scheduling.go cancel, publisher/events.go, repository/erase.go outboxMatch): the anonymised cancel events carry ids, technicianId, slot, state and anonymised:true; the scrub skips them; the relay publishes them. Added a sentence to 4.9 and the section 5 appointment row. docs/interfaces/*.json has no appointment event contract (only order-management.json consumer text), so no contradiction and no follow-up task.",
+      "rationale": "Worded the events as this service's internal contract, not TMF: TMF646/TMF697 only define the notifications a hub subscriber expects. Rejected editing docs/interfaces/external/wfm.md (another PR) and code."
     }
   ]
 }
