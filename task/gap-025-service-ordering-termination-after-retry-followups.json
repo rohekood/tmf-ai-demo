@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T09:05:23Z",
@@ -35,5 +35,11 @@
       "decision": "The race window with Order Management is documented (ARCHITECTURE.md, Termination) with the operator's action, not closed in code.",
       "rationale": "Closing it needs Order Management to ask this service or share a fulfilment lock; services/order-management is off-limits here (open PR). TMF641 leaves the service order state the only shared fact, which is what the existing 'not at the end of its fulfilment' failure already reports."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-service-ordering-termination-after-retry-followups",
+    "pr_number": 1059,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1059",
+    "pushed_at": "2027-01-01T09:05:52Z"
+  }
 }
