@@ -59,5 +59,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Ledger is read only by Book (IsErased); EraseCustomer never short-circuits on it and the confirmation is queued only in the anonymise transaction. ErrDeliveryBudget is retryable, at least one cancel per attempt. Cancelled count from anonymised cancel rows, no double count. usecase/repository/worker tests and lint green locally, all 4 mutations killed; CI Go (services/appointment) incl. TestRun_ErasesACustomerEndToEnd passed. Non-blocking findings in real-gdpr-erasure-appointment-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T15:50:04Z",
+    "verdict": "merge",
+    "notes": "Tests rest on CI at 70780623 (containers cannot start locally); e5ee6a66 differs from it only by task JSON. Re-ran golangci-lint (0 issues), validate-task-board (clean) and the usecase unit tests (pass). Traced every reader of erased_customers: only Scheduling.refuseErased (Book) via IsErased; nothing treats the ledger as skip-erase, so redelivery still anonymises and the confirmation is queued inside the anonymise transaction. Mutation: dropping the i > 0 guarantee in cancelLive is caught by TestEraseCustomer_PhaseOneStopsWhenTheDeliveryRunsOutOfTime. Follow-ups task has its 3 items."
   }
 }
