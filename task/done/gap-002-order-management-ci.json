@@ -1,7 +1,7 @@
 {
   "title": "CI workflow for services/order-management",
   "description": "Split from gap-002-order-management-step-followups. services/order-management has no per-service CI workflow, unlike pocv-ci.yml and shopping-cart-ci.yml built on _service-ci-template.yml. Add .github/workflows/order-management-ci.yml the same way. This touches .github/workflows/, a humanMergePaths entry, so a human must merge the PR.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": ".github/workflows",
   "depends_on": [
@@ -14,8 +14,8 @@
       "done": true
     },
     {
-      "step": "After the first real merge to main that touches pkg/ or services/order-management, the order-management workflow ran green, cut order-management-v1.0.0 and pushed ghcr.io/rohekood/order-management:<tag> (verified in release-pipeline-remaining-services-followups)",
-      "done": false
+      "step": "MOVED to gap-002-order-management-ci-followups: After the first real merge to main that touches pkg/ or services/order-management, the order-management workflow ran green, cut order-management-v1.0.0 and pushed ghcr.io/rohekood/order-management:<tag> (verified in release-pipeline-remaining-services-followups)",
+      "done": true
     },
     {
       "step": "harness:validate-task-board passes",
@@ -37,11 +37,17 @@
       "rationale": "Item 1: .github/workflows/order-management-ci.yml:1-27 calls ./.github/workflows/_service-ci-template.yml with a paths filter on services/order-management/** and pkg/**. Workflow has run on main and passed (e.g. run 53217189217, success, 2027-01-01T23:35Z), so 'runs green' holds. But in that run Semantic Release succeeded without publishing, so Resolve Version set is_release=false and 'Build and push' was skipped (_service-ci-template.yml:157-170 'No releasable commits found'); no order-management-v* tag exists (git ls-remote --tags) and no release is listed, so no ghcr.io image was pushed. Cause: main's squash-commit titles ('Follow-ups from ... review (#N)') are not conventional commits semantic-release counts, so nothing is releasable. Rejected: dispatching the workflow manually (force-patch tag 0.0.1 and pushing an image Flux may roll out is an outward action not authorised by this task) and ticking on green alone (item requires tag and image). Needs a feat:/fix: commit touching services/order-management or pkg on main, or an owner-approved workflow_dispatch; tracked by release-pipeline-remaining-services-followups."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-002-order-management-ci",
     "pr_number": 1259,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1259",
     "pushed_at": "2027-01-01T23:56:52Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T23:58:05Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1259",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only PR. Item 1 verified: .github/workflows/order-management-ci.yml calls _service-ci-template.yml with paths services/order-management/** and pkg/**; main runs 53217189217 and 53198682509 succeeded. Item 2 verified unmet: git ls-remote --tags origin 'order-management-v*' is empty and gh release list has no order-management release (run 53217189217 skipped 'Build and push'). The orchestrator must not cut tags, so item 2 is handed off verbatim (MOVED) to gap-002-order-management-ci-followups, which depends on release-pipeline-first-release-verification. Corrections to the worker decision: it says 'tracked by release-pipeline-remaining-services-followups', but that task is closed and its item was MOVED to release-pipeline-first-release-verification; and 'no service ever releases' is false (30+ releases exist, e.g. service-inventory-v1.0.1, quote-v1.0.0): order-management has had no releasable commit under services/order-management since the workflow landed, so semantic-release-monorepo finds nothing. PR-title lint requiring conventional prefixes is already tracked as an item in real-release-pipeline-self-service-images-followups."
   }
 }
