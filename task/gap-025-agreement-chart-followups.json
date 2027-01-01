@@ -30,11 +30,29 @@
       "rationale": "Items 1 and 2 wire a BFF caller and auth env that do not exist yet (read-api-auth is open); adding values now would be untestable dead config and would be rewritten by that task. Item 3 closes a task, which a worker never does, and the target task is on open PR #1223. Rejected: editing either gitops raise task here (another task's checklist)."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-025-agreement-chart-followups",
     "pr_number": 1249,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1249",
     "pushed_at": "2027-01-01T23:39:56Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T23:41:09Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1249",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Item 3 premise is resolved on main: raise-gitops-agreement-deployment-items (#1223) and raise-gitops-agreement-chart-items are both closed in task/done/, so no duplicate is open to close. The new task gap-025-agreement-duplicate-gitops-task would be created already moot. Remove it, restore item 3 to its original text, tick it and append a decision (both originals closed; overlap now tracked by item 8 of raise-gitops-agreement-deployment-items-followups, which deduplicates with raise-gitops-agreement-chart-items-followups).",
+        "file": "task/gap-025-agreement-duplicate-gitops-task.json",
+        "line": 1
+      },
+      {
+        "summary": "Item 3 in the followups checklist is MOVED to a task that cannot deliver; replace with a ticked original step plus decision (decisions are append-only: add a new entry, keep the existing one).",
+        "file": "task/gap-025-agreement-chart-followups.json",
+        "line": 24
+      }
+    ],
+    "notes": "Items 1 and 2: deferral legitimate (no AGREEMENT_URL anywhere, no AUTH_* in services/agreement, gap-025-agreement-read-api-auth open), text verbatim, targets unticked, no other checklist edited, validator clean. Only item 3 needs rework. CI checks still pending (board-only change)."
   }
 }
