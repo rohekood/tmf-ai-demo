@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T13:29:25Z",
@@ -41,5 +41,11 @@
       "decision": "awaitInFlight keeps `case closeErr := <-c.chClosed: _ = closeErr`, with a comment; the README line was wrapped as asked.",
       "rationale": "Changing it to `case <-c.chClosed:` makes golangci-lint errcheck fail (it treats a receive of *amqp.Error as an unchecked error). Not weakening the lint rule or adding nolint."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/pkg-rabbitmq-orphan-ack-test-flake-followups-followups",
+    "pr_number": 1103,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1103",
+    "pushed_at": "2027-01-01T13:41:09Z"
+  }
 }
