@@ -4,8 +4,17 @@
   "status": "open",
   "milestone": "M5",
   "area": "services/party-management",
-  "depends_on": ["party-management-status-transition-guard"],
+  "depends_on": [
+    "party-management-status-transition-guard"
+  ],
   "checklist": [
-    {"step": "Self-service UI PartyStatus type (services/self-service/ui/src/features/parties/types.ts line 7) lists 'Inactive', which party-management now rejects with 422 and which no service produces. Align the type with the accepted party statuses.", "done": false}
+    {
+      "step": "Self-service UI PartyStatus type (services/self-service/ui/src/features/parties/types.ts line 7) lists 'Inactive', which party-management now rejects with 422 and which no service produces. Align the type with the accepted party statuses.",
+      "done": false
+    },
+    {
+      "step": "Search filter status (services/party-management/internal/infrastructure/postgres/party_repository.go:360) matches exactly, so GET /parties?status=deceased (TMF632 lower case) finds nothing while update/patch now accept that spelling. Normalise the filter case-insensitively (e.g. compare lower(status) or normalise through the domain status list) and add a test; the ARCHITECTURE.md claim that search filters stay consistent holds only for the capitalised spelling until then.",
+      "done": false
+    }
   ]
 }
