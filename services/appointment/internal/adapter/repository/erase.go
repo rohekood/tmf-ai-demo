@@ -24,6 +24,14 @@ const outboxMatch = `COALESCE(payload->>'anonymised', '') <> 'true' AND (
 	OR payload->'appointment'->>'id' IN (SELECT id::text FROM appointments WHERE customer_id = $1)
 	OR payload->'workOrder'->>'appointmentId' IN (SELECT id::text FROM appointments WHERE customer_id = $1))`
 
+// cancelledByErase counts the visits of the customer (`$1`) that erases cancelled, whichever delivery
+// did it: Scheduling.CancelForErasure is the only writer of an anonymised evt.appointment.cancelled,
+// one row per cancel, in the cancel's own transaction. It reads the appointments, so it runs before
+// their links are removed, and the scrub leaves these rows (outboxMatch).
+const cancelledByErase = `SELECT count(*) FROM outbox_events WHERE routing_key = 'evt.appointment.cancelled'
+	AND payload->>'anonymised' = 'true'
+	AND payload->'appointment'->>'id' IN (SELECT id::text FROM appointments WHERE customer_id = $1)`
+
 // ErasureRepo is the PostgreSQL side of the erase of a customer's data and of the late-write guard.
 type ErasureRepo struct {
 	db        *gorm.DB
@@ -97,7 +105,11 @@ func (r *ErasureRepo) Anonymise(ctx context.Context, customerID, tombstone strin
 	if err != nil {
 		return res, err
 	}
-	// Before the data change: the match reads the customer's appointments.
+	// Before the data change: both read the customer's appointments. The cancelled count is read from
+	// the database, not from the delivery that commits: earlier deliveries cancelled some.
+	if err := tx.Raw(cancelledByErase, customerID).Scan(&res.Cancelled).Error; err != nil {
+		return res, err
+	}
 	res.OutboxRows, err = r.scrubOutbox(tx, customerID)
 	if err != nil {
 		return res, err

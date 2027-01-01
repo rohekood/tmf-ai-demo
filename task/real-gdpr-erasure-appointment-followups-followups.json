@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-gdpr-erasure-appointment-followups review",
   "description": "Non-blocking findings of the review of PR #1018 (task real-gdpr-erasure-appointment-followups), about the two-phase appointment erase.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/appointment",
   "depends_on": [
@@ -10,15 +10,42 @@
   "checklist": [
     {
       "step": "Booking is not refused while an erase is in flight: Scheduling.Book only checks the erased_customers ledger, so between phase 1 and the erase transaction (or between redeliveries) a customer can book again, which fails the erase with ErrLiveVisitAppeared and redelivers. Each redelivery re-cancels, so a customer who keeps booking could exhaust the redeliveries and dead-letter the erase. Decide whether the consumer should write an erasure-in-progress marker that Book refuses (409 customerErased) before phase 1, or document the bounded retry behaviour and the DLQ runbook step",
-      "done": false
+      "done": true
     },
     {
       "step": "Time per delivery is still unbounded: phase 1 cancels the live visits sequentially (each up to APPOINTMENT_WFM_TIMEOUT, 5 s) under the consumer's 30 s message timeout. Progress is made (committed cancels stay), but a cancel cut off by the timeout after CancelDispatch rolls back and is redone, so a customer with many live visits and a slow provider needs several deliveries and may reach the DLQ. Check the consumer's max redeliveries against a realistic live-visit count, or bound a delivery (stop phase 1 after a budget and return a retryable error) and test it",
-      "done": false
+      "done": true
     },
     {
       "step": "The appointments_cancelled count of the confirmation only counts the visits cancelled by the delivery that commits the erase, so it undercounts when earlier deliveries cancelled some. Accumulate it from the database (cancelled by the system user, or the work orders cancelled by the erase) or document it in customer-erasure.json where the counts are listed",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T13:40:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1: the erase writes the customer to the existing erased_customers ledger in its own short transaction (customer lock, then RecordErased) before phase 1, instead of a new erasure-in-progress marker table.",
+      "rationale": "Book already reads the ledger under the same customer lock and answers 409 customerErased, so no migration, port or Book change is needed (no lock_timeout or old-image concerns). Rejected: a separate marker table/column (a migration and a second guard for the same refusal) and documenting the retry/DLQ step only (a customer who keeps booking could still dead-letter the erase). Consequence: a failed erase leaves the customer on the ledger; that is intended, the customer is being deleted and the redelivery or a DLQ replay completes it; the confirmation is still queued only by the anonymising delivery. ErrLiveVisitAppeared stays as a defence. Tests: TestEraseCustomer_TheLedgerIsWrittenBeforeTheFirstCancel (mutation: removing markErasing fails it)."
+    },
+    {
+      "timestamp": "2027-01-01T13:40:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2: phase 1 stops starting cancels when the message deadline leaves less than 6 s (cancelMargin) and returns the retryable ErrDeliveryBudget; at least one cancel is always tried.",
+      "rationale": "The consumer's retries are in process (rabbitmq.DefaultMaxRetries=3, each attempt with the 30 s message timeout), so checking max redeliveries alone does not bound a delivery; stopping before a cancel the attempt cannot finish avoids the roll-back-and-redo after CancelDispatch, and the one-cancel minimum guarantees progress each attempt. The margin is a constant (workforce timeout 5 s + 1 s) because wiring an option needs services/appointment/cmd/server/main.go, which PR #1080 changes; if APPOINTMENT_WFM_TIMEOUT is raised the constant must follow (documented in the service ARCHITECTURE.md). A customer has at most one live visit per order (migration 000006), so realistic counts are small. Test: TestEraseCustomer_PhaseOneStopsWhenTheDeliveryRunsOutOfTime (mutation: disabling the check fails it)."
+    },
+    {
+      "timestamp": "2027-01-01T13:40:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3: appointments_cancelled is counted in the database by Anonymise (anonymised evt.appointment.cancelled outbox rows of the customer's appointments) rather than documented as an undercount.",
+      "rationale": "CancelForErasure is the only writer of an anonymised appointment cancel event, one per cancel, and the scrub leaves them, so the count is exact across deliveries; the rows exist until the PUBLISHED pruner's 7 days, far longer than an erase takes. Rejected: a column or audit query by system user (migration, and user cancels are by other users but less direct) and only documenting. customer-erasure.json needs no change. Test: TestAnonymise_CountsTheVisitsTheEraseCancelled (mutation on the flag filter fails it). No item had to be MOVED."
+    },
+    {
+      "timestamp": "2027-01-01T13:40:00Z",
+      "recorded_by": "task-worker",
+      "decision": "services/appointment/cmd/server tests could not run on this loaded host: the RabbitMQ testcontainer timed out twice (Server startup complete not seen). TestRun_ErasesACustomerEndToEnd, which asserts appointments_cancelled=1, is therefore unverified locally.",
+      "rationale": "Infrastructure timeout, not a test result; CI runs it. usecase, repository and worker packages ran green with the database container."
     }
   ]
 }
