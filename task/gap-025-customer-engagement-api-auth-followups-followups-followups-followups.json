@@ -1,0 +1,57 @@
+{
+  "title": "Follow-ups from gap-025-customer-engagement-api-auth-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-025-customer-engagement-api-auth-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1004).",
+  "status": "inprogress",
+  "milestone": "M6",
+  "area": "services/customer-engagement",
+  "depends_on": [
+    "gap-025-customer-engagement-api-auth-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "docs/ARCHITECTURE.md section 8.1 says to correct loyalty_accounts.balance 'by the points of the removed row' without a direction: say whether the removed row is an accrual or a redemption and whether the points are added back or subtracted, and give one worked example with the UPDATE, so the reviewed script cannot be written with the wrong sign",
+      "done": true
+    },
+    {
+      "step": "The 000008 fallback in section 8.1 ('compare lower(btrim(customer_id))') is only an approximation of canonical_customer_id (it misses the urn:uuid:, braces and 32-hex spellings): prefer telling the operator to create the function in the session from the 000008 file, or reword it as a first look only",
+      "done": true
+    },
+    {
+      "step": "8.1 runbook: the in-session CREATE OR REPLACE FUNCTION canonical_customer_id makes the operator's role the owner; if that role is not the migration role (and not a superuser), migration 000008 (CREATE OR REPLACE, 000008.up.sql:42) fails with 'must be owner of function canonical_customer_id (42501)' (reproduced by the reviewer on Postgres 15). Fix the doc: say to run as the migration role, or to DROP FUNCTION canonical_customer_id(text) after the fix script and before restarting the pod Evidence: section 8.1 now says to connect as the migration role and end the session with DROP FUNCTION canonical_customer_id(text). Verified on Postgres 15 (testcontainers) with a non-superuser operator role and a separate non-superuser migration owner: as the migration role + DROP, 000008+9 as the owner succeed; operator-created function without DROP reproduces 'must be owner of function canonical_customer_id'; operator-created then DROP as the operator, 000008+9 succeed.",
+      "done": true
+    },
+    {
+      "step": "8.1 script step 2 handles a single lot: a redemption that spanned several lots (Redeem spends soonest-expiring first) cannot be given back to one lot, and the guard 'remaining + :dup_points <= points' then updates 0 rows with no error, while step 4 only compares balance and ledger, not sum(remaining). Fix the doc/script: repeat step 2 once per lot with the points it took (they must add up to the removed row's absolute value), and add sum(remaining) of the customer's accrual lots (= balance) to the step 4 verification, or check the UPDATE row count Evidence: the script now takes (lot, points) pairs, checks the row count of the DELETE, the per-lot UPDATEs (count and sum equal the removed points) and the account UPDATE, and ends in a DO block asserting balance = ledger and sum(remaining) = before + removed points. Verified on Postgres 15 by running the documented SQL extracted from the doc: the doc example (25/25/25, then 000008 merges to 25), two lots (13), a partly consumed lot (4), a lot expired since (4), and aborts with nothing changed for a single-lot give-back of a two-lot redemption, short pairs and an unknown lot.",
+      "done": true
+    },
+    {
+      "step": "8.1 runbook leaves the operator stuck on a dirty migration: the new text says to DROP FUNCTION canonical_customer_id as a 'safety net' and 'restart the pod afterwards' (the migration 'creates the function again'), and the text says a failed 000008 is retried on the next start. Reproduced by the re-review reviewer with golang-migrate on Postgres 15: after 000008 fails (duplicate-reference guard, or a function owned by the wrong role) schema_migrations stays dirty at version 8 and the next start fails with 'Dirty database version 8. Fix and force version.', even after the rows are fixed or the function dropped. Fix the doc (8.1 and the 000008 header wording): the last step before the restart is to reset schema_migrations to version 7, dirty = false (migrate force 7, or an UPDATE by a person), and the 'retries' / 'safety net' wording is corrected to say so. Origin task text: 8.1 (and the 000008 header) say a failed 000008 is 'retried on the next pod start', and that DROP FUNCTION is a safety net after using the wrong role because 'the migration creates the function again'. Reproduced by the reviewer on Postgres 15 with golang-migrate: after 000008 fails (wrong-role function, or the duplicate-reference guard) schema_migrations is left dirty and the next Migrate returns 'Dirty database version 8. Fix and force version.', even after the DROP or after the rows are fixed. Document the last step: after fixing, set schema_migrations to version 7, dirty = false (migrate force 7, or an UPDATE by a person) before restarting the pod, and correct the 'retries' wording in 8.1",
+      "done": false
+    },
+    {
+      "step": "8.1 script step 2 accepts (lot, points) pairs that sum right but name the wrong lots (e.g. the whole 9 on one lot instead of 3 and 6 over two), leaving sum(remaining) right but the per-lot remaining wrong; the doc says only that the script 'refuses to run when it does not add up'. State plainly in 8.1 that the per-lot split rests on the operator's replay of the redemptions and is not verified by the script (or add a check), and have the rehearsal print each lot's remaining before and after",
+      "done": false
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-customer-engagement-api-auth-followups-followups-followups-followups",
+    "pr_number": 1014,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1014",
+    "pushed_at": "2027-01-01T00:23:37Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T01:37:03Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1014",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "pr-decision (second pass): 8.1 in ARCHITECTURE.md (this PR's own new text, around the DROP FUNCTION 'safety net' and 'restart the pod afterwards' sentences) gives a production runbook whose last step leaves the operator on 'Dirty database version 8' (golang-migrate leaves schema_migrations dirty after a failed 000008; the reviewer reproduced it). Missing step: migrate force 7 before the restart."
+      },
+      {
+        "summary": "pr-decision (second pass): 8.1 does not say the script accepts pairs that sum right but name the wrong lots; the per-lot split rests on the operator's replay and is unchecked."
+      }
+    ],
+    "notes": "Re-review after rework round 1. Docs-only. Ran the documented SQL verbatim (extracted from the doc, psql ON_ERROR_STOP) on Postgres 15 with migrations 1-7: three lots with a two-lot and a three-lot give-back (ok, balance = ledger = sum(remaining)); pairs summing short, exceeding a lot's points, naming an unknown lot or another customer's lot, and a wrong redemption id all abort with nothing changed. Role case on non-superuser roles: function created by another role makes 000008 fail with 'must be owner of function'; function created by the migration role and left behind (DROP forgotten) is harmless, 000008 replaces it. Candidate-lot query ordering matches Redeem (expires_at NULLS LAST, created_at, seq). Code unchanged so coverage/checks not rerun; CI: all jobs passed, 'CI summary' still pending after ~45 min. Non-blocking findings tracked in gap-025-customer-engagement-api-auth-followups-followups-followups-followups-followups (dirty schema_migrations after a failed 000008; wrong-lot pairs accepted; rehearsal ergonomics). OVERRIDE by pr-decision: the dirty-migration finding was filed non-blocking as pre-existing, but this PR added the 'DROP is the safety net' and 'restart the pod afterwards' runbook text, so the defect is in the deliverable; the wrong-lot-pairs caveat is folded in because it is a one-sentence honesty fix in the same section. Both items moved here from the followups task (removed from it)."
+  },
+  "stage": "needs_work"
+}
