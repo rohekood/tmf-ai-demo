@@ -43,5 +43,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2 re-review at head 7241a973. Count of 2 is correct: on real postgres:16.6 the user function g(x r) has only an 'n' pg_depend row on pg_type r; the range constructors r(int,int), r(int,int,text) and the multirange constructors carry 'i' rows and are excluded; the multirange type (typtype 'm') is not in object_count's typtype list, so it is not counted separately. Count = pg_type r (1) + g (1) = 2, no user function masked. Mutations: deptype IN ('i','n') -> range_fn_takes_and_returns and range_fn_takes_only fail (got 1); dropping the deptype term -> function_only, range_and_function and both new cases fail; dropping only refclassid survives (equivalent in practice, follow-up filed); all reverted. Full scripts/pg-backup.test.sh passes on real Postgres (69 ok). shellcheck v0.10.0 clean on both scripts. CI run 53110044272 all green incl. Scripts and CI summary. Follow-ups: header comment reflow; refclassid term untested."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T09:45:54Z",
+    "verdict": "merge",
+    "notes": "Re-ran full scripts/pg-backup.test.sh against real Postgres (docker): all pass incl. range_exact=1, range_and_function=2, range_fn_takes_and_returns=2, range_fn_takes_only=2. Own mutation (disabling the deptype 'i' exclusion) fails all 4 exact-count cases (got 6/7/7/7); reverted. shellcheck v0.10.0 clean on both scripts. validate-task-board clean. Skimmed diff (pg-backup.sh, test, task files). Unguarded refclassid=pg_type term: pg_proc rows with an 'i' dependency are only range/multirange constructors (ref pg_type); PostgreSQL records no internal pg_proc deps on tables/extensions (extension membership is 'e', already excluded; rowtype/user-function deps are 'n'), so dropping it cannot under-count a user object today; acceptable as the tracked follow-up. CI green on head 82adab6d incl. CI summary (runner queue was slow, no reruns needed)."
   }
 }
