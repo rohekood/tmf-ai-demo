@@ -9,7 +9,7 @@ Port: `Channel` at `services/customer-engagement/internal/core/ports/ports.go:98
 Customer Engagement sends one notification per order and type (order created, completed, held,
 cancelled, not approved) when it consumes the order events, and one per bill (a new bill was
 issued) when it consumes Billing's `evt.bill.issued` (`docs/interfaces/billing-invoicing.json`).
-`deliver` in `services/customer-engagement/internal/usecase/engagement.go:533-571` (called by
+`deliver` in `services/customer-engagement/internal/usecase/engagement.go:567-605` (called by
 `notify` for an order and by `BillIssued` for a bill) stores the message, calls `Channel.Send`, and
 marks it completed. The channel is the e-mail or SMS provider (or a gateway in front of both). A
 bill and an order message use the same port and the same contract: the provider sees one `Message`
@@ -54,7 +54,7 @@ contact, or no consent, is a **definite** failure (see section 4), not a retry.
 
 The key is `Message.ID`. The platform sends a message at most once per success, but can call
 `Send` again for the same message after a crash between the send and the state update
-(`engagement.go:551-555`) or after a retry of the event. The adapter must pass `Message.ID` to the
+(`engagement.go:585-589`) or after a retry of the event. The adapter must pass `Message.ID` to the
 provider as its idempotency key (or de-duplicate itself), so the customer is not notified twice.
 The provider must honour the key for at least 24 hours (recommended).
 
@@ -65,11 +65,11 @@ The port has no typed error; any non-nil error is a failed send.
 | Provider outcome | Adapter returns | Platform behaviour |
 |---|---|---|
 | Accepted (2xx) | `nil` | Message marked `completed` with the send time |
-| Transient: unreachable, timeout, 5xx, 429 | non-nil error | Failure counted; below `MaxSendAttempts` (3, `domain.go:278`) the error is returned and the event retried; at the ceiling the message becomes `failed` and the event is acknowledged for an operator (`engagement.go:551-570`) |
+| Transient: unreachable, timeout, 5xx, 429 | non-nil error | Failure counted; below `MaxSendAttempts` (3, `domain.go:278`) the error is returned and the event retried; at the ceiling the message becomes `failed` and the event is acknowledged for an operator (`engagement.go:585-604`) |
 | Definite: invalid address, no consent, blocked recipient | non-nil error | Same path today: retried until the ceiling, then `failed`. A typed error that fails at once is a follow-up (section 11) |
 
 An adapter's error may carry the resolved contact, so the use case does not log it
-(`engagement.go:565-566`). The **adapter** logs its own cause, redacted: message id, type,
+(`engagement.go:599-600`). The **adapter** logs its own cause, redacted: message id, type,
 provider status code, never the address, phone number, subject or content.
 
 ## 5. Timeouts and retries
