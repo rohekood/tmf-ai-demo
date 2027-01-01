@@ -36,5 +36,11 @@
       "rationale": "Verified on tmf-gitops origin/main (3bcb3d6) on 2027-01-01. Item 1: clusters/dev/release/rabbitmq/shopping-cart has queue q.shopping-cart.customer.erasure with x-dead-letter-exchange q.shopping-cart.customer.erasure.dlx, the fanout exchange, the DLQ q.shopping-cart.customer.erasure.dlq, the dlx-to-dlq binding and the binding customer.events -> q.shopping-cart.customer.erasure (evt.customer.deleted), added by 8d13e97 (#19); scripts/check-rabbitmq-gitops-sync.sh against an archive of origin/main prints 'definitions.json and gitops cover each other for every deployed service'. Item 2: clusters/dev/release/apps/tmf-platform.yaml (a9017f4, #20) sets shopping-cart env.erasure.secretName customer-management-erasure (the SOPS Secret of rainoko/enercon-gitops, see clusters/dev/secrets/README.md, which names shopping-cart as consumer of ERASURE_REF_KEY) and env.appEnv staging; the release builds ./releases/charts/tmf-platform from the tmf-ai-demo GitRepository, whose main carries shopping-cart chart 0.6.0 (umbrella 0.56.0). Item 3: the same file lists shopping-cart under customer-management erasure.expectedServices (99e0729, #28), and shopping-cart is deployed with the key per item 2. Not verifiable from here: the contents of the encrypted Secret in enercon-gitops and whether the deployed image tag (shopping-cart-v0.5.12) already contains the erasure consumer; neither is part of the items' wording. Rejected: raising a new gitops task (nothing is missing on gitops main; it would duplicate enable-* work) and MOVED hand-offs (no item needs unmerged manifests)."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/raise-gitops-shopping-cart-erasure-items",
+    "pr_number": 1181,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1181",
+    "pushed_at": "2027-01-01T21:11:03Z"
+  }
 }
