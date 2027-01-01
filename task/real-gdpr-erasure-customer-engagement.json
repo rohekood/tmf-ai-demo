@@ -35,7 +35,7 @@
       "done": false
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T14:36:23Z",
@@ -97,5 +97,11 @@
       "decision": "Ledger pruning is a follow-up (real-gdpr-erasure-customer-engagement-followups), not part of this task.",
       "rationale": "Every erasing service defers it to real-data-retention-policy; the retention figure depends on the deployer's backup retention, which the repository does not record (PERSONAL_DATA.md 4.5 item 4)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-customer-engagement",
+    "pr_number": 1110,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1110",
+    "pushed_at": "2027-01-01T14:44:38Z"
+  }
 }
