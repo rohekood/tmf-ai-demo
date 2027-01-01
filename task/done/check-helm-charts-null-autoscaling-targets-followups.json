@@ -1,0 +1,45 @@
+{
+  "title": "Follow-ups from check-helm-charts-null-autoscaling-targets review",
+  "description": "Non-blocking findings from the review of PR #1006 (task check-helm-charts-null-autoscaling-targets).",
+  "status": "closed",
+  "area": "scripts/check-helm-charts.sh, releases/",
+  "depends_on": [
+    "check-helm-charts-null-autoscaling-targets"
+  ],
+  "checklist": [
+    {
+      "step": "check-helm-charts.sh: the both-null negative case only checks that helm template exits non-zero, so an unrelated render failure would pass it; also assert the guard message ('autoscaling.enabled needs') appears in the output",
+      "done": true
+    },
+    {
+      "step": "Dedupe the 30 copies of the hpa guard (e.g. a shared helper or a values schema rule) so a new chart cannot forget it; the script loop is the only backstop today",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T04:41:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Dedupe the HPA no-metrics guard by making scripts/check-helm-charts.sh fail when any chart with templates/hpa.yaml lacks the guard; the 30 template copies stay and no chart changes (no version bump, rendered output unchanged).",
+      "rationale": "No chart depends on a library/common chart, so a shared helper would need a new library chart and a dependency and version bump in all 30 charts plus the umbrella lock. A values.schema.json rule per chart is still 30 copies, and cannot express 'neither target set' when enabled without heavy if/then/anyOf per chart. A script backstop is the smallest mechanism that stops a new chart forgetting the guard. Proven: removing the guard from rating fails the check; an unrelated failure in quote's hpa.yaml fails the both-null case for the missing guard message."
+    }
+  ],
+  "git": {
+    "branch": "task/check-helm-charts-null-autoscaling-targets-followups",
+    "pr_number": 1039,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1039",
+    "pushed_at": "2027-01-01T04:41:29Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T05:28:24Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1039",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Both-null render runs for all 30 hpa charts and asserts the guard message; structural grep is comment-foolable but backstopped by that render check (mutation-verified). Script passes, shellcheck clean. Non-blocking: see -followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T06:23:15Z",
+    "verdict": "merge",
+    "notes": "Re-ran scripts/check-helm-charts.sh (helm charts OK), shellcheck v0.10.0 clean, validate-task-board clean; skimmed the diff (script only plus task files). 30 charts carry the guard and the both-null render assertion covers all 30. Own mutation: turned rating's guard into a template comment; the structural grep passed but the both-null render check failed ('rating: renders an HPA with null CPU and memory targets'), then reverted. The comment-foolable grep is acceptable as a follow-up (render check is the real gate; follow-up task exists). CI green on head ed622f7b incl. CI summary."
+  }
+}

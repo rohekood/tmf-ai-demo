@@ -135,6 +135,11 @@ noscale="$mocks"
 for c in */; do
   c=${c%/}
   helm lint "$c" >/dev/null || fail "helm lint $c"
+  # Every chart that ships an HPA template must carry the no-metrics guard (charts share no library
+  # chart, so each hpa.yaml holds its own copy; this is the backstop that stops a new chart forgetting it).
+  if [ -f "$c/templates/hpa.yaml" ]; then
+    grep -q 'fail "autoscaling.enabled needs' "$c/templates/hpa.yaml" || fail "$c/templates/hpa.yaml lacks the autoscaling.enabled no-metrics guard"
+  fi
   # Charts that refuse to render without settings the service cannot start without: the defaults
   # render with those settings (and the refusal itself is checked below).
   dargs=()
@@ -485,7 +490,9 @@ for c in */; do
       *) [ "$(count HorizontalPodAutoscaler "$tmp/$c.all.yaml")" = 1 ] || fail "$c: no HPA"
          grep -q '^  replicas:' "$tmp/$c.all.yaml" && fail "$c: Deployment keeps replicas while the HPA is on"
          # An HPA with neither target renders no metrics (Kubernetes then silently defaults to 80% CPU): refuse it.
-         helm template r "$c" "${args[@]}" --set autoscaling.targetCPUUtilizationPercentage=null --set autoscaling.targetMemoryUtilizationPercentage=null >/dev/null 2>&1 && fail "$c: renders an HPA with null CPU and memory targets"
+         # Assert the guard's own message, so an unrelated render failure cannot pass this case.
+         if helm template r "$c" "${args[@]}" --set autoscaling.targetCPUUtilizationPercentage=null --set autoscaling.targetMemoryUtilizationPercentage=null >"$tmp/$c.null.out" 2>&1; then fail "$c: renders an HPA with null CPU and memory targets"; fi
+         grep -q 'autoscaling.enabled needs' "$tmp/$c.null.out" || fail "$c: the both-null HPA render fails without the guard message ($(head -c 200 "$tmp/$c.null.out"))"
          helm template r "$c" "${args[@]}" --set autoscaling.targetCPUUtilizationPercentage=null --set autoscaling.targetMemoryUtilizationPercentage=70 >/dev/null 2>&1 || fail "$c: refuses an HPA with a memory target only"
          helm template r "$c" "${args[@]}" --set autoscaling.targetCPUUtilizationPercentage=60 --set autoscaling.targetMemoryUtilizationPercentage=null >/dev/null 2>&1 || fail "$c: refuses an HPA with a CPU target only" ;;
     esac
