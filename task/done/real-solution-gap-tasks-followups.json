@@ -56,5 +56,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2 re-review. Both pr-decision findings fixed: the doc no longer claims MOVED items are ticked and no longer cites open PR #1136; it says the tick policy is an owner call tracked in owner-board-moved-item-tick-policy (open question, unanswered; created in this PR). Followups item 1 is MOVED there, unticked. Doc agrees with the CLAUDE.md paragraph on task/harness-rules-cross-task-checklist-edits (never edit another task's checklist, decisions append-only, same-PR follow-up exception, MOVED text plus decision, never tick without deliverable). PR touches only docs/TASK_BOARD_CONVENTIONS.md, this task, and tasks created by this PR. Decisions append-only (round-2 entry appended). Validator clean (1145 files), citation checker ok (253). Docs/task-only, no smoke surface, no code tests; CI shows only CodeQL jobs pending. One non-blocking wording point tracked on the followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T17:40:28Z",
+    "verdict": "merge",
+    "notes": "Docs/board-only change. Read docs/TASK_BOARD_CONVENTIONS.md: the MOVED-ticked claim and PR #1136 citation are gone. Step 4 states the tick rule is an open owner policy call tracked in owner-board-moved-item-tick-policy; the reviewer's non-blocking wording note (does not claim work done) is acceptable because it does not instruct ticking, and CLAUDE.md on task/harness-rules-cross-task-checklist-edits (never edit another task's checklist; never tick without deliverable; MOVED text plus decisions entry) agrees with the doc. The policy task holds the unanswered question. The PR edits no other task's checklist. validate_tasks.py: no violations across 1145 files. check-external-doc-citations.sh: ok, 253 citations."
   }
 }
