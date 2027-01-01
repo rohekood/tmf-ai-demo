@@ -3,8 +3,10 @@
 # `-x`, over scripts/*.sh and scripts/seed/*.sh.
 #
 # Uses a local shellcheck when it is exactly SHELLCHECK_VERSION, otherwise the pinned koalaman image
-# (needs a docker/podman socket and a bind-mountable working tree). Keep the version in step with
-# SHELLCHECK_IMAGE in ci.yml.
+# through `docker create` + `docker cp` + `docker start`, so it needs a docker/podman socket but no bind
+# mount (the devcontainer's remote Podman cannot mount the working tree). The whole scripts/ tree is
+# copied in, so `-x` still follows `source` with the real relative paths, as in CI. Keep the version in
+# step with SHELLCHECK_IMAGE in ci.yml.
 set -euo pipefail
 
 SHELLCHECK_VERSION="0.10.0"
@@ -18,7 +20,12 @@ if command -v shellcheck >/dev/null 2>&1 &&
 fi
 
 if command -v docker >/dev/null 2>&1; then
-  exec docker run --rm -v "$PWD:/mnt" -w /mnt "$SHELLCHECK_IMAGE" -x scripts/*.sh scripts/seed/*.sh
+  files=(scripts/*.sh scripts/seed/*.sh)
+  id="$(docker create -w /mnt "$SHELLCHECK_IMAGE" -x "${files[@]}")"
+  trap 'docker rm -f "$id" >/dev/null 2>&1' EXIT
+  docker cp scripts "$id:/mnt/scripts"
+  docker start -a "$id"
+  exit $?
 fi
 
 echo "shellcheck ${SHELLCHECK_VERSION} not found: install it or make docker available" >&2

@@ -8,8 +8,12 @@
   ],
   "checklist": [
     {
-      "step": "Mention shellcheck pinned to v0.10.0 (same as CI SHELLCHECK_IMAGE) in harness.json `setup` with how to install it; the devcontainer itself is the workspace's (/workspaces/tmf-solution/.devcontainer, outside this repo, not edited here)",
+      "step": "Mention shellcheck pinned to v0.10.0 (same as CI SHELLCHECK_IMAGE) in harness.json `setup`",
       "done": true
+    },
+    {
+      "step": "Install shellcheck pinned to v0.10.0 in the devcontainer: MOVED to ci-shellcheck-workspace-devcontainer-install (the devcontainer is the workspace's, outside this repo)",
+      "done": false
     },
     {
       "step": "Add a shellcheck harness check over scripts/*.sh (scripts/shellcheck.sh) that passes locally with the same flags CI uses",
@@ -23,6 +27,12 @@
       "recorded_by": "task-worker",
       "decision": "Did not edit the devcontainer; documented the pinned v0.10.0 install in harness.json `setup` and added scripts/shellcheck.sh (local v0.10.0, else the pinned docker image) as the shellcheck check.",
       "rationale": "This repo has no .devcontainer; the workspace one at /workspaces/tmf-solution/.devcontainer is outside the repo and off limits for this task. Rejected: a docker-only check, because the devcontainer's remote Podman socket cannot bind-mount the worktree (verified: 'mkdir /workspaces: permission denied'). Installing the binary into the workspace devcontainer remains for its owner."
+    },
+    {
+      "timestamp": "2027-01-01T16:20:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Split the devcontainer install out of this task into ci-shellcheck-workspace-devcontainer-install (depends_on this task); this task keeps the setup documentation and the check. Also made the docker fallback in scripts/shellcheck.sh use docker create/cp/start instead of a bind mount.",
+      "rationale": "The install edits /workspaces/tmf-solution/.devcontainer, owned by the owner and outside this repo, and needs a devcontainer rebuild the owner has pending anyway (Ryuk). Rejected: shrinking the checklist item and ticking it (lowers the bar). Rejected for the fallback: stdin per file, since it loses -x source-following (rabbitmq-setup-prod.sh and valkey-setup-prod.sh source files); copying the scripts/ tree keeps real paths like CI."
     }
   ],
   "git": {
