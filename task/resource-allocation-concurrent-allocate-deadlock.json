@@ -45,9 +45,15 @@
       "recorded_by": "task-worker",
       "decision": "The coverage gate of services/resource-allocation could not be run at the end: the host's container runtime failed with 'crun: create keyring ... Disk quota exceeded' (leaked testcontainers), so the last gate result is unverified and that checklist item is left undone. The package tests passed on the final code before the runtime filled up.",
       "rationale": "Not ticking an item without its evidence."
+    },
+    {
+      "timestamp": "2027-01-01T15:26:09Z",
+      "recorded_by": "task-worker",
+      "decision": "Repointed the citation of contentionTimeout in docs/interfaces/external/network-inventory.md from allocation_repo.go:146 to :149 (the savepoint change moved it); the poolQuery citation (:56) is unchanged and still right, and the prose (lock timeout, allocation budget) still describes the code. check-external-doc-citations.sh and its --self-test pass. Stage set to in_review with the PR open. The coverage checklist item stays unticked until CI job \"Go (services/resource-allocation)\" confirms the 100% gate.",
+      "rationale": "Not ticking an item without its evidence; the gate could not run on this host (no containers)."
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "git": {
     "branch": "task/resource-allocation-concurrent-allocate-deadlock",
     "pr_number": 1109,
