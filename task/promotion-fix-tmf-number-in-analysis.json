@@ -25,5 +25,11 @@
       "decision": "Promotion Management is TMF671 (TM Forum Open API table: TMF671 Promotion Management API; TMF677 Usage Consumption API). Corrected in docs/ANALYSIS.md (2 places), services/pricing/docs/ARCHITECTURE.md and the area field of design-tmf677-promotion-campaign-producer; its title already said TMF671. Left historical quotes of the old number in done tasks' decisions/answers and the design doc's explanation, and the other done task's checklist step text (not this task's to edit).",
       "rationale": "Second checklist item says 'once the service exists', but services/promotion does not exist yet: the ANALYSIS.md pricing row now names the planned services/promotion, docs/design/05_promotion_campaign_flow.md and docs/interfaces/promotion.json, and still says the service does not exist. Rejected: claiming it exists, or leaving the item open (it would block a pure doc fix); the implementation tasks own updating the row once it ships."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/promotion-fix-tmf-number-in-analysis",
+    "pr_number": 1070,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1070",
+    "pushed_at": "2027-01-01T12:33:29Z"
+  }
 }
