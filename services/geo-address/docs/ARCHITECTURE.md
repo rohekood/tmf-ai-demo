@@ -94,17 +94,17 @@ validations and checks.
   proxies; only the register resolves an id. **Malformed ids**: `domain.IsAddressID` accepts the
   canonical form only (no upper case, braces, URN prefix or missing hyphens); anything else is 404
   without a database query. An id the register does not hold is 404.
-  **Concurrency**: `Register` is `INSERT ... ON CONFLICT (fingerprint) DO NOTHING`, then, when no
-  row was inserted, a read of the id by fingerprint, in one transaction (READ COMMITTED). A
-  concurrent insert of the same address waits on the unique index until the first commits (then
-  the waiter reads its id) or rolls back (then it inserts). Nothing is read before the insert, so
-  there is no check-then-act window; a conflict changes no row, so repeating a validation adds no
-  audit row. Tests: `register_test.go` holds one insert uncommitted, proves the second is waiting
+  **Concurrency**: `Register` is `INSERT ... ON CONFLICT (fingerprint) DO UPDATE SET last_seen_at
+  = now() WHERE last_seen_at is older than a day ... RETURNING id`, then, when no row came back
+  (the address was seen today), a read of the id by fingerprint, in one transaction (READ
+  COMMITTED). A concurrent insert of the same address waits on the unique index until the first
+  commits (then the waiter reads its id) or rolls back (then it inserts). Nothing is read before
+  the insert, so there is no check-then-act window; repeating a validation writes a row at most
+  once a day (the `last_seen_at` bucket, see Retention) and adds no audit row. Tests: `register_test.go` holds one insert uncommitted, proves the second is waiting
   on its lock (`pg_stat_activity`), then commits or rolls back (bounded waits, no sleeps).
   **Audit**: the table has the standard audit trigger (migration 000002); the insert runs in a
   transaction that first sets `app.current_user` (the propagated user, else `system.geo-address`).
-  **Retention**: there is none yet; the register only grows (an address is personal data: an
-  erasure/retention policy is a follow-up, `gap-025-geo-address-register-retention`).
+  **Retention**: see "Retention of the register" below.
 * **Legacy ids (migration)**: before the register the id was a sealed token (AES-256-GCM under
   `GEO_ADDRESS_ID_KEY`, `base64url(version || nonce || ciphertext || tag)`, see
   `domain.IDCodec`) that carried the address. Those tokens may sit in clients' bookmarks, so
@@ -119,6 +119,57 @@ validations and checks.
   nothing inside the platform stores an id (qualification, the BFF, carts and orders pass the
   address by value), so the exposure is external clients only. Rotating the secret invalidates the
   legacy tokens issued under the old one, not the register ids.
+
+### Retention of the register (`gap-025-geo-address-register-retention`)
+
+* **Policy (decided)**. TMF673 gives a geographic address no lifecycle and no retention (it is a
+  reference resource read by id and validated by a POST), so TM Forum does not settle a period;
+  the project rules do settle the shape (`docs/architecture/PERSONAL_DATA.md` 4.6: a D1 direct
+  identifier is **erased**, its audit copies (D6) are **redacted, never deleted**, 4.8). An
+  address is personal data only when it can be linked to a person; the register has no customer
+  column and a row is shared by everyone who ever validated that address, so it cannot be erased
+  by customer (section 3.8 of that document). It is therefore **expired by idleness**: an address
+  not validated or read for **`GEO_ADDRESS_RETENTION_DAYS` (default 365, 7 to 3650)** is deleted.
+  The period is a recommendation, not a decided business value, which is why it is configuration
+  (same approach as credit-check's `CREDIT_RESTRICTED_RETENTION_MONTHS`); the default is longer
+  than an order, its installation and the first bills that hold the id as a place, and short
+  enough that a household that moved is gone within a year. A question is recorded on the task
+  for the owner to confirm or change the value; nothing else blocks on it.
+* **last_seen_at** (migration 000007, `TIMESTAMPTZ NOT NULL DEFAULT now()`, indexed). A
+  validation of an address already in the register (`Register`) and a read (`Find`) move it to
+  `now()` only when it is older than `domain.TouchAfter` (one day): a coarse bucket, so a busy
+  address is written at most once a day, not once per request. Existing rows start their clock at
+  the migration. The migration splits the audit trigger: `audit_trigger_addresses` fires on
+  INSERT and DELETE, `audit_trigger_addresses_update` on UPDATE **only when something other than
+  `last_seen_at` changed**, so a touch adds no audit row (and so no second copy of the street).
+* **Expired means 404 at once**: `Find` selects only rows seen within the period, so an expired
+  id answers 404 (`ErrUnknownAddress`) the moment its period ends, whether or not the job has run.
+  Validating the address again revives it under the **same id** (the conflict update moves
+  `last_seen_at`); a client that keeps an id that expired gets 404 and validates again.
+  Consumers that keep a place id (appointment, service-activation) keep their own city and postcode
+  and must treat 404 as "address gone", not as an error in the id.
+* **The pruner** is a job in the service (`usecase.PruneRegister`, `repository.Register.Prune`),
+  run at start and then every `GEO_ADDRESS_PRUNE_INTERVAL` (default 1h, at least 1m) in every
+  replica. A batch (200 rows) is one transaction: `DELETE ... WHERE id IN (SELECT ... last_seen_at
+  expired ... FOR UPDATE SKIP LOCKED) RETURNING id`, then `audit.redact_subject(id, tombstone)` per
+  deleted id, as `system.geo-address`. `SKIP LOCKED` makes replicas never wait for one another and
+  each address deleted (and redacted) by exactly one; a row a registration has just touched is
+  locked by that update, so it is skipped and is fresh afterwards. A failed redaction rolls the
+  batch back: an address whose audit copies could not be redacted is not deleted. The log line
+  holds a count only.
+* **Audit copies** (migration 000008, the kit's `erasure.AuditRedactMigration` with the
+  whitelist `id` (as the tombstone `erased-<uuid>`), `created_at`, `updated_at`, `last_seen_at`):
+  the INSERT, the DELETE and any UPDATE copy of the deleted address are redacted in place (street,
+  number, city, zip, country and the fingerprint, a guessable hash of them, are dropped; `query` is
+  nulled; user, time and action are kept). The address id is replaced too, so the audit table no
+  longer links a deleted address to a validation's `address_id`. The test
+  `TestAuditWhitelistCoversTheNonPersonalColumns` fails when a column is added to `addresses`
+  without a decision here.
+* **Not here**: removal of one address by id on request, and the retention of the stored
+  `address_validations` and `service_qualification_items` (typed addresses), belong to
+  `real-gdpr-erasure-geo-address`; it reuses this redaction (`audit.redact_subject`).
+  `docs/architecture/PERSONAL_DATA.md` 3.8 is updated by a follow-up
+  (`gap-025-geo-address-register-retention-followups`).
 
 ## 1b. Stored validations and checks (`internal/adapter/repository/records.go`)
 Every `GeographicAddressValidation` and `CheckServiceQualification` the REST API answers is stored
@@ -153,10 +204,11 @@ stored: it keeps answering from the footprint and gazetteer alone, and its reply
   runtime dependency for a feasibility answer). The invalid and out-of-footprint reasons win over
   `TECHNOLOGY_UNAVAILABLE`.
 * **Retention (decision)**: stored checks and validations hold addresses (personal data) and are
-  kept **until `gap-025-geo-address-register-retention` decides the policy**, which must cover
-  these three tables and their `audit.logged_actions` copies together with the register (the
-  schema is ready for it: no foreign key from validations to the register, checks cascade to their
-  items). Until then they only grow, like the register. Nothing is logged about them: GORM's
+  kept **until `real-gdpr-erasure-geo-address` gives them a retention** (the register's is
+  decided, see "Retention of the register"; it owns these tables and their `audit.logged_actions`
+  copies; the schema is ready for it: no foreign key from validations to the register, so
+  expiring register rows never touches a validation, and checks cascade to their items). Until
+  then they only grow. Nothing is logged about them: GORM's
   logger is discarded, repository errors name the operation and not the parameters, and the tests
   `TestOpenDB_NeverLogsTheAddressOfAFailedCheckOrValidation` and `TestHandlersNeverLogTheAddress`
   (extended to the new paths) pin it.
@@ -295,7 +347,7 @@ Hexagonal: `internal/core/domain` (rules), `internal/core/ports`, `internal/usec
 `internal/adapter/peerguard` (single GIS provider),
 `internal/adapter/repository` (the register, the gazetteer and the stored records), `cmd/server` (wiring). Probes come from `pkg/health`
 (`/healthz`, `/readyz`, `/health`; readiness is the database, the broker connection and the consumer).
-`internal/infrastructure/postgres/migrations` holds the schema (000001 `addresses`, 000002 audit, 000003 `gazetteer_ranges`, 000004 stored checks and validations), run
+`internal/infrastructure/postgres/migrations` holds the schema (000001 `addresses`, 000002 audit, 000003 `gazetteer_ranges`, 000004 stored checks and validations, 000005 and 000006 partial results, 000007 `last_seen_at`, 000008 audit redaction), run
 by `golang-migrate` at start; the image copies it next to the binary.
 
 | Variable | Meaning |
@@ -308,6 +360,8 @@ by `golang-migrate` at start; the image copies it next to the binary.
 | `GEO_GAZETTEER_STRICT` | Default `true`: an address the gazetteer has no street for is out of the footprint; `false` is the opt-in lenient mode where it gets `ZONE_A`/`GPON` (section 1) |
 | `GEO_SPEC_TECHNOLOGIES` | Which technologies can deliver which service specification, `CFS_HSI=GPON,FTTH;CFS_DSL=VDSL` (specification, `=`, comma-separated technologies; entries separated by `;`); a malformed value stops the start. Default empty: no specification has a requirement (section 1b) |
 | `DB_URL` | Postgres of the register (**required**), e.g. `postgres://user:pass@host:5432/tmf_geo_address_db?sslmode=disable`; the `DB_MAX_OPEN_CONNS` family sizes the pool (`POSTGRES_STANDARDS.md` s.4) |
+| `GEO_ADDRESS_RETENTION_DAYS` | Days an address is kept after it was last validated or read: a whole number from 7 to 3650, default 365; anything else stops the start (section 1, "Retention of the register") |
+| `GEO_ADDRESS_PRUNE_INTERVAL` | How often the job that deletes expired addresses runs: a Go duration of at least 1m, default 1h |
 | `GEO_ADDRESS_ID_KEY` | Optional. The secret (at least 16 bytes) the sealed ids of the first version were issued under; set, those ids keep resolving (section 1), unset they are 404. It seals nothing new. `docker-compose.yml` keeps a fixed, public, **dev-only** literal so ids from an older dev stack still work; no other deployment should carry it |
 
 ## 5. Not in this slice
@@ -316,7 +370,7 @@ Moved, not implemented here (each is its own task; the gazetteer, split off `gap
   and its API are agreed; the contract is `docs/interfaces/external/gis.md`. Qualification's own
   `mock-gis` (`services/qualification/cmd/mock-gis`) is a separate test double of the same
   geography query, kept for the `mock-gis` compose profile and the e2e tests.
-* Retention and erasure of registered addresses, stored checks and validations: `gap-025-geo-address-register-retention`.
+* Removal of an address by id and retention of the stored checks and validations: `real-gdpr-erasure-geo-address` (the register's own retention is in, section 1).
 * Removing the legacy sealed-id codec: `gap-025-geo-address-legacy-id-retire`.
 * The Helm chart and cluster deployment, with `DB_URL` from a secret and the `dbPool.*` values
   (`gap-025-geo-address-chart`); API authentication (`gap-025-geo-address-api-auth`); the reason in

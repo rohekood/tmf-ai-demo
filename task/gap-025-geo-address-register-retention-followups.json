@@ -1,0 +1,22 @@
+{
+  "title": "Follow-ups from gap-025-geo-address-register-retention",
+  "description": "Items the register retention task deliberately left out (it may not edit docs/architecture/PERSONAL_DATA.md or the chart).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/geo-address",
+  "depends_on": [
+    "gap-025-geo-address-register-retention"
+  ],
+  "checklist": [
+    {
+      "step": "docs/architecture/PERSONAL_DATA.md 3.8 and the service table (line ~893): the addresses row now has a retention (last_seen_at, GEO_ADDRESS_RETENTION_DAYS default 365, 404 once expired, pruner every GEO_ADDRESS_PRUNE_INTERVAL) and its audit copies are redacted (geo-address migration 000008); address_validations and service_qualification_items remain for real-gdpr-erasure-geo-address",
+      "done": false
+    },
+    {
+      "step": "The geo-address Helm chart (releases/charts) exposes GEO_ADDRESS_RETENTION_DAYS and GEO_ADDRESS_PRUNE_INTERVAL as values (defaults unchanged), if the owner answers the retention question with another period",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

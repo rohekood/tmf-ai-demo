@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestMigrationsRoundTrip walks the schema up, down and up again: 000006 echoes provideAlternative, 000005 lets a validation be partial, 000004 adds the stored checks
+// TestMigrationsRoundTrip walks the schema up, down and up again: 000008 redacts audit copies, 000007 adds last_seen_at, 000006 echoes provideAlternative, 000005 lets a validation be partial, 000004 adds the stored checks
 // and validations, 000003 the gazetteer, 000002 the audit trigger and 000001 the table, and each down undoes exactly its own.
 func TestMigrationsRoundTrip(t *testing.T) {
 	url := freshDBURL(t, "geo_migration_roundtrip")
@@ -50,6 +50,29 @@ func TestMigrationsRoundTrip(t *testing.T) {
 	assert.True(t, hasColumn("missing"))
 	assert.True(t, hasColumn("alternatives"))
 	assert.True(t, hasColumn("provide_alternative"))
+	hasRedact := func() bool {
+		return count(`SELECT count(*) FROM pg_proc WHERE proname = 'redact_subject'`) == 1
+	}
+	hasLastSeen := func() bool {
+		return count(`SELECT count(*) FROM information_schema.columns WHERE table_name = 'addresses' AND column_name = 'last_seen_at'`) == 1
+	}
+	hasUpdateTrigger := func() bool {
+		return count(`SELECT count(*) FROM pg_trigger WHERE tgname = 'audit_trigger_addresses_update'`) == 1
+	}
+	assert.True(t, hasRedact())
+	assert.True(t, hasLastSeen())
+	assert.True(t, hasUpdateTrigger())
+	require.NoError(t, m.Steps(-1), "000008 down")
+	assert.False(t, hasRedact())
+	assert.True(t, hasLastSeen(), "000008 down undoes only its own function")
+	require.NoError(t, m.Steps(-1), "000007 down")
+	assert.False(t, hasLastSeen())
+	assert.False(t, hasUpdateTrigger())
+	assert.True(t, hasTrigger(), "the register is audited again by the one trigger")
+	require.NoError(t, m.Steps(2), "000007 and 000008 up again")
+	assert.True(t, hasLastSeen() && hasRedact() && hasUpdateTrigger())
+	require.NoError(t, m.Steps(-2), "000008 and 000007 down")
+	assert.True(t, hasColumn("missing"))
 	require.NoError(t, m.Steps(-1), "000006 down")
 	assert.False(t, hasColumn("provide_alternative"))
 	assert.True(t, hasColumn("alternatives"), "000006 down undoes only its own column")
