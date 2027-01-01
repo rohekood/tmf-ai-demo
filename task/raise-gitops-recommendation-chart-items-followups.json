@@ -1,0 +1,53 @@
+{
+  "title": "Follow-ups from raise-gitops-recommendation-chart-items",
+  "description": "Follow-up of raise-gitops-recommendation-chart-items. Items 2-6 of that task are handed off here, carried verbatim and unticked, because their manifests are not on tmf-gitops main: the board task enable-recommendation (tmf-gitops PR #31) exists but the values, RabbitMQ permissions, Auth0 application and network-policy rules are still to be delivered, and no gitops PR for them is open. Corrections to the carried text are separate items at the end. tmf-ai-demo must not edit tmf-gitops; tick an item only when it is on tmf-gitops main.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "raise-gitops-recommendation-chart-items"
+  ],
+  "checklist": [
+    {
+      "step": "Same tmf-gitops task: RabbitMQ user permissions. The service declares no queue, exchange or binding (nothing to add to the topology). Its broker user needs write permission on the exchanges catalog_events and customer.events (it publishes query.catalog.offering.list and query.catalog.category.list to the first, query.customer.get to the second; the existing catalog_rpc_queue and customer_rpc_queue bindings of scripts/rabbitmq/definitions.json answer them) and the right to consume with direct reply-to (the amq.rabbitmq.reply-to pseudo-queue, no queue to provision); product-catalog-management and customer-management must be running to answer. Verify the app user's permissions first (they are not declared in the topology operator's resources); set RABBITMQ_PASSIVE_DECLARE=true under recommendation.env.extra only if the user may not declare exchanges",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: an Auth0 machine-to-machine application for recommendation allowed only product:read:any on the Product Inventory API audience (a different application from the BFF's, whose id and secret are the BFF's); its secret in the RECOMMENDATION_CLIENT_SECRET key of tmf-secrets (the key env.productInventory.clientSecret.secretKey reads)",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: product-inventory deployed first (raise-gitops-product-inventory-chart-items), then recommendation.enabled=true in clusters/dev/release/apps/tmf-platform.yaml with recommendation.env.authTokenUrl (https://<tenant>/oauth/token), authAudience (the Product Inventory API audience), productInventory.url (http://<release>-product-inventory:8080) and productInventory.clientId (the umbrella refuses to render without them, and while product-inventory.enabled=false unless productInventory.external=true); optionally env.catalogCacheTtl",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task, when networkPolicy is enabled in the cluster: set product-inventory.networkPolicy.ingress.recommendationPods=true (the umbrella refuses a product-inventory policy that admits neither it nor ingress.from while recommendation is wired), pin recommendation.networkPolicy.egress.rabbitmq.to (ipBlock); the egress to the issuer's token endpoint (443) is open to any address by default (Auth0 has no fixed IP); no ingress, route or gateway mapping for recommendation (its API has no authentication yet, gap-025-recommendation-api-auth)",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    },
+    {
+      "step": "Correction to the carried items, which say 'tmf-secrets': the dev cluster uses per-service Secrets, so RABBITMQ_URL and RECOMMENDATION_CLIENT_SECRET live in the Secret recommendation-secrets (SOPS-encrypted in rainoko/enercon-gitops, never kubectl create), and env.secretName must be set to it; ERASURE_REF_KEY is not needed",
+      "done": false
+    },
+    {
+      "step": "Correction to the carried items: in dev the chart networkPolicy values stay off (dev-network-policies decision on tmf-gitops), so the network-policy items translate into rules for the recommendation pod in clusters/dev/release/infra/network-policies/tmf.yaml (RabbitMQ egress, HTTPS 443 egress to the issuer, egress to and ingress on product-inventory:8080) instead of networkPolicy.* values; the release name in dev is tmf-platform, so productInventory.url is http://tmf-platform-product-inventory:8080",
+      "done": false
+    },
+    {
+      "step": "Deliver the items above through the tmf-gitops task enable-recommendation (depends on enable-product-inventory; prerequisites: image recommendation-v* release in ghcr.io/rohekood/recommendation, the enercon Secret and image allow-list, broker user, Auth0 application) and verify each against tmf-gitops main before ticking it",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:23:39Z",
+      "recorded_by": "task-worker",
+      "decision": "Carries items 2-6 of raise-gitops-recommendation-chart-items verbatim and unticked, with corrections as separate items.",
+      "rationale": "See the decisions of the parent task: the deliverables are not on tmf-gitops main (checked origin/main 11f95f6 and open PRs 2027-01-01). Rejected: a new tmf-gitops task, which would duplicate enable-recommendation."
+    }
+  ]
+}
