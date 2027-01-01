@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from e2e-order-state-completed-after-saga-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #1022 (https://github.com/rohekood/tmf-ai-demo/pull/1022) for task e2e-order-state-completed-after-saga-followups-followups-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "tests/e2e",
   "depends_on": [
@@ -10,11 +10,20 @@
   "checklist": [
     {
       "step": "scripts/check-e2e-module-inputs.sh: a // inside a /* */ block comment (e.g. /* see http://x */ s.buildService(\"b\", ...)) makes the awk pass cut the line at the //, dropping a real call after the comment on the same line, so the guard can wrongly pass (verified in a scratch dir). Contrived, gofmt keeps calls on their own line; strip /* */ comments before the // pass (or in awk) and add a test",
-      "done": false
+      "done": true
     },
     {
       "step": "scripts/check-e2e-module-inputs.sh: Go raw strings (backticks) are not tracked by the quote-aware awk pass, so a raw string holding // or a lone \" mis-strips (e.g. x := `http://x \"` ; buildService(...) gives 'no buildService calls found'). Fails loud (false FAIL), not a silent pass; track backticks (across lines) or document the limit with a test",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T07:58:54Z",
+      "recorded_by": "task-worker",
+      "decision": "Replaced the per-line awk // stripper with an awk state machine over the whole file (block comments, raw strings across lines, interpreted strings, rune literals); the trailing sed block-comment pass is removed. Tests added to scripts/ci-changed-modules.test.sh.",
+      "rationale": "Go tooling not relied on: CI runs this script in a plain shell step without a Go-parse dependency, and awk keeps it dependency-free. Rejected: a sed pre-pass for /* */ (cannot see strings) and documenting the raw-string limit (fails loud but blocks valid code)."
     }
   ]
 }
