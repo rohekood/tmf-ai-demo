@@ -106,5 +106,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Both earlier blockers fixed: billingAccount.href is optional in docs/interfaces/billing.json and the payload test covers a charge with an AccountID (mutation-checked). Item 4 (run-checks, standalone modules, touched services at 100%) holds: the only touched service is services/rating. Items 1 and 3 are moved verbatim and unticked to gap-025-rating-billing-account-id-tmf666-followups and gap-025-billing-invoicing-account-id-tmf666; decisions are append-only. Non-blocking concerns are already checklist items in the follow-up. No smoke run: no UI surface."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T22:10:18Z",
+    "verdict": "merge",
+    "notes": "Re-ran with TESTCONTAINERS_HOST_OVERRIDE: go test -race -p 1 -count=1 ./... in services/rating passes; coverage gate services/rating 100%; golangci-lint 0 issues; check-modules-standalone and check-external-doc-citations pass; board validator clean. Skimmed the diff: BillingAccountRef {id, href, @referredType} matches TMF678/TMF666, accounts client, 422 noBillingAccount / 502 accountUnavailable, optional ACCOUNT_PAYMENT_URL. MOVED items 1 and 3 are verbatim and unticked in their targets; decisions append-only; timestamps ordered."
   }
 }
