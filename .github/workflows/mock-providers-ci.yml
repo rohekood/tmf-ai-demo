@@ -1,0 +1,60 @@
+---
+name: Mock providers CI/CD
+
+# Publishes the test/staging mock provider images the mock-gis and mock-billing charts
+# (releases/charts/mock-*) deploy. Each is the qualification / pocv Dockerfile built with
+# CMD_PATH pointing at the mock binary. (There is no mock-inventory any more:
+# services/resource-allocation answers the inventory RPCs.)
+'on':
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - 'feature/**'
+      - 'feat/**'
+      - 'fix/**'
+    paths:
+      - 'services/qualification/cmd/mock-gis/**'
+      - 'services/qualification/Dockerfile'
+      - 'services/qualification/go.mod'
+      - 'services/qualification/go.sum'
+      - 'services/pocv/cmd/mock-billing/**'
+      - 'services/pocv/Dockerfile'
+      - 'services/pocv/go.mod'
+      - 'services/pocv/go.sum'
+      - 'pkg/**'
+      - '.github/workflows/mock-providers-ci.yml'
+      - '.github/workflows/_service-ci-template.yml'
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  mock-gis:
+    uses: ./.github/workflows/_service-ci-template.yml
+    permissions:
+      contents: write
+      packages: write
+    with:
+      service_name: mock-gis
+      service_path: services/qualification/cmd/mock-gis
+      dockerfile_path: services/qualification/Dockerfile
+      docker_context_path: .
+      image_name: mock-gis
+      build_args: CMD_PATH=./cmd/mock-gis/main.go
+    secrets: inherit
+
+  mock-billing:
+    uses: ./.github/workflows/_service-ci-template.yml
+    permissions:
+      contents: write
+      packages: write
+    with:
+      service_name: mock-billing
+      service_path: services/pocv/cmd/mock-billing
+      dockerfile_path: services/pocv/Dockerfile
+      docker_context_path: .
+      image_name: mock-billing
+      build_args: CMD_PATH=./cmd/mock-billing/main.go
+    secrets: inherit
