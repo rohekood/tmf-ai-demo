@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-external-interfaces-catalog-followups review",
   "description": "Non-blocking findings from the review of real-external-interfaces-catalog-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1047).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "docs/interfaces/external",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T16:08:27Z",
@@ -51,5 +50,12 @@
     "pr_number": 1142,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1142",
     "pushed_at": "2027-01-01T16:12:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T20:52:41Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1142",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "All four checklist deliverables verified. Citation checker (254 citations) and --self-test pass; ci-plan.test.sh passes; shellcheck v0.12.0 -x clean on the three changed scripts; SC2016 disables are per-line, on literal-backtick fixtures, with reasons. Changed citations (gis.md 126-130, payment-gateway.md rest_handler.go:402-403, wfm.md ports.go:140, notification-channel.md, nms.md prose vs activation.go:306-330) checked against the code. Only this task's own checklist edited. CI at b791c7ab green. Three non-blocking findings tracked in real-external-interfaces-catalog-followups-followups-followups. Overlap: #1077 edits the same header/self-test region of the checker (textual conflict likely, semantic duplication of the symbol check); wfm.md hunks differ so #1077/#1158 should merge cleanly."
   }
 }

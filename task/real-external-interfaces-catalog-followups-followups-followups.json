@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from real-external-interfaces-catalog-followups-followups review",
+  "description": "Non-blocking findings from the review of real-external-interfaces-catalog-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1142).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "docs/interfaces/external",
+  "depends_on": [
+    "real-external-interfaces-catalog-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "PR #1142 and PR #1077 each add a different symbol check to scripts/check-external-doc-citations.sh (#1142: `Identifier` (`file:N-M`), identifier anywhere in the range; #1077: `Name`, path:line, symbol on the first line). After both merge, unify them into one documented citation syntax and one rule, with self-test cases for each accepted form, so the guard does not carry two overlapping conventions.",
+      "done": false
+    },
+    {
+      "step": "The symbol check in scripts/check-external-doc-citations.sh matches only the last dotted part of the identifier as a whole word anywhere in the range, so `a.F` passes when any F is in the range and a short name (for example `New`) can match a comment. Consider requiring the identifier on a declaration line (func/type/const/var) in the range, with self-test cases.",
+      "done": false
+    },
+    {
+      "step": "scripts/check-external-doc-citations.sh --files omits a citation whose file cannot be resolved (missing or ambiguous), so ci-plan.sh relies on the removed-file rule and the docs/ trigger to catch it. Add a ci-plan.test.sh case for a doc citing a file that was renamed (delete plus add) to pin that the scripts job runs.",
+      "done": false
+    }
+  ]
+}
