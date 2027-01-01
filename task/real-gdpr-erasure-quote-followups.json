@@ -41,7 +41,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T12:40:00Z",
@@ -73,5 +73,11 @@
       "decision": "docs/architecture/PERSONAL_DATA.md is not edited for the 'REST never puts a user into the context' rewording.",
       "rationale": "It is in the in-flight list of other work; its quote rows say only that a changed anonymised quote is audited as system.quote 'never as the caller, who may be the customer', which stays true as defence in depth. The accurate wording is in quote's ARCHITECTURE.md s.8."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-quote-followups",
+    "pr_number": 1081,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1081",
+    "pushed_at": "2027-01-01T12:45:00Z"
+  }
 }
