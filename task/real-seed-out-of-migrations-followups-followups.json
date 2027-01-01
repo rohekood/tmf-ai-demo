@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-seed-out-of-migrations-followups review",
   "description": "Non-blocking findings from the review of PR #991 (https://github.com/rohekood/tmf-ai-demo/pull/991), parent task real-seed-out-of-migrations-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "scripts, services/service-catalog",
   "depends_on": [
@@ -10,11 +10,20 @@
   "checklist": [
     {
       "step": "service-catalog TestMain files: wait.ForSQL (pgx, via the new direct moby/moby/api import) is used nowhere else; 76+ other TestMain files use wait.ForLog. The 64s failure's root cause is unconfirmed (not reproduced). If the flake recurs elsewhere, move the Postgres readiness wait into one shared test helper instead of copying the ForSQL block into four files; if it never recurs, record that the mitigation is unproven",
-      "done": false
+      "done": true
     },
     {
       "step": "seed-reference-data.test.sh checks the COALESCE probe only by SQL text pattern (offline shim). Reviewer ran the probe against postgres:16 (table absent: psql exit 1, state 'unreachable: ERROR: relation \"schema_migrations\" does not exist'; present empty: 'no version row'; ready; 'version 5'; 'version 7 (dirty)'). Consider an opt-in integration check, or a note in the script that an absent table reports as 'unreachable: ERROR ...' by design",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T12:33:15Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1: keep the four ForSQL TestMain blocks and record in each file that the mitigation is unproven and should move to one shared helper if the flake recurs elsewhere. Item 2: add a note in seed-reference-data.sh that an absent schema_migrations table reports as 'unreachable: ERROR ...' by design, rather than an integration check.",
+      "rationale": "The review says to refactor only if the flake recurs; no recurrence is known, so a shared helper would be speculative. An opt-in postgres integration check needs a container the script tests deliberately avoid (offline shim); the reviewer already ran the probe manually and the note captures those results."
     }
   ]
 }

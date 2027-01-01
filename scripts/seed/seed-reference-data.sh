@@ -56,6 +56,10 @@ load() {
   # The service migrates its database at start (migrate.Up): wait until the newest migration is
   # applied and not dirty, so the seed does not run on a half-migrated schema (no audit triggers
   # yet, a column still to come).
+  # By design an absent schema_migrations table (service not yet started) fails the probe under
+  # ON_ERROR_STOP and reports as 'unreachable: ERROR: relation "schema_migrations" does not exist'; an
+  # empty table reports 'no version row'. Verified against postgres:16 (absent, empty, ready, version 5,
+  # version 7 (dirty)); the offline test only pins the SQL text.
   deadline=$((SECONDS + timeout))
   until [ "$state" = "ready" ]; do
     state="$("${psql_cmd[@]}" -qAt -v ON_ERROR_STOP=1 \
