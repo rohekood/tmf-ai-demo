@@ -1,0 +1,53 @@
+{
+  "title": "Follow-ups from raise-gitops-service-ordering-chart-items",
+  "description": "Carries items 2-5 of raise-gitops-service-ordering-chart-items, which that task handed off as MOVED because none of their manifests is on tmf-gitops main yet (only the board task enable-service-ordering, PR #31, is). The carried items are verbatim; corrections are separate items below them. Related, not duplicated: raise-gitops-service-ordering-assurance-queue, raise-gitops-service-ordering-erasure-items, and the chart gap in service-ordering-chart-erasure-env (the chart cannot set ERASURE_REF_KEY).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "raise-gitops-service-ordering-chart-items"
+  ],
+  "checklist": [
+    {
+      "step": "Same tmf-gitops task: the RabbitMQ topology as in scripts/rabbitmq/definitions.json: fanout exchange q.service.ordering.dlx, queue q.service.ordering (x-dead-letter-exchange q.service.ordering.dlx) and queue q.service.ordering.dlq, bindings ex.domain.service -> q.service.ordering for cmd.service.order.create and q.service.ordering.dlx -> q.service.ordering.dlq; the same shape for q.service.ordering.resource (ex.domain.resource, evt.resource.order.completed and .failed), q.service.ordering.activation (ex.domain.service, evt.service.activation.completed and .failed, evt.service.deactivation.completed and .failed) and q.service.ordering.cancel (ex.domain.order, evt.order.management.cancelled), each with its .dlx fanout exchange and .dlq queue; set RABBITMQ_PASSIVE_DECLARE=true under service-ordering.env.extra; run scripts/check-rabbitmq-gitops-sync.sh against the gitops checkout and make it clean",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: service-ordering.enabled=true in clusters/dev/release/apps/tmf-platform.yaml with service-ordering.env.authIssuerUrl and authAudience (the umbrella refuses to render without them) and env.appEnv; Auth0 scopes serviceorder:read:any, :create:any, :update:any and :cancel:any granted to the operators' role and the fulfilment service identity",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task, when networkPolicy is enabled in the cluster: pin networkPolicy.egress.postgres.to and rabbitmq.to (ipBlock) and list any HTTP caller under service-ordering.networkPolicy.ingress.from. No ingress or route for service-ordering",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    },
+    {
+      "step": "Correction to the carried items: the dev Secret is service-ordering-secrets (SOPS-encrypted in rainoko/enercon-gitops, never kubectl create), not tmf-secrets; and ERASURE_REF_KEY is needed once the chart can set it (service-ordering-chart-erasure-env, raise-gitops-service-ordering-erasure-items), contrary to 'no ERASURE_REF_KEY needed'",
+      "done": false
+    },
+    {
+      "step": "Correction to the network policy item: in dev the chart networkPolicy values stay off, so the egress and ingress rules are expressed in clusters/dev/release/infra/network-policies/tmf.yaml (postgres and rabbitmq egress allow-lists, Auth0 HTTPS 443 egress), as in the enable-service-ordering task",
+      "done": false
+    },
+    {
+      "step": "Correction to the topology item: scripts/rabbitmq/definitions.json also defines q.service.ordering.assurance (ex.domain.assurance, evt.troubleticket.resolved), tracked in raise-gitops-service-ordering-assurance-queue; check-rabbitmq-gitops-sync.sh must be clean for all of service-ordering's queues",
+      "done": false
+    },
+    {
+      "step": "Confirm service-ordering-chart-erasure-env is on tmf-ai-demo main: the parent's decision cites it as existing, but at review (2027-01-01) it exists only on the PR #1185 branch (task/raise-gitops-service-ordering-erasure-items); if it does not land there, create it. Also releases/charts/service-ordering/values.yaml line 64 still says the service reads no ERASURE_REF_KEY (stale; owned by that task)",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:26:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Items carried verbatim and unticked; corrections added as separate items.",
+      "rationale": "Convention: a MOVED item keeps its full original scope and wording; the corrections come from tmf-gitops enable-service-ordering and scripts/rabbitmq/definitions.json. The gitops work itself is owned by the existing gitops task enable-service-ordering; no new gitops task was needed."
+    }
+  ]
+}
