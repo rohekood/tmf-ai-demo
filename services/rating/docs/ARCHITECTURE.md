@@ -68,6 +68,11 @@ A `usage` charge has no order or item but a `usageId`, `usageType` and `usageDat
 **The billing account is the customer id.** Account Payment keeps one billing account per customer
 (`billing_accounts.customer_id` is unique) in its own database, and Rating reads no other service's
 database, so a charge names its account by the customer id (`billingAccount.id`).
+This is a deviation from TMF678, whose `billingAccount` (a `BillingAccountRef`) refers to a TMF666
+`BillingAccount` by that account's own id and href (`/accountManagement/v4/billingAccount/<id>`).
+Aligning needs an account lookup in Account Payment and a change in billing-invoicing, so it is the
+task `gap-025-rating-billing-account-id-tmf666`; until then the customer id is the convention, in the
+API, the event and billing-invoicing alike.
 
 An order is rated **as a whole or not at all**: an item that cannot be rated (a malformed or
 negative amount, a quantity that is not a positive integer, a priced (non-free) entry without `taxRate`, a
@@ -262,5 +267,7 @@ instead of polling `appliedCustomerBillingRate`.
   there is nothing to bill and the read API hides it; an event for it would be noise for the consumer.
 * **Tests.** `TestRateOrder_AnnouncesEachStoredChargeExactlyOnce`, `TestRateOrder_ChargesAndOutboxRowsRollBackTogether`,
   `TestRateOrder_AnAnnouncementRollsBackWithAFailedInsert`, `TestRateUsage_AnnouncesTheChargeOnceAndFreeUsageNever`
-  (real PostgreSQL), `TestChargeCreatedPayloadMatchesTheInterfaceDocument`, and the end-to-end
+  (real PostgreSQL), `TestChargeCreatedPayloadMatchesTheInterfaceDocument` (field paths, constants and value
+  types against `billing.json`; the href equals `handler.ChargePath`), `TestChargeCreatedEventIsTheReadAPIResource`
+  (the event carries the read API's resource), and the end-to-end
   `TestRun_EndToEnd` (the relay publishes one event per charge to `ex.domain.billing`).
