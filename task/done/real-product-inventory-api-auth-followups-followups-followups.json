@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-product-inventory-api-auth-followups-followups review",
   "description": "Non-blocking findings from the review of real-product-inventory-api-auth-followups-followups (PR #1032, https://github.com/rohekood/tmf-ai-demo/pull/1032).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/product-inventory",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T10:03:20Z",
@@ -41,5 +40,12 @@
     "pr_number": 1061,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1061",
     "pushed_at": "2027-01-01T10:06:48Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T10:39:36Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1061",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Comment-only change in main_test.go verified accurate (openDB is a package-level var; no test in cmd/server is parallel). Item 3 move is sound: owner ruling of 2026-12-24 exists on harness-rules-cross-task-checklist-edits; new task harness-rules-followup-check-closed-target is well-formed, not a duplicate, with a real deliverable (CLAUDE.md rule, human merge). Tests, coverage 100%, lint, vet, standalone modules pass. CI 'Scripts' job fails on a pre-existing citation drift in wfm.md that also exists on main; tracked in real-product-inventory-api-auth-followups-followups-followups-followups."
   }
 }
