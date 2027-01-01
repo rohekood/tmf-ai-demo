@@ -1,0 +1,73 @@
+{
+  "title": "Raise the Product Configurator deployment items on the tmf-gitops board",
+  "description": "services/product-configurator and releases/charts/product-configurator exist (gap-025-configurator-chart) and the umbrella has product-configurator.enabled: false. Deploying it is configuration in the tmf-gitops repository, which this board must not edit. This task tracks getting these items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-configurator-chart"
+  ],
+  "checklist": [
+    {
+      "step": "MOVED to raise-gitops-product-configurator-chart-items-followups: Database tmf_configurator_db and its role (as in scripts/db-init.sql); the chart's service reads CONFIGURATOR_DB_URL from tmf-secrets",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-product-configurator-chart-items-followups: Secret key in tmf-secrets: CONFIGURATOR_DB_URL (postgres://<role>:<password>@<host>:5432/tmf_configurator_db, sslmode as the others); RABBITMQ_URL already exists",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-product-configurator-chart-items-followups: RabbitMQ user permissions (clusters/dev/release/rabbitmq): the user in RABBITMQ_URL must be able to publish to the catalog_events exchange (query.catalog.offering.list and query.catalog.category.list) and use direct reply-to (the amq.rabbitmq.reply-to pseudo-queue: the same permissions the other RPC callers, e.g. the shopping cart, already have). The service declares no queue, exchange or binding and publishes no event: nothing to add from scripts/rabbitmq/definitions.json; the bindings query.catalog.offering.# (catalog_rpc_queue) and query.catalog.category.# (catalog_queries) on catalog_events already exist and Product Catalog Management must be deployed and answering them. Then run scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout>: nothing may be reported for product-configurator",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-product-configurator-chart-items-followups: Values in clusters/dev/release/apps/tmf-platform.yaml: product-configurator.enabled=true. The API is unauthenticated until gap-025-configurator-api-auth: enable it only with networkPolicy.enabled and ingress limited to the cart (networkPolicy.ingress.cartPods=true) and expose it through no ingress or gateway mapping",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-product-configurator-chart-items-followups: Cart wiring: set CART_CONFIGURATOR_URL on shopping-cart (shopping-cart.env.extra: http://<release>-product-configurator:8080, the cart only checks when it is set); the shopping-cart chart does not template it today",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-product-configurator-chart-items-followups: Enable networkPolicy for product-configurator with the other charts (see raise-gitops-netpol-enablement-items): pin egress to Postgres and RabbitMQ",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-product-configurator-chart-items-followups: Link the tmf-gitops PR here and close this task when it is merged",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-29T22:49:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Gitops deployment items tracked as their own raise-gitops task.",
+      "rationale": "Same pattern as raise-gitops-customer-engagement-chart-items: this board must not edit tmf-gitops, so the items are listed here until a PR on that board carries them."
+    },
+    {
+      "timestamp": "2027-01-01T21:27:00Z",
+      "recorded_by": "task-worker",
+      "decision": "No new tmf-gitops task or PR raised. All seven items moved, ticked, to raise-gitops-product-configurator-chart-items-followups, which carries them verbatim and unticked plus separate correction items. Ticking here does not claim the work is delivered.",
+      "rationale": "Checked tmf-gitops origin/main (11f95f6) and its open PRs (#33-#40) on 2027-01-01. The items are already on the gitops board as task/enable-product-configurator.json (its description names this task and raise-gitops-cart-configurator-wiring as folded in), so a second gitops task would duplicate it. No manifests are on gitops main: clusters/dev/release/apps/tmf-platform.yaml has no product-configurator block, clusters/dev/images and clusters/dev/release/rabbitmq have no product-configurator directory, and no open gitops PR carries it. Item 5 (cart wiring) is also technically wrong: releases/charts/shopping-cart/values.yaml (env.configuratorUrl, deployment.yaml line 64) now templates CART_CONFIGURATOR_URL, and setting it in env.extra as well fails the render; it is covered by raise-gitops-cart-configurator-wiring (PR #1188, not duplicated here), so the original text is kept and moved and the correct check is in the follow-up. Items 1, 2 and 6 say 'tmf-secrets' and chart networkPolicy, which the dev cluster does not use: dev uses the SOPS Secret product-configurator-secrets (rainoko/enercon-gitops, never kubectl create) and allow-lists in clusters/dev/release/infra/network-policies/tmf.yaml (dev-network-policies decision); corrected in separate follow-up items. Ticking as delivered was rejected: nothing is on gitops main. Gitops task enable-product-configurator is not edited from here. One stale fact noted in the follow-up: enable-product-configurator says tmf-ai-demo has no product-configurator CI workflow or tag, but .github/workflows/product-configurator-ci.yml and tag product-configurator-v1.0.0 exist now; whether the image is published is for that task to confirm."
+    }
+  ],
+  "git": {
+    "branch": "task/raise-gitops-product-configurator-chart-items",
+    "pr_number": 1214,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1214",
+    "pushed_at": "2027-01-01T21:27:18Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:28:03Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1214",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only. All 7 items verbatim with MOVED prefix, carried verbatim and unticked in the follow-up; corrections are separate items. Decisions append-only; gitops main has no product-configurator manifests; only this task's two files changed. One non-blocking finding tracked as a follow-up item (stale enable-product-configurator claim; tag and CI workflow verified present)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:28:53Z",
+    "verdict": "merge",
+    "notes": "Board-only. Diffed all 7 items against origin/main: verbatim except the MOVED prefix; ticked as hand-off per board practice, with a decision recording it. Follow-up carries all 7 verbatim and unticked plus separate correction items 8-12. Decisions append-only (first entry unchanged). Spot-checked: gitops main has no product-configurator manifests (tmf-platform.yaml has none), enable-product-configurator task exists there; shopping-cart chart templates env.configuratorUrl and fails on a duplicate env.extra (deployment.yaml:64-71); CI workflow and tag product-configurator-v1.0.0 exist; chart default secretName is tmf-secrets; tmf.yaml has allow-rabbitmq-egress and allow-postgres-egress. Diff only has this task's files. validate-task-board passes."
+  }
+}
