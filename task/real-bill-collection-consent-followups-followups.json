@@ -11,10 +11,6 @@
     {
       "step": "Ordering constraint for real-bill-collection-consent-checkout: the checkout is asynchronous (POST /api/orders/checkout answers 202 and Account Payment captures the payment later, from the saga command), so when the bff records the consent right 'after the order is placed' no payment with that token exists yet and RecordConsent answers 422 unknownPaymentMethod (HasPaymentMethod accepts every non-declined payment, but payments are only ever done/declined/voided/refunded, never pending, so there is no half-way state). Amend that task: record the consent only after the payment of the order is observed done (payment event or status read), retry a 422 unknownPaymentMethod for a short bounded time, and surface a final failure; add a bff test for the ordering and a smoke with the mock gateway",
       "done": false
-    },
-    {
-      "step": "docs/ARCHITECTURE.md (account-payment 3c): state explicitly that a voided or refunded payment still counts as proof of the method (only declined does not), and that the proof is the token on the customer's own account, so a PSP that reuses one token across customers would need a provider-side binding (none of the supported providers does)",
-      "done": false
     }
   ]
 }
