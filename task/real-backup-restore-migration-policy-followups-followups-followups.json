@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T06:59:11Z",
@@ -21,5 +21,11 @@
       "decision": "Fixed object_count to exclude range/multirange constructor functions (pg_proc rows with an internal pg_depend on a pg_type) instead of only noting the overcount in the test.",
       "rationale": "An accurate N in the refusal message is cheap and the gate is unchanged (the range type itself and user functions still count; proven by mutation). Rejected: just documenting 'got 6', which keeps the misleading message."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-backup-restore-migration-policy-followups-followups-followups",
+    "pr_number": 1045,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1045",
+    "pushed_at": "2027-01-01T07:01:00Z"
+  }
 }
