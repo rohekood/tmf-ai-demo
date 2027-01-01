@@ -109,5 +109,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1 (head 3f404b94; only the floor boundary test and the ERASURE_LEDGER_RETENTION=0 docs changed). Mutation retention < MinLedgerRetention-1 now fails TestLedgerRetentionIsOptionalAndNeverUnderTheNinetyDayFloor (erasure_test.go:101); reverted. Explicit 0 is accepted and equals unset (code: NonNegativeDuration then retention>0 check; LedgerPruner warns for retention<=0), asserted in the test, and PRODUCTION_SECRETS.md, ERASURE_RUNBOOK.md and service ARCHITECTURE.md agree. Customer-management tests by package with -race pass, coverage gate 100.0%, golangci-lint 0 issues, go vet, check-modules-standalone pass. CI: all jobs and CI summary passed. 1 new non-blocking item (no test asserts the warning is logged) added to real-gdpr-erasure-customer-management-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T10:38:58Z",
+    "verdict": "merge",
+    "notes": "Head 09e31383. Read the full diff (LockCustomer advisory lock in Record and erase, LedgerPruner/PruneLedger, replay unmatched refs, runbook, go.work.sum churn revert, MOVED items with follow-up tasks). Re-ran customer-management tests by package with -race (all ok), coverage gate 100.0%, golangci-lint 0 issues, go vet, check-modules-standalone, validate-task-board clean. Boundary mutation retention < MinLedgerRetention-1 fails TestLedgerRetentionIsOptionalAndNeverUnderTheNinetyDayFloor (erasure_test.go:101); own experiment shifting the PruneLedger cutoff fails TestErasureStore_PruneLedgerDeletesOnlyEndedRequestsOlderThanTheCutoff; both reverted. The missing test that LedgerPruner logs the retention-not-set warning is an operator-visibility log, not a safety guard: acceptable as the tracked follow-up. CI all jobs and CI summary green on the head."
   }
 }
