@@ -65,5 +65,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Rework verified: duplicate task real-account-payment-erasure-queue-definitions removed with a decision naming real-gdpr-erasure-account-payment-shared-followups; correcting decision appended, decision 2 unedited; three items MOVED verbatim, ticked (as #1169/#1170) and carried in full unticked on raise-gitops-account-payment-erasure-items-followups; no other task's checklist edited; validate-task-board clean. Board-only PR. tmf-gitops PR #39 checked: precondition repointed, q.shopping-cart.customer.erasure exists in clusters/dev/release/rabbitmq/shopping-cart, DLQ rule described as planned (rabbitmq-queue-metrics-dlq-alerts)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:06:16Z",
+    "verdict": "merge",
+    "notes": "Board-only PR; no code or tests to run. Re-checked: 3 MOVED items verbatim vs origin/main with only the MOVED prefix; follow-up task carries them in full unticked plus reviewer items; duplicate task real-account-payment-erasure-queue-definitions absent from diff and real-gdpr-erasure-account-payment-shared-followups (open, on main) item 1 covers q.account-payment.customer.erasure in definitions.json (absent there today); decisions 1-2 unchanged across branch commits, 3-5 appended; diff is only these task files; validate-task-board clean."
   }
 }
