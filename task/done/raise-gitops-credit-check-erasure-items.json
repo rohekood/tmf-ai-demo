@@ -1,7 +1,7 @@
 {
   "title": "Raise tmf-gitops items for credit-check GDPR erasure (ERASURE_REF_KEY, erasure queue, retention values)",
   "description": "Split from real-gdpr-erasure-credit-check (tmf-gitops work is on hold, so nothing was changed there). credit-check chart 0.5.0 fails closed without ERASURE_REF_KEY (env.erasure: key ERASURE_REF_KEY of tmf-secrets, the same value in every service; docs/PRODUCTION_SECRETS.md, delivered through SOPS in rainoko/enercon-gitops, never kubectl create) unless env.appEnv is a development value. The queue q.credit-check.customer.erasure (bound to customer.events with evt.customer.deleted) with its dead-letter exchange q.credit-check.customer.erasure.dlx and DLQ q.credit-check.customer.erasure.dlq is already in scripts/rabbitmq/definitions.json and must be in the gitops RabbitMQ sync (scripts/check-rabbitmq-gitops-sync.sh); the DLQ depth alert must cover it. Optional values restrictedRetention.months (CREDIT_RESTRICTED_RETENTION_MONTHS, default 24, a recommendation the owner has not decided) and restrictedRetention.interval. ERASURE_EXPECTED_SERVICES of customer-management must list credit-check once the service is deployed.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "tmf-gitops",
   "depends_on": [
@@ -9,25 +9,30 @@
   ],
   "checklist": [
     {
-      "step": "tmf-gitops: credit-check release values (env.erasure secret reference through SOPS, restrictedRetention if the owner decides a period); the tmf-gitops owner lifts the hold or approves this item first",
-      "done": false
+      "step": "MOVED to raise-gitops-credit-check-erasure-items-followups: tmf-gitops: credit-check release values (env.erasure secret reference through SOPS, restrictedRetention if the owner decides a period); the tmf-gitops owner lifts the hold or approves this item first",
+      "done": true
     },
     {
-      "step": "scripts/check-rabbitmq-gitops-sync.sh passes with q.credit-check.customer.erasure, its dead-letter exchange and DLQ, and the DLQ depth alert covers it",
-      "done": false
+      "step": "MOVED to raise-gitops-credit-check-erasure-items-followups: scripts/check-rabbitmq-gitops-sync.sh passes with q.credit-check.customer.erasure, its dead-letter exchange and DLQ, and the DLQ depth alert covers it",
+      "done": true
     },
     {
-      "step": "customer-management's ERASURE_EXPECTED_SERVICES includes credit-check",
-      "done": false
+      "step": "MOVED to raise-gitops-credit-check-erasure-items-followups: customer-management's ERASURE_EXPECTED_SERVICES includes credit-check",
+      "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T21:00:30Z",
       "recorded_by": "task-worker",
       "decision": "No new tmf-gitops task or PR raised: the three items are already carried by existing tmf-gitops tasks. All three checklist items stay unticked until their manifests are on tmf-gitops main.",
       "rationale": "Checked tmf-gitops origin/main (3bcb3d6), its open PRs and PR #37 on 2027-01-01. (1) Item 1 (release values, ERASURE_REF_KEY via SOPS, restrictedRetention): task/enable-credit-check.json (on main; names this task as folded) sets env.erasure.secretName customer-management-erasure (the existing SOPS-delivered Secret, no plain-text key) and lists restrictedRetention as an owner-set value; tmf-gitops PR #37 (open, owner merges, not edited) adds task enable-credit-check-auth-and-probes with a restrictedRetention.months/interval item (service defaults 24 months and 1h unless the owner sets a period, an owner policy value not settled by TMF). (2) Item 2 (RabbitMQ sync): enable-credit-check has the step for q.credit-check.customer.erasure with .dlx and .dlq bound on customer.events with evt.customer.deleted, and its offline validation runs scripts/check-rabbitmq-gitops-sync.sh; the DLQ depth alert for every <queue>.dlq is task/rabbitmq-queue-metrics-dlq-alerts.json. (3) Item 3 (ERASURE_EXPECTED_SERVICES): enable-credit-check has the step that customer-management.erasure.expectedServices includes credit-check once its image confirms erasures. A duplicate task would conflict with these; rejected. Ticking the items was also rejected: they ask for values, topology and alert manifests, none of which is on gitops main (enable-credit-check is open and also waits on a credit-check release image)."
+    },
+    {
+      "timestamp": "2027-01-01T21:01:54Z",
+      "recorded_by": "pr-reviewer",
+      "decision": "Closed this task with its three checklist items moved, ticked and marked MOVED, to raise-gitops-credit-check-erasure-items-followups, which carries the manifest outcomes until they land on tmf-gitops main.",
+      "rationale": "Same as the closed sibling raise-gitops-quote-deployment-items. This task's purpose is to get the items onto the tmf-gitops board: verified on tmf-gitops origin/main (3bcb3d6) that task/enable-credit-check.json (folds this task) carries env.erasure.secretName customer-management-erasure, q.credit-check.customer.erasure with .dlx/.dlq bound on customer.events with evt.customer.deleted, the check-rabbitmq-gitops-sync validation, customer-management.erasure.expectedServices including credit-check, and restrictedRetention as an owner value; task/rabbitmq-queue-metrics-dlq-alerts.json covers every .*\\.dlq queue; open tmf-gitops PR #37 adds the restrictedRetention.months/interval item. The items as worded ask for outcomes (values, a passing sync script, expectedServices set) that need manifests not on gitops main, so they are not ticked as delivered; the PR worker was right. Accepting while they stay open is not allowed (accept means closed), and keeping the task open would duplicate enable-credit-check tracking. Rejected: ticking items 2 and 3 on the strength of the gitops task alone, since they are phrased as results, not as 'list in a task'."
     }
   ],
   "git": {
@@ -35,5 +40,12 @@
     "pr_number": 1169,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1169",
     "pushed_at": "2027-01-01T21:00:59Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:01:54Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1169",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only diff; no other task edited. Verified on tmf-gitops origin/main 3bcb3d6 that enable-credit-check and rabbitmq-queue-metrics-dlq-alerts carry every item (queue names, customer-management-erasure Secret, expectedServices, DLQ alert) and PR #37 (open) carries restrictedRetention. Items stay unmet as outcomes, so they are moved to the follow-up task like the quote sibling. Code tests not applicable; CI checks were still pending at review time (board-only)."
   }
 }

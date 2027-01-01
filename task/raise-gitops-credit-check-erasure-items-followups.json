@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from raise-gitops-credit-check-erasure-items review",
+  "description": "Created by the review of raise-gitops-credit-check-erasure-items (PR https://github.com/rohekood/tmf-ai-demo/pull/1169). Carries the three items that need manifests on tmf-gitops main. They are tracked there by enable-credit-check (on gitops main 3bcb3d6), rabbitmq-queue-metrics-dlq-alerts and, for retention, tmf-gitops PR #37 (open, owner merges). Tick each once the manifests are on tmf-gitops main.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "tmf-gitops",
+  "depends_on": [
+    "raise-gitops-credit-check-erasure-items"
+  ],
+  "checklist": [
+    {
+      "step": "tmf-gitops: credit-check release values (env.erasure secret reference through SOPS, restrictedRetention if the owner decides a period); the tmf-gitops owner lifts the hold or approves this item first",
+      "done": false
+    },
+    {
+      "step": "scripts/check-rabbitmq-gitops-sync.sh passes with q.credit-check.customer.erasure, its dead-letter exchange and DLQ, and the DLQ depth alert covers it",
+      "done": false
+    },
+    {
+      "step": "customer-management's ERASURE_EXPECTED_SERVICES includes credit-check",
+      "done": false
+    }
+  ]
+}
