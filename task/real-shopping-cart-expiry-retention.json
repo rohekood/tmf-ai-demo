@@ -1,7 +1,7 @@
 {
   "title": "shopping-cart: expire abandoned carts and prune the erasure ledger",
   "description": "Split from real-gdpr-erasure-shopping-cart-followups (real-data-retention-policy is another task and its checklist is not edited from here). Nothing deletes an abandoned cart: carts.valid_for_end is stored and ignored, so a cart of a customer who never checked out stays for ever (PERSONAL_DATA.md D2 operational data, storage limitation). The erased_customers tombstone ledger is never pruned either.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/shopping-cart, docs",
   "depends_on": [
@@ -10,14 +10,14 @@
   "checklist": [
     {
       "step": "A configurable pruner deletes carts past valid_for_end plus a grace period, with their cart_items, in bounded batches; the audit rows of the deleted carts follow the audit retention rule (13 months, real-audit-log-retention); default period and grace recorded in docs/architecture/PERSONAL_DATA.md; the carts table row in the retention doc is updated",
-      "done": false
+      "done": true
     },
     {
       "step": "erased_customers is pruned with erasure.LedgerPruneSQL at the period decided in PERSONAL_DATA.md 4.5 item 4, configurable, wired in cmd/server",
-      "done": false
+      "done": true
     },
     {
-      "step": "Failing tests first (real Postgres); services/shopping-cart at 100% statement coverage with -race; harness:run-checks passes; chart shopping-cart bumped per docs/KUBERNETES.md s.6 for the new env keys, with a follow-up item for the umbrella if its bump is not done in the same PR",
+      "step": "Failing tests first (real Postgres); services/shopping-cart at 100% statement coverage with -race; harness:run-checks passes; chart shopping-cart bumped per docs/KUBERNETES.md s.6 for the new env keys, and the umbrella tmf-platform bumped with it in the same PR (0.56.0, Chart.lock refreshed)",
       "done": false
     }
   ],
@@ -28,6 +28,40 @@
       "recorded_by": "task-worker",
       "decision": "Own task instead of a checklist item on real-data-retention-policy.",
       "rationale": "Another task's checklist must not be edited; the work is confined to services/shopping-cart so it does not need the broad sweep that task describes."
+    },
+    {
+      "timestamp": "2027-01-01T16:12:00Z",
+      "recorded_by": "task-worker",
+      "decision": "A cart is deleted when the latest of valid_for_end, updated_at and created_at is older than the grace, not valid_for_end alone.",
+      "rationale": "valid_for_end is set once at the first add (+24h) and never extended, so the literal rule would delete a cart a customer is still editing a day after creating it. The latest timestamp keeps an edited cart and still deletes every abandoned one; a cart with all three NULL is kept. Rejected: extending valid_for_end on every write (a behaviour change to the cart API outside this task)."
+    },
+    {
+      "timestamp": "2027-01-01T16:12:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Default cart grace 168h (7 days), prune interval 1h, batch 500; ledger retention optional (unset keeps the ledger and logs a warning, a value under 2160h stops the service), env ERASURE_LEDGER_RETENTION.",
+      "rationale": "No board decision fixes a cart grace (qualification sessions use a 24h recommendation for a 24h-lifetime session; carts are commercial intent and customers return within days, so 7 days is the safer side for the customer), so the figure is a recommendation with its own owner-decision task. The ledger figure depends on the environment's backup retention (PERSONAL_DATA.md 4.5 item 4), exactly as for customer-management (real-gdpr-erasure-ledger-retention-deploy), so the same optional/warn/floor pattern and env name are used; a hard default would either break the floor rule or drop tombstones earlier than a backup can resurrect the id. Rejected: a fixed 90-day ledger default (unsafe against backups)."
+    },
+    {
+      "timestamp": "2027-01-01T16:12:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The audit rows of pruned carts are not redacted by the pruner; they follow the 13-month audit retention.",
+      "rationale": "The checklist says they follow the audit retention rule, which real-audit-log-retention owns. A later erase still redacts the carts audit rows by customer_id; the items' audit rows carry only a cart id and product configuration, no customer column."
+    },
+    {
+      "timestamp": "2027-01-01T16:12:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Umbrella tmf-platform bumped (0.55.1 to 0.56.0) and Chart.lock refreshed in this PR; shopping-cart chart 0.6.0 to 0.7.0.",
+      "rationale": "docs/KUBERNETES.md s.6 requires the umbrella bump with every chart change; the checklist's 'follow-up item if not done' is therefore not needed. The new env keys go through the existing env.extra, no template change."
+    },
+    {
+      "timestamp": "2027-01-01T16:12:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Local verification: repository package at 100% statement coverage with -race (real Postgres); worker and cmd/server tests could not start containers (kernel key quota, 'create keyring: Disk quota exceeded') after two attempts.",
+      "rationale": "worker/retention.go was run in isolation against a fake store at 100%; cmd/server tests (loadRetention, run wiring, end-to-end prune) are written but not run locally. CI's Go (services/shopping-cart) job is the test and coverage record."
     }
-  ]
+  ],
+  "stage": "implementing",
+  "git": {
+    "branch": "task/real-shopping-cart-expiry-retention"
+  }
 }

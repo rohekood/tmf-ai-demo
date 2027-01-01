@@ -56,7 +56,10 @@ var (
 	// shorten it.
 	runOutboxPruner     = func(ctx context.Context, p *outbox.Pruner) { p.Start(ctx) }
 	outboxPruneInterval = time.Hour
-	newConsumerFunc     = rabbitmq.NewConsumerWithConnection
+	// runRetention runs the retention job (abandoned carts, erasure ledger) until ctx ends; a seam
+	// so a test can observe it.
+	runRetention    = func(ctx context.Context, j *worker.RetentionJob) { j.Start(ctx) }
+	newConsumerFunc = rabbitmq.NewConsumerWithConnection
 	// listenProbes binds the probe server; tests wrap it to learn the port the kernel assigned to
 	// a test port, instead of probing for a free port and racing other processes for it.
 	listenProbes = health.Listen
@@ -75,6 +78,51 @@ const (
 // defaultOutboxRetention is how long a published outbox row is kept (for diagnosis and replay)
 // unless SHOPPING_CART_OUTBOX_RETENTION says otherwise.
 const defaultOutboxRetention = 7 * 24 * time.Hour
+
+// Retention settings (docs/architecture/PERSONAL_DATA.md s.3.7 and 4.5 item 4).
+const (
+	envCartGrace       = "SHOPPING_CART_ABANDONED_GRACE"
+	envPruneInterval   = "SHOPPING_CART_PRUNE_INTERVAL"
+	envPruneBatch      = "SHOPPING_CART_PRUNE_BATCH"
+	envLedgerRetention = "ERASURE_LEDGER_RETENTION"
+
+	// defaultCartGrace is how long a cart is kept after it was last valid or edited (a recommendation
+	// until the owner decides, see the board task real-shopping-cart-retention-owner-decision).
+	defaultCartGrace     = 7 * 24 * time.Hour
+	defaultPruneInterval = time.Hour
+	defaultPruneBatch    = 500
+	// minLedgerRetention is the floor of the ledger retention: never under 90 days (PERSONAL_DATA.md 4.5 item 4).
+	minLedgerRetention = 90 * 24 * time.Hour
+)
+
+// retentionSettings is the configuration of the retention job.
+type retentionSettings struct {
+	cartGrace, ledgerRetention, interval time.Duration
+	batch                                int
+}
+
+// loadRetention reads the retention job's settings. The ledger retention is optional: unset (zero)
+// keeps the ledger rows, and a value under the floor is a startup error, as in Customer Management.
+func loadRetention(getEnv func(string) string) (retentionSettings, error) {
+	var s retentionSettings
+	var err error
+	if s.cartGrace, err = envconfig.PositiveDuration(envCartGrace, getEnv(envCartGrace), defaultCartGrace, "168h"); err != nil {
+		return s, err
+	}
+	if s.interval, err = envconfig.PositiveDuration(envPruneInterval, getEnv(envPruneInterval), defaultPruneInterval, "1h"); err != nil {
+		return s, err
+	}
+	if s.batch, err = envconfig.IntAtLeast(envPruneBatch, getEnv(envPruneBatch), defaultPruneBatch, 1); err != nil {
+		return s, err
+	}
+	if s.ledgerRetention, err = envconfig.NonNegativeDuration(envLedgerRetention, getEnv(envLedgerRetention), 0, "2880h"); err != nil {
+		return s, err
+	}
+	if s.ledgerRetention > 0 && s.ledgerRetention < minLedgerRetention {
+		return s, fmt.Errorf("%s %s is under the floor of %s (PERSONAL_DATA.md 4.5): at least the backup retention plus 30 days, never under 90 days", envLedgerRetention, s.ledgerRetention, minLedgerRetention)
+	}
+	return s, nil
+}
 
 // defaultHealthPort is the probe server's port unless HTTP_PORT says otherwise; a variable so
 // tests can point it at their sentinel port.
@@ -152,6 +200,11 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return err
 	}
 	retention, err := envconfig.PositiveDuration("SHOPPING_CART_OUTBOX_RETENTION", getEnv("SHOPPING_CART_OUTBOX_RETENTION"), defaultOutboxRetention, "168h")
+	if err != nil {
+		return err
+	}
+
+	retentionCfg, err := loadRetention(getEnv)
 	if err != nil {
 		return err
 	}
@@ -335,7 +388,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	// 10. Start
 	// Run waits for the worker and the pruner before returning, so no tick is left running against the
 	// pool or the publisher closed by the defers above (deferred last, run first).
-	outboxDone, prunerDone := make(chan struct{}), make(chan struct{})
+	outboxDone, prunerDone, retentionDone := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(outboxDone)
 		runOutbox(ctx, outboxWorker)
@@ -344,7 +397,14 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		defer close(prunerDone)
 		runOutboxPruner(ctx, outbox.NewPruner(outboxWorker, retention, outboxPruneInterval))
 	}()
-	defer func() { <-outboxDone; <-prunerDone }()
+	if retentionCfg.ledgerRetention == 0 {
+		slog.Warn("ERASURE_LEDGER_RETENTION is not set: the erased_customers ledger is kept for ever; set at least the backup retention plus 30 days (PERSONAL_DATA.md 4.5)")
+	}
+	go func() {
+		defer close(retentionDone)
+		runRetention(ctx, worker.NewRetentionJob(repository.NewRetention(db), retentionCfg.cartGrace, retentionCfg.ledgerRetention, retentionCfg.batch, retentionCfg.interval))
+	}()
+	defer func() { <-outboxDone; <-prunerDone; <-retentionDone }()
 
 	slog.Info("Shopping Cart Service Started")
 	<-ctx.Done()

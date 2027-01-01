@@ -92,9 +92,24 @@ env:
   configuratorUrl: ""
   # SHOPPING_CART_OUTBOX_RETENTION: how long a PUBLISHED outbox row is kept before it is pruned (a Go
   # duration; service default 168h, 7 days). Rows that are not PUBLISHED are never pruned.
+  # SHOPPING_CART_ABANDONED_GRACE: how long a cart is kept after it was last valid (valid_for_end, 24 hours
+  # after the first add) or last edited, before the retention job deletes it with its items (a Go duration;
+  # service default 168h, 7 days, a recommendation until the owner decides: task
+  # real-shopping-cart-retention-owner-decision). SHOPPING_CART_PRUNE_INTERVAL (default 1h) is how often
+  # the job runs; SHOPPING_CART_PRUNE_BATCH (default 500) is the most carts one transaction deletes.
+  # ERASURE_LEDGER_RETENTION (not set here): how long a row of the erasure tombstone ledger is kept. Unset
+  # keeps the rows and logs a warning at start; when set it must be at least the backup retention plus 30
+  # days and never under 2160h (90 days), or the pod does not start (PERSONAL_DATA.md 4.5 item 4). The
+  # figure depends on the backup retention of the environment: add it to extra once that is decided.
   extra:
     - name: SHOPPING_CART_OUTBOX_RETENTION
       value: "168h"
+    - name: SHOPPING_CART_ABANDONED_GRACE
+      value: "168h"
+    - name: SHOPPING_CART_PRUNE_INTERVAL
+      value: "1h"
+    - name: SHOPPING_CART_PRUNE_BATCH
+      value: "500"
 
 # Database connection pool, per pod (DB_* env, pkg/dbpool). Postgres sees replicaCount x
 # maxOpenConns connections from this service, so keep the product below max_connections. The
