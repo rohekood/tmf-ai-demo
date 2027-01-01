@@ -2574,9 +2574,9 @@ func (s *E2ESuite) Test22_Recommendation_ReadsHoldingsWithTheServiceToken() {
 		VALUES ($1, $2, 'item-1', $3, $4, 1, 'active')`, uuid.New().String(), uuid.New().String(), holder, basic)
 	s.Require().NoError(err)
 
-	recommend := func(url, customerID string) (int, []recommendedItem) {
+	recommend := func(base, customerID string) (int, []recommendedItem) {
 		body := fmt.Sprintf(`{"relatedParty":[{"id":%q,"role":"customer"}],"limit":5}`, customerID)
-		req, err := http.NewRequestWithContext(s.ctx, http.MethodPost, url+"/tmf-api/recommendationManagement/v4/queryProductRecommendation", strings.NewReader(body))
+		req, err := http.NewRequestWithContext(s.ctx, http.MethodPost, base+"/tmf-api/recommendationManagement/v4/queryProductRecommendation", strings.NewReader(body))
 		s.Require().NoError(err)
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := http.DefaultClient.Do(req)
@@ -2591,14 +2591,16 @@ func (s *E2ESuite) Test22_Recommendation_ReadsHoldingsWithTheServiceToken() {
 
 	// The service as deployed: reads with a token from the issuer Product Inventory trusts.
 	calls, _ := s.issuer.Calls()
+	scopesBefore := len(s.issuer.Scopes())
 	port := s.freePort()
 	s.startService("recommendation", "", "Recommendation Service Started", "HTTP_PORT="+port,
 		"PRODUCT_INVENTORY_URL="+invURL, "CATALOG_CACHE_TTL=0",
 		"AUTH_TOKEN_URL="+s.issuer.URL+"token", "AUTH_AUDIENCE="+apiauthtest.Audience,
 		"PRODUCT_INVENTORY_CLIENT_ID=recommendation")
-	url := "http://127.0.0.1:" + port
+	defer s.stopService("recommendation") // idempotent: the explicit stop below runs first on success
+	recURL := "http://127.0.0.1:" + port
 
-	status, items := recommend(url, holder)
+	status, items := recommend(recURL, holder)
 	s.Require().Equal(http.StatusCreated, status)
 	s.Require().NotEmpty(items)
 	s.Equal(plus, items[0].ProductOffering.ID, "a holder of Basic is offered the next tier")
@@ -2607,11 +2609,14 @@ func (s *E2ESuite) Test22_Recommendation_ReadsHoldingsWithTheServiceToken() {
 	for _, it := range items {
 		s.NotEqual(basic, it.ProductOffering.ID, "what the customer holds is never offered again")
 	}
-	after, scope := s.issuer.Calls()
+	after, _ := s.issuer.Calls()
 	s.Greater(after, calls, "the service fetched a token for the holdings read")
-	s.Equal("product:read:any", scope)
+	s.Equal(after-calls, len(s.issuer.Scopes())-scopesBefore, "every token request is recorded with its scope")
+	for _, scope := range s.issuer.Scopes()[scopesBefore:] {
+		s.Equal("product:read:any", scope, "no token request asks for a scope other than the holdings read")
+	}
 
-	status, items = recommend(url, newcomer)
+	status, items = recommend(recURL, newcomer)
 	s.Require().Equal(http.StatusCreated, status)
 	s.Require().NotEmpty(items)
 	for _, it := range items {

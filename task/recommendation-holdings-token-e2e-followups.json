@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from recommendation-holdings-token-e2e review",
   "description": "Non-blocking findings from the review of recommendation-holdings-token-e2e (PR #1066).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/recommendation",
   "depends_on": [
@@ -10,15 +10,24 @@
   "checklist": [
     {
       "step": "tests/e2e Test22: the local variable `url` shadows the imported net/url package inside the function; rename it (e.g. recURL) so a later edit that needs url.Values does not trip over it",
-      "done": false
+      "done": true
     },
     {
       "step": "tests/e2e Test22: the first recommendation instance is stopped only by an explicit s.stopService mid-test (no defer), so a failed Require before it leaves the process until TearDownSuite; register the stop with defer (stopService is idempotent) for symmetry with the other instances",
-      "done": false
+      "done": true
     },
     {
       "step": "tests/e2e Test22: the scope assertion reads only the last token request's scope (Issuer.Calls returns the last scope); it would not notice a first request with a wrong scope followed by a right one. Acceptable today (one scope per service), but consider recording every scope in apiauthtest.Issuer if more services get client-credentials e2e cases",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T16:05:27Z",
+      "recorded_by": "task-worker",
+      "decision": "Implemented the third item (record every token scope) by adding Issuer.Scopes() to pkg/apiauth/apiauthtest, and kept Calls() unchanged.",
+      "rationale": "The item says 'consider'; the change is small, additive and covered by a unit test, so it is done rather than deferred. It touches pkg/ (shared area, other work in flight) but only adds a method, so no conflict is expected. Rejected: changing Calls()'s signature, which would break existing callers."
     }
   ]
 }
