@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Verified on tmf-gitops main 3bcb3d6: #20 (a9017f4) and #28 (99e0729) merged by rainoko; #24 (17c8fd5) merged by raino-agent; journal, SOPS Secrets in enercon-gitops, appEnv staging, expectedServices [shopping-cart], netpol egress all present; check-rabbitmq-gitops-sync.sh exits 0 on an export of gitops main; item 3 MOVED, carried unticked in the follow-up; decisions append-only; board validates. Four non-blocking findings added to the follow-up."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:13:56Z",
+    "verdict": "merge",
+    "notes": "Items verbatim vs origin/main with only the MOVED prefix on item 3; follow-up carries item 3 unticked and in full; decisions append-only (original had none). gh confirms tmf-gitops #20 and #28 merged by rainoko, #24 by raino-agent (follow-up tracks owner acceptance). Re-ran scripts/check-rabbitmq-gitops-sync.sh on an export of gitops main 3bcb3d6: exit 0. Spot-checked expectedServices [shopping-cart] in apps/tmf-platform.yaml, netpol allow-customer-management-to-erasure-journal, no prometheusRule on gitops main (alert correctly moved), backup CronJob suspend: true (noted in follow-up), ERASURE_RUNBOOK 8.1 exists. Diff is only this task's board files; validate-task-board passes."
   }
 }
