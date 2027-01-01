@@ -75,5 +75,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Rework round 1 verified. Original text of all four items restored; items 2-4 carry 'MOVED to raise-gitops-party-management-erasure-items-followups:' with matching decisions; the follow-up (created in this PR) carries all three items unticked in full, including the corrected not-listed check. No other task's checklist edited (diff is the two party-management files). MOVED items ticked per current board practice. Item 1 deliverable is on gitops main (PR #22); see the reviewer decision for the approval evidence. Board-only PR, no code or smoke surface."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:05:20Z",
+    "verdict": "merge",
+    "notes": "Board-only PR; no code, so coverage/checks/smoke not applicable. Diff is exactly the two party-management task files. Items 1-4 verbatim vs origin/main with only the MOVED prefix on 2-4; follow-up carries items 2-4 in full incl. corrected must-NOT-be-listed check. Item 3 claim verified: docs/ERASURE_RUNBOOK.md 8.1 (party ref is HMAC of party id; customer-management logs 'no request') and confirm.go warns 'erasure confirmation for a customer with no request'. Item 1 tick: deliverable is on gitops main (PR #22, merged 2026-12-31, mergedBy shared raino-agent, no review objects visible, so the merge alone does not identify the owner). Accepted because the owner's 2026-12-31 instruction to open all needed gitops PRs for the owner to merge lifts the hold for this change, gitops main requires rainoko approval, and the reviewer decision records this caveat honestly. validate-task-board passes."
   }
 }
