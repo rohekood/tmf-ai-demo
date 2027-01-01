@@ -1,7 +1,7 @@
 {
   "title": "Raise the credit referral review items on the tmf-gitops board",
   "description": "gap-025-credit-referral-review adds two commands to Order Management's queue: cmd.order.management.hold and cmd.order.management.review (ex.domain.order -> q.order.management), and POCV and Order Management exchange evt.order.management.held and evt.order.management.reviewed (POCV receives them through its '#' binding on q.pocv.saga, which needs nothing new). The cluster RabbitMQ topology and the Order Management deployment live in the tmf-gitops repository, which this board must not edit, and tmf-gitops is on hold (owner, 2026-12-24): this task tracks the items until a PR on that board can carry them. They must exist before a referral can be held in a cluster; until then a referred checkout would stop at ORDER_HOLD and time out (the hold command has no consumer).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -14,7 +14,7 @@
     },
     {
       "step": "Same task: how a cluster operator runs scripts/review-held-order.sh (RABBITMQ_MGMT_URL and credentials of the cluster broker's management API, or a port-forward), until gap-025-credit-referral-review-api lands",
-      "done": false
+      "done": true
     },
     {
       "step": "Link the tmf-gitops PR here and close this task when it is merged",
@@ -33,6 +33,13 @@
       "recorded_by": "raise-gitops triage agent",
       "decision": "Checklist item 1 (open a PR on the tmf-gitops board adding a task) is delivered by the tmf-gitops board task enable-order-management; the manifests and the remaining items stay open.",
       "rationale": "Board policy (orchestrator ruling 2027-01-01): an item that literally asks for a gitops board task is delivered once that task exists on tmf-gitops main. Verified on tmf-gitops origin/main (ad359f5) on 2027-01-01: task/enable-order-management.json was added by tmf-gitops PR #31 (merged 2026-12-31, commit edcf83f) and names this task in its description/folded list, covering the content of the item. Every other checklist item asks for manifests, secrets or a merged PR and stays unticked until those are on tmf-gitops main, so this task stays open."
+    },
+    {
+      "timestamp": "2027-01-01T16:05:17Z",
+      "recorded_by": "task-worker",
+      "decision": "No new tmf-gitops PR: the items are already on the tmf-gitops board as task enable-order-management (merged to main in PR #31, https://github.com/rohekood/tmf-gitops/pull/31). Checklist item 2 is ticked as delivered there; item 3 stays open until the manifests PR for that task is merged.",
+      "rationale": "Verified on tmf-gitops origin/main (ad359f5): task/enable-order-management.json lists the q.order.management bindings for cmd.order.management.hold and .review (RabbitMQ step) and the README step documenting how an operator runs scripts/review-held-order.sh (RABBITMQ_MGMT_URL and management credentials or a port-forward). Instructions say to link an existing task instead of duplicating; a second gitops task would duplicate it. No open tmf-gitops PR carries the manifests yet, so the link-and-close item cannot be ticked."
     }
-  ]
+  ],
+  "stage": "in_review"
 }
