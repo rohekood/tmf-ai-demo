@@ -1,7 +1,7 @@
 {
   "title": "GDPR erasure: rating erases or anonymises a customer's data on evt.customer.deleted",
   "description": "Priority: P2. rating holds personal data (inventory: docs/architecture/PERSONAL_DATA.md, services section) but does not act on evt.customer.deleted, so an erased customer's data stays here for ever. Rated charges are the source of bill lines (D3). Evidence: docs/architecture/PERSONAL_DATA.md; contract: docs/architecture/PERSONAL_DATA.md section 4; event shapes: docs/interfaces/customer-erasure.json. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/rating",
   "skill": "service-architecture-review",
@@ -35,7 +35,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T13:02:15Z",
@@ -111,16 +110,10 @@
     "pushed_at": "2027-01-01T13:07:54Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T17:11:02Z",
+    "reviewed_at": "2027-01-01T19:05:45Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1091",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "PR is DIRTY/CONFLICTING against main: conflicts in docs/architecture/PERSONAL_DATA.md and scripts/check-helm-charts.sh (main changed both after the rebase). Rebase on origin/main, resolve keeping main's hunks plus the rating rows and the rating ERASURE_REF_KEY checks, re-run check-helm-charts and CI, and check migration numbers and the umbrella version (main is 0.55.1) are still the next free ones.",
-        "file": "scripts/check-helm-charts.sh",
-        "line": 673
-      }
-    ],
-    "notes": "Everything else passed: CI at fa1ee0f8 green (Go services/rating race tests and 100% gate); golangci-lint 0 issues; check-helm-charts OK; check-rabbitmq-gitops-sync against tmf-gitops OK; migrations 000005/000006 follow MIGRATIONS.md (next free numbers, up and down, down 000005 starts with -- LOSSY:); consumer gated by RATING_ERASURE_QUEUE (unset = off); chart rating 0.3.0 and umbrella 0.56.0 with Chart.lock per KUBERNETES.md s.6; PERSONAL_DATA.md touches only rating rows; only tasks created or owned by this PR are edited; mutation by reading: dropping the !erased guard in CreateCharges, the ledger check in CreateUsageCharge or the exchangeFor switch is caught by TestCreateCharges_AfterTheEraseStores..., TestCreateUsageCharge_AfterTheEraseIsRefused... and the outbox worker test. No new non-blocking findings; existing follow-ups stand."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after the rebase at 64396cdf. The earlier blocker (merge conflicts in PERSONAL_DATA.md and check-helm-charts.sh) is resolved: the diff against origin/main shows only the rating rows (charges, audit, outbox, status tables) and the rating ERASURE_REF_KEY/env.erasure checks, and no main hunk is reverted. Chart versions: rating 0.2.0 to 0.3.0, tmf-platform 0.55.1 to 0.56.0 (main is 0.2.0 and 0.55.1); if #1092 merges first with 0.56.0, a later rebase is not a finding. Local shellcheck v0.12.0 -x on scripts/check-helm-charts.sh clean. CI at 64396cdf green including Go (services/rating) race tests and the 100% gate (test and coverage record). Earlier clean findings hold: migrations 000005/000006 are still the next free numbers, consumer gated by RATING_ERASURE_QUEUE (unset = off), scripts/rabbitmq/definitions.json unchanged since the clean sync check. Only tasks created or owned by this PR are edited. No new non-blocking findings; existing follow-ups in real-gdpr-erasure-rating-followups stand."
   }
 }
