@@ -23,6 +23,10 @@
     {
       "step": "Link the tmf-gitops PR here and close this task when it is merged",
       "done": false
+    },
+    {
+      "step": "Tidy this follow-up once enable-account-payment is picked up: its second checklist entry carries the parent's original item 1 text, which contains three known errors (no RabbitMQ, tmf-secrets, chart networkPolicy.egress.postgres.to). Either tick it as superseded by the corrected first entry, with a decision, or reword it, so nobody follows the wrong text",
+      "done": false
     }
   ],
   "questions": [],
