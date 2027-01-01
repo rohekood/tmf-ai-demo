@@ -22,7 +22,7 @@
     },
     {
       "step": "usecase.Service.Recommend: move the limit<1 guard before s.rank (and before domain.Recommend) so a request that returns nothing does not spend a paid ranker call; extend TestRankerWithALimitBelowOneReturnsNothing so the fake ranker records zero calls for limit 0/-1/-5",
-      "done": false
+      "done": true
     }
   ],
   "git": {
@@ -42,5 +42,5 @@
     ],
     "notes": "Accepted. Docs references fixed; limit<1 guard and non-200 drain verified. Mutations: removing the io.Copy drain fails TestHTTPNon200AnswerLeavesTheConnectionReusable; disabling the limit guard panics TestRankerWithALimitBelowOneReturnsNothing. Connection-count test run -race -count=20 stable (own Transport, CloseIdleConnections, 64KiB body, single sequential client, counts StateNew). Drain bound equals maxResponse (1 MiB), body still closed by defer, 200 path untouched. recommendation tests -race -p 1 pass; coverage gate 100%; golangci-lint 0 issues; go vet, check-modules-standalone pass. No visible surface, no smoke. Non-blocking: limit guard sits after the ranker call so a limit<1 request still spends a provider call; tracked in gap-025-recommendation-ai-ranking-followups-followups. pr-decision override: the reviewer deferred the guard placement to a follow-up; it is trivial and in scope of this PR, so it is now a checklist item here and the follow-ups file was removed."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

@@ -78,13 +78,15 @@ func TestFailedReadsFailTheCall(t *testing.T) {
 }
 
 type fakeRanker struct {
-	ids  []string
-	err  error
-	req  domain.RankRequest
-	wait bool
+	ids   []string
+	err   error
+	req   domain.RankRequest
+	wait  bool
+	calls int
 }
 
 func (r *fakeRanker) Rank(ctx context.Context, req domain.RankRequest) ([]string, error) {
+	r.calls++
 	r.req = req
 	if r.wait {
 		<-ctx.Done()
@@ -162,8 +164,10 @@ func TestRankerNeverAddsWhatTheRulesDidNot(t *testing.T) {
 
 func TestRankerWithALimitBelowOneReturnsNothing(t *testing.T) {
 	for _, limit := range []int{0, -1, -5} {
-		items, err := rankedSvc(rankFakes(), &fakeRanker{ids: []string{"r", "b"}}).Recommend(context.Background(), "c1", limit)
+		r := &fakeRanker{ids: []string{"r", "b"}}
+		items, err := rankedSvc(rankFakes(), r).Recommend(context.Background(), "c1", limit)
 		require.NoError(t, err, limit)
 		assert.Empty(t, items, limit)
+		assert.Zero(t, r.calls, "no ranker call for a request that returns nothing, limit %d", limit)
 	}
 }

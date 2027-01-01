@@ -62,11 +62,12 @@ func (s *Service) Recommend(ctx context.Context, customerID string, limit int) (
 	}
 	// The rules stay the candidate generator and the guard rails; the ranker only re-orders
 	// what they produced, and the limit applies after the re-ordering.
-	items := domain.Recommend(in, math.MaxInt)
-	items = s.rank(ctx, in, items)
+	// A request that returns nothing must not spend a ranker (provider) call.
 	if limit < 1 {
 		return nil, nil
 	}
+	items := domain.Recommend(in, math.MaxInt)
+	items = s.rank(ctx, in, items)
 	if len(items) > limit {
 		items = items[:limit]
 	}
