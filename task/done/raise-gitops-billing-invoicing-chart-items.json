@@ -1,7 +1,7 @@
 {
   "title": "Raise the Billing and Invoicing deployment items on the tmf-gitops board",
   "description": "services/billing-invoicing and releases/charts/billing-invoicing exist (gap-025-invoicing-chart) and the umbrella has billing-invoicing.enabled: false. Deploying it is configuration in the tmf-gitops repository, which this board must not edit (and whose work is on hold). This task tracks getting these items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here. The service cannot start until Rating is deployed (gap-025-rating-chart), the broker settings exist (gap-025-invoicing-chart-broker) and an issuer and audience are set.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -66,11 +66,17 @@
       "rationale": "enable-billing-invoicing in tmf-gitops already covers these items (a duplicate would be wrong). Its image precondition says tmf-ai-demo has no billing-invoicing-v* tag or CI workflow (written 2026-12-31), but tags billing-invoicing-v1.0.0..v1.0.3 and .github/workflows/billing-invoicing-ci.yml exist; that wording is stale on the gitops side and is recorded as a follow-up item, not a tmf-ai-demo gap. The chart and service match what the items say apart from the corrections above."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/raise-gitops-billing-invoicing-chart-items",
     "pr_number": 1206,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1206",
     "pushed_at": "2027-01-01T21:24:22Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:25:14Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1206",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only. All six items verbatim with only the MOVED prefix, ticked with decisions; follow-up carries them verbatim and unticked, corrections as separate items. Claims verified on tmf-gitops origin/main (no billing-invoicing rabbitmq dir, images, tmf-platform.yaml block or netpol rules; enable-billing-invoicing task exists; PRs #33-#40 carry none), guards.yaml requires rating.tokenUrl/clientId, accountPaymentUrl, accountPayment.clientId, gap-025-invoicing-periodic-run open, tags billing-invoicing-v1.0.0..v1.0.3 exist, collectionEnabled defaults false. Decisions append-only, no other task edited. One non-blocking wording finding added to the follow-up. CI was still pending (board-only, verdict written without waiting)."
   }
 }

@@ -51,6 +51,10 @@
     {
       "step": "Consent-first (owner rule): leave billing-invoicing.env.collectionEnabled unset (BILL_COLLECTION_ENABLED false, the chart default) in the deployment values; enable bill collection only through raise-gitops-billing-collection-items once consent at checkout and proof exist",
       "done": false
+    },
+    {
+      "step": "Fix the wording of the values correction item: billing-invoicing's umbrella guard (releases/charts/tmf-platform/templates/guards.yaml) does not require env.orderManagementUrl or env.orderManagement.clientId; they are optional and set together (releases/charts/billing-invoicing/values.yaml), so state them as optional rather than as part of what the guard requires",
+      "done": false
     }
   ],
   "questions": [],
