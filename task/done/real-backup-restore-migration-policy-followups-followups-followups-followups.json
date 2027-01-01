@@ -37,5 +37,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Diff is comment-only (no non-comment line changed). pg-backup.test.sh passes against real postgres:16.6 (CI=true); shellcheck v0.10.0 clean on both scripts via stdin. Own pg_depend query on postgres:16.6 (range, enum, domain, composite, generated column, function, aggregate): every pg_proc deptype i row points at pg_type; others are e. Defensive-term choice is justified: the term cannot change any result, and the task item offered note-it explicitly. CI was still queued with no jobs started at review time; not confirmed green. Follow-up: claim verified on 16.6 only."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T10:50:35Z",
+    "verdict": "merge",
+    "notes": "Diff skimmed: pg-backup.sh change is comment-only; wording scoped to PostgreSQL 16 (no 'always'), matches decision backed by pg_depend evidence on 16.6; other-majors follow-up noted in review. Re-ran scripts/pg-backup.test.sh with CI=true against real postgres:16.6: all passed (container removed by script trap). shellcheck v0.10.0 via stdin: clean. validate-task-board: no violations. CI: at check time only the Analyze jobs were pending; Scripts and CI summary had not started, so not confirmed green."
   }
 }
