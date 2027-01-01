@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-product-order-cancel review",
   "description": "Non-blocking findings from the review of PR #769 (https://github.com/rohekood/tmf-ai-demo/pull/769), parent task gap-025-product-order-cancel.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/order-management, services/service-ordering",
   "depends_on": [
@@ -114,7 +114,6 @@
       "rationale": "Names the hand-off targets for the reviewer; earlier decisions stay unedited."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-product-order-cancel-followups",
     "pr_number": 1242,
@@ -122,21 +121,10 @@
     "pushed_at": "2027-01-01T22:33:14Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T22:34:14Z",
+    "reviewed_at": "2027-01-01T22:45:21Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1242",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Item 1 (residual race) is unticked and not handed off. The added customerId log and the new task gap-025-product-order-cancel-refused-answer are real, but the item must become a MOVED hand-off: tick it with a 'MOVED to gap-025-product-order-cancel-refused-answer:' prefix and the original text verbatim after it, and put the same text verbatim and unticked as a checklist item on that target task (its current three items are reworded, not verbatim). The customerId part, already delivered, goes as its own ticked item.",
-        "file": "task/gap-025-product-order-cancel-followups.json",
-        "line": 1
-      },
-      {
-        "summary": "Item 7 (e2e cancel cases) is unticked and not handed off. Same fix: MOVED prefix + verbatim original text ticked here, verbatim unticked on gap-025-product-order-cancel-e2e (its items are reworded). The 'tick the other followups file's first item' part is another task's checklist, which the worker rightly does not edit; split it into its own item resolved by the recorded decision or hand it off.",
-        "file": "task/gap-025-product-order-cancel-followups.json",
-        "line": 1
-      }
-    ],
-    "notes": "Verified: go vet and gofmt clean; service-ordering usecase tests -race pass at 100.0% coverage; removing TestCancelForProductOrder_AFinalOrderThatCannotBeReadForTheLogIsRetried loses no behaviour since Transition now returns the locked order with ErrInvalidTransition and no second read exists (customerId assertion added to the final-order test). Items 2,3,6 meet wording (decide/document/document-or-prune alternatives). Items 4,5 verified: real-payment-refund-on-cancel and real-bff-order-cancel are closed, order-management chart has ClusterIP, networkpolicy, no ingress. New tasks are not duplicates of existing ones (grep of the board for order.management.cancelled consumers). Container-backed full module tests and CI were not complete (CI pending at review time); not needed for the blocking verdict."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework 1: items 1 and 7 are MOVED verbatim and ticked, targets carry the verbatim text unticked, customerId item ticked, three decisions appended. service-ordering coverage gate 100% run locally."
   }
 }
