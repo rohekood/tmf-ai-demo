@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T13:22:17Z",
@@ -21,5 +21,11 @@
       "decision": "Re-ran the pg_depend query on postgres 15.20, 17.12 and 18.7 (and 16.6 earlier) and named those versions in the object_count comment, rather than softening it.",
       "rationale": "On all four majors the only 'i' dependencies of pg_proc rows were on range (r) and multirange (m) types, so the claim holds; softening would have discarded verified evidence. The comment also says to re-check on a new major."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-backup-restore-migration-policy-followups-followups-followups-followups-followups",
+    "pr_number": 1098,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1098",
+    "pushed_at": "2027-01-01T13:25:00Z"
+  }
 }
