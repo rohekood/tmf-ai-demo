@@ -1,7 +1,7 @@
 {
   "title": "Resource Allocation: authenticate and authorise the pool administration routes",
   "description": "Found in the review of PR #743 (gap-025-resource-allocation-followups). POST .../pool/{id}/resource (add) and POST .../pool/{id}/resource/{resourceId}/retire (retire) of services/resource-allocation are unauthenticated: anyone who reaches the service can retire every port, VLAN id and ONT of a pool (an instant denial of allocation) or flood a pool with bogus resources. gap-025-resource-allocation-api-auth names only allocating, cancelling and reads, so its checklist does not cover these writes. Once that task has chosen the mechanism, restrict add and retire to an operator role (stricter than the fulfilment service identity) and the admin list to operators.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/resource-allocation",
   "depends_on": [
@@ -30,11 +30,17 @@
       "rationale": "TMF685 has no administration API of its own; TMF652/685 leave authorisation to the operator, so least privilege applies: the list is a read (operators hold resourcepool:read:any, no service credential does), and requiring manage for it would stop read-only operators from auditing pool state. Rejected: a new scope (nothing distinguishes it from read) and moving the list to manage (over-restricts reads)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-resource-allocation-admin-api-auth",
     "pr_number": 1024,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1024",
     "pushed_at": "2027-01-01T02:17:08Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T02:35:08Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1024",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Wiring confirmed on main since #856 (handler.go routes: add/retire ScopePoolManage, list ScopePoolRead, audit user = token sub). Tests prove it over the real service: dropping the retire scope check fails the test (403 expectations and audit list), making the audit user not the token subject fails it. resource-allocation tests pass with -race, coverage 100%, golangci-lint 0 issues, vet and standalone-modules clean. read:any for the list is sound (TMF685 leaves authorisation to the operator; least privilege; no service holds it). Two test-strength follow-ups in task/gap-025-resource-allocation-admin-api-auth-followups.json. CI was still running (Go matrix pending) at review time."
   }
 }
