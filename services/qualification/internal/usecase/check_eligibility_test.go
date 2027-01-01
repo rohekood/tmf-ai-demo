@@ -50,7 +50,7 @@ func TestCheckEligibilityUseCase_Check(t *testing.T) {
 
 	t.Run("Qualified: session and outbox event saved together", func(t *testing.T) {
 		f := newFixture(nil)
-		f.gis.On("CheckPolygon", mock.Anything, cmd.Address).Return(true, nil)
+		f.gis.On("CheckPolygon", mock.Anything, cmd.Address).Return(domain.GISResult{InFootprint: true}, nil)
 		f.inv.On("GetPortCapacity", mock.Anything, cmd.Address).Return(5, nil)
 		f.cat.On("GetOffersByCategory", mock.Anything, "Fiber").Return(offers, nil)
 
@@ -74,7 +74,7 @@ func TestCheckEligibilityUseCase_Check(t *testing.T) {
 		f.uc.logger = slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 		c := cmd
 		c.Address = domain.Address{Street: "Confidential Allee", Number: "7741", City: "Tech City"}
-		f.gis.On("CheckPolygon", mock.Anything, c.Address).Return(true, nil)
+		f.gis.On("CheckPolygon", mock.Anything, c.Address).Return(domain.GISResult{InFootprint: true}, nil)
 		f.inv.On("GetPortCapacity", mock.Anything, c.Address).Return(5, nil)
 		f.cat.On("GetOffersByCategory", mock.Anything, "Fiber").Return(offers, nil)
 
@@ -87,7 +87,7 @@ func TestCheckEligibilityUseCase_Check(t *testing.T) {
 
 	t.Run("Pre-generated session id is kept", func(t *testing.T) {
 		f := newFixture(nil)
-		f.gis.On("CheckPolygon", mock.Anything, cmd.Address).Return(true, nil)
+		f.gis.On("CheckPolygon", mock.Anything, cmd.Address).Return(domain.GISResult{InFootprint: true}, nil)
 		f.inv.On("GetPortCapacity", mock.Anything, cmd.Address).Return(5, nil)
 		f.cat.On("GetOffersByCategory", mock.Anything, "Fiber").Return(offers, nil)
 
@@ -102,7 +102,7 @@ func TestCheckEligibilityUseCase_Check(t *testing.T) {
 	t.Run("Missing session id is derived deterministically from the correlation id", func(t *testing.T) {
 		run := func(corr string) *fixture {
 			f := newFixture(nil)
-			f.gis.On("CheckPolygon", mock.Anything, cmd.Address).Return(true, nil)
+			f.gis.On("CheckPolygon", mock.Anything, cmd.Address).Return(domain.GISResult{InFootprint: true}, nil)
 			f.inv.On("GetPortCapacity", mock.Anything, cmd.Address).Return(5, nil)
 			f.cat.On("GetOffersByCategory", mock.Anything, "Fiber").Return(offers, nil)
 			c := cmd
@@ -123,7 +123,7 @@ func TestCheckEligibilityUseCase_Check(t *testing.T) {
 			var buf bytes.Buffer
 			f := newFixture(nil)
 			f.uc.logger = slog.New(slog.NewTextHandler(&buf, nil))
-			f.gis.On("CheckPolygon", mock.Anything, cmd.Address).Return(true, nil)
+			f.gis.On("CheckPolygon", mock.Anything, cmd.Address).Return(domain.GISResult{InFootprint: true}, nil)
 			f.inv.On("GetPortCapacity", mock.Anything, cmd.Address).Return(5, nil)
 			f.cat.On("GetOffersByCategory", mock.Anything, "Fiber").Return(offers, nil)
 			c := cmd
@@ -138,7 +138,7 @@ func TestCheckEligibilityUseCase_Check(t *testing.T) {
 	t.Run("Session conflict is permanent (dead-lettered, not retried)", func(t *testing.T) {
 		f := newFixture(nil)
 		f.store.err = domain.ErrSessionConflict
-		f.gis.On("CheckPolygon", mock.Anything, cmd.Address).Return(true, nil)
+		f.gis.On("CheckPolygon", mock.Anything, cmd.Address).Return(domain.GISResult{InFootprint: true}, nil)
 		f.inv.On("GetPortCapacity", mock.Anything, cmd.Address).Return(5, nil)
 		f.cat.On("GetOffersByCategory", mock.Anything, "Fiber").Return(offers, nil)
 
@@ -151,7 +151,7 @@ func TestCheckEligibilityUseCase_Check(t *testing.T) {
 	t.Run("Other persistence errors stay retryable", func(t *testing.T) {
 		f := newFixture(nil)
 		f.store.err = errors.New("db down")
-		f.gis.On("CheckPolygon", mock.Anything, cmd.Address).Return(true, nil)
+		f.gis.On("CheckPolygon", mock.Anything, cmd.Address).Return(domain.GISResult{InFootprint: true}, nil)
 		f.inv.On("GetPortCapacity", mock.Anything, cmd.Address).Return(5, nil)
 		f.cat.On("GetOffersByCategory", mock.Anything, "Fiber").Return(offers, nil)
 
@@ -163,7 +163,7 @@ func TestCheckEligibilityUseCase_Check(t *testing.T) {
 		f.store.erased = true
 		authCmd := cmd
 		authCmd.CustomerID = "cust-1"
-		f.gis.On("CheckPolygon", mock.Anything, authCmd.Address).Return(true, nil)
+		f.gis.On("CheckPolygon", mock.Anything, authCmd.Address).Return(domain.GISResult{InFootprint: true}, nil)
 		f.inv.On("GetPortCapacity", mock.Anything, authCmd.Address).Return(5, nil)
 		f.cat.On("GetOffersByCategory", mock.Anything, "Fiber").Return(offers, nil)
 
@@ -175,7 +175,7 @@ func TestCheckEligibilityUseCase_Check(t *testing.T) {
 
 	t.Run("Anonymous caller gets generic-priced offers", func(t *testing.T) {
 		f := newFixture(nil)
-		f.gis.On("CheckPolygon", mock.Anything, cmd.Address).Return(true, nil)
+		f.gis.On("CheckPolygon", mock.Anything, cmd.Address).Return(domain.GISResult{InFootprint: true}, nil)
 		f.inv.On("GetPortCapacity", mock.Anything, cmd.Address).Return(5, nil)
 		f.cat.On("GetOffersByCategory", mock.Anything, "Fiber").Return(offers, nil)
 
@@ -191,7 +191,7 @@ func TestCheckEligibilityUseCase_Check(t *testing.T) {
 		f := newFixture(nil)
 		authCmd := cmd
 		authCmd.CustomerID = "cust-1"
-		f.gis.On("CheckPolygon", mock.Anything, authCmd.Address).Return(true, nil)
+		f.gis.On("CheckPolygon", mock.Anything, authCmd.Address).Return(domain.GISResult{InFootprint: true}, nil)
 		f.inv.On("GetPortCapacity", mock.Anything, authCmd.Address).Return(5, nil)
 		f.cat.On("GetOffersByCategory", mock.Anything, "Fiber").Return(offers, nil)
 
@@ -205,7 +205,7 @@ func TestCheckEligibilityUseCase_Check(t *testing.T) {
 
 	t.Run("Unqualified: no capacity", func(t *testing.T) {
 		f := newFixture(nil)
-		f.gis.On("CheckPolygon", mock.Anything, cmd.Address).Return(true, nil)
+		f.gis.On("CheckPolygon", mock.Anything, cmd.Address).Return(domain.GISResult{InFootprint: true}, nil)
 		f.inv.On("GetPortCapacity", mock.Anything, cmd.Address).Return(0, nil)
 		f.cat.On("GetOffersByCategory", mock.Anything, "Fiber").Return(offers, nil)
 
@@ -229,7 +229,7 @@ func TestCheckEligibilityUseCase_Check(t *testing.T) {
 
 	t.Run("Unqualified: address outside service area", func(t *testing.T) {
 		f := newFixture(nil)
-		f.gis.On("CheckPolygon", mock.Anything, mock.Anything).Return(false, nil)
+		f.gis.On("CheckPolygon", mock.Anything, mock.Anything).Return(domain.GISResult{}, nil)
 		f.inv.On("GetPortCapacity", mock.Anything, mock.Anything).Return(10, nil)
 		f.cat.On("GetOffersByCategory", mock.Anything, mock.Anything).Return(offers, nil)
 
@@ -244,9 +244,40 @@ func TestCheckEligibilityUseCase_Check(t *testing.T) {
 		assert.Equal(t, domain.PriceTypeGeneric, r.QualifiedOffers[0].PriceType)
 	})
 
+	t.Run("Unqualified: GIS says INVALID_ADDRESS, distinct constraint and reason", func(t *testing.T) {
+		f := newFixture(nil)
+		f.gis.On("CheckPolygon", mock.Anything, mock.Anything).Return(domain.GISResult{Reason: "INVALID_ADDRESS"}, nil)
+		f.inv.On("GetPortCapacity", mock.Anything, mock.Anything).Return(10, nil)
+		f.cat.On("GetOffersByCategory", mock.Anything, mock.Anything).Return(offers, nil)
+
+		require.NoError(t, f.uc.Execute(context.Background(), domain.CheckEligibilityCommand{Address: domain.Address{City: "Berlin"}, CustomerID: "cust-1"}))
+
+		r := f.store.result(t)
+		assert.Equal(t, domain.StatusUnqualified, r.Status)
+		assert.Equal(t, domain.ConstraintInvalidAddress, r.UnavailabilityReason)
+		require.Len(t, r.QualifiedOffers, 1)
+		assert.Equal(t, domain.EligibilityNotAvailable, r.QualifiedOffers[0].Eligibility)
+		assert.Equal(t, []string{domain.ConstraintInvalidAddress}, r.QualifiedOffers[0].Constraints)
+	})
+
+	t.Run("Unqualified: GIS says OUT_OF_FOOTPRINT or an unknown reason, outside service area", func(t *testing.T) {
+		for _, reason := range []string{"OUT_OF_FOOTPRINT", "SOMETHING_NEW"} {
+			f := newFixture(nil)
+			f.gis.On("CheckPolygon", mock.Anything, mock.Anything).Return(domain.GISResult{Reason: reason}, nil)
+			f.inv.On("GetPortCapacity", mock.Anything, mock.Anything).Return(10, nil)
+			f.cat.On("GetOffersByCategory", mock.Anything, mock.Anything).Return(offers, nil)
+
+			require.NoError(t, f.uc.Execute(context.Background(), domain.CheckEligibilityCommand{Address: domain.Address{City: "Nowhere"}}))
+
+			r := f.store.result(t)
+			assert.Equal(t, "Address outside service area", r.UnavailabilityReason, reason)
+			assert.Equal(t, []string{"Address outside service area"}, r.QualifiedOffers[0].Constraints, reason)
+		}
+	})
+
 	t.Run("Unqualified with an empty catalog: no offers, session-level reason only", func(t *testing.T) {
 		f := newFixture(nil)
-		f.gis.On("CheckPolygon", mock.Anything, mock.Anything).Return(false, nil)
+		f.gis.On("CheckPolygon", mock.Anything, mock.Anything).Return(domain.GISResult{}, nil)
 		f.inv.On("GetPortCapacity", mock.Anything, mock.Anything).Return(10, nil)
 		f.cat.On("GetOffersByCategory", mock.Anything, mock.Anything).Return([]domain.EligibleCategory{}, nil)
 
@@ -260,7 +291,7 @@ func TestCheckEligibilityUseCase_Check(t *testing.T) {
 
 	t.Run("Unqualified and pricing fails: both reasons, zero price", func(t *testing.T) {
 		f := newFixture(&mockCatPricingErr{})
-		f.gis.On("CheckPolygon", mock.Anything, mock.Anything).Return(false, nil)
+		f.gis.On("CheckPolygon", mock.Anything, mock.Anything).Return(domain.GISResult{}, nil)
 		f.inv.On("GetPortCapacity", mock.Anything, mock.Anything).Return(10, nil)
 		f.cat.On("GetOffersByCategory", mock.Anything, mock.Anything).Return([]domain.EligibleCategory{{ID: "off-err", Name: "Offer Err"}}, nil)
 
@@ -274,7 +305,7 @@ func TestCheckEligibilityUseCase_Check(t *testing.T) {
 
 	t.Run("Qualified address but every offer fails pricing: session is Unqualified", func(t *testing.T) {
 		f := newFixture(&mockCatPricingErr{})
-		f.gis.On("CheckPolygon", mock.Anything, mock.Anything).Return(true, nil)
+		f.gis.On("CheckPolygon", mock.Anything, mock.Anything).Return(domain.GISResult{InFootprint: true}, nil)
 		f.inv.On("GetPortCapacity", mock.Anything, mock.Anything).Return(10, nil)
 		f.cat.On("GetOffersByCategory", mock.Anything, mock.Anything).Return([]domain.EligibleCategory{
 			{ID: "off-err", Name: "Offer Err"},
@@ -297,7 +328,7 @@ func TestCheckEligibilityUseCase_Check(t *testing.T) {
 
 	t.Run("Qualified address with an empty catalog: session is Unqualified", func(t *testing.T) {
 		f := newFixture(nil)
-		f.gis.On("CheckPolygon", mock.Anything, mock.Anything).Return(true, nil)
+		f.gis.On("CheckPolygon", mock.Anything, mock.Anything).Return(domain.GISResult{InFootprint: true}, nil)
 		f.inv.On("GetPortCapacity", mock.Anything, mock.Anything).Return(10, nil)
 		f.cat.On("GetOffersByCategory", mock.Anything, mock.Anything).Return([]domain.EligibleCategory{}, nil)
 
@@ -310,7 +341,7 @@ func TestCheckEligibilityUseCase_Check(t *testing.T) {
 
 	t.Run("Dependency failure with session id: ERROR session and event saved together", func(t *testing.T) {
 		f := newFixture(nil)
-		f.gis.On("CheckPolygon", mock.Anything, cmd.Address).Return(false, errors.New("GIS service down"))
+		f.gis.On("CheckPolygon", mock.Anything, cmd.Address).Return(domain.GISResult{}, errors.New("GIS service down"))
 		f.inv.On("GetPortCapacity", mock.Anything, cmd.Address).Return(5, nil).Maybe()
 		f.cat.On("GetOffersByCategory", mock.Anything, "Fiber").Return(offers, nil).Maybe()
 
@@ -330,7 +361,7 @@ func TestCheckEligibilityUseCase_Check(t *testing.T) {
 
 	t.Run("Dependency failure without session id: only the event is saved", func(t *testing.T) {
 		f := newFixture(nil)
-		f.gis.On("CheckPolygon", mock.Anything, cmd.Address).Return(false, errors.New("GIS service down"))
+		f.gis.On("CheckPolygon", mock.Anything, cmd.Address).Return(domain.GISResult{}, errors.New("GIS service down"))
 		f.inv.On("GetPortCapacity", mock.Anything, cmd.Address).Return(5, nil).Maybe()
 		f.cat.On("GetOffersByCategory", mock.Anything, "Fiber").Return(offers, nil).Maybe()
 
@@ -345,7 +376,7 @@ func TestCheckEligibilityUseCase_Check(t *testing.T) {
 	t.Run("Failure-path save error is returned, not discarded", func(t *testing.T) {
 		f := newFixture(nil)
 		f.store.err = errors.New("db down")
-		f.gis.On("CheckPolygon", mock.Anything, cmd.Address).Return(false, errors.New("GIS service down"))
+		f.gis.On("CheckPolygon", mock.Anything, cmd.Address).Return(domain.GISResult{}, errors.New("GIS service down"))
 		f.inv.On("GetPortCapacity", mock.Anything, cmd.Address).Return(5, nil).Maybe()
 		f.cat.On("GetOffersByCategory", mock.Anything, "Fiber").Return(offers, nil).Maybe()
 
@@ -362,7 +393,7 @@ func TestCheckEligibilityUseCase_Check(t *testing.T) {
 	t.Run("A failing outbox write rolls the session back with it", func(t *testing.T) {
 		f := newFixture(nil)
 		f.store.addErr = errors.New("outbox down")
-		f.gis.On("CheckPolygon", mock.Anything, mock.Anything).Return(true, nil)
+		f.gis.On("CheckPolygon", mock.Anything, mock.Anything).Return(domain.GISResult{InFootprint: true}, nil)
 		f.inv.On("GetPortCapacity", mock.Anything, mock.Anything).Return(10, nil)
 		f.cat.On("GetOffersByCategory", mock.Anything, mock.Anything).Return(offers, nil).Maybe()
 
@@ -378,7 +409,7 @@ func TestCheckEligibilityUseCase_Check(t *testing.T) {
 	t.Run("A redelivery whose session already exists writes nothing more", func(t *testing.T) {
 		f := newFixture(nil)
 		f.store.exists = true
-		f.gis.On("CheckPolygon", mock.Anything, mock.Anything).Return(true, nil)
+		f.gis.On("CheckPolygon", mock.Anything, mock.Anything).Return(domain.GISResult{InFootprint: true}, nil)
 		f.inv.On("GetPortCapacity", mock.Anything, mock.Anything).Return(10, nil)
 		f.cat.On("GetOffersByCategory", mock.Anything, mock.Anything).Return(offers, nil).Maybe()
 
@@ -389,7 +420,7 @@ func TestCheckEligibilityUseCase_Check(t *testing.T) {
 
 	t.Run("Catalog error is reported as an Error result", func(t *testing.T) {
 		f := newFixture(nil)
-		f.gis.On("CheckPolygon", mock.Anything, mock.Anything).Return(true, nil)
+		f.gis.On("CheckPolygon", mock.Anything, mock.Anything).Return(domain.GISResult{InFootprint: true}, nil)
 		f.inv.On("GetPortCapacity", mock.Anything, mock.Anything).Return(10, nil)
 		f.cat.On("GetOffersByCategory", mock.Anything, "Internet").Return(nil, errors.New("catalog err"))
 
@@ -403,7 +434,7 @@ func TestCheckEligibilityUseCase_Check(t *testing.T) {
 
 	t.Run("Inventory error is reported as an Error result", func(t *testing.T) {
 		f := newFixture(nil)
-		f.gis.On("CheckPolygon", mock.Anything, mock.Anything).Return(true, nil).Maybe()
+		f.gis.On("CheckPolygon", mock.Anything, mock.Anything).Return(domain.GISResult{InFootprint: true}, nil).Maybe()
 		f.inv.On("GetPortCapacity", mock.Anything, mock.Anything).Return(0, errors.New("inv err"))
 		f.cat.On("GetOffersByCategory", mock.Anything, mock.Anything).Return(offers, nil).Maybe()
 
@@ -413,7 +444,7 @@ func TestCheckEligibilityUseCase_Check(t *testing.T) {
 
 	t.Run("Pricing error marks the offer NOT_AVAILABLE; success path save error fails the command atomically", func(t *testing.T) {
 		f := newFixture(&mockCatPricingErr{})
-		f.gis.On("CheckPolygon", mock.Anything, mock.Anything).Return(true, nil)
+		f.gis.On("CheckPolygon", mock.Anything, mock.Anything).Return(domain.GISResult{InFootprint: true}, nil)
 		f.inv.On("GetPortCapacity", mock.Anything, mock.Anything).Return(10, nil)
 		f.cat.On("GetOffersByCategory", mock.Anything, mock.Anything).Return([]domain.EligibleCategory{
 			{ID: "off-1", Name: "Offer 1"},
@@ -443,7 +474,7 @@ func TestCheckEligibilityUseCase_Check(t *testing.T) {
 
 	t.Run("Saving survives an already-cancelled request context", func(t *testing.T) {
 		f := newFixture(nil)
-		f.gis.On("CheckPolygon", mock.Anything, mock.Anything).Return(false, nil).Maybe()
+		f.gis.On("CheckPolygon", mock.Anything, mock.Anything).Return(domain.GISResult{}, nil).Maybe()
 		f.inv.On("GetPortCapacity", mock.Anything, mock.Anything).Return(1, nil).Maybe()
 		f.cat.On("GetOffersByCategory", mock.Anything, mock.Anything).Return(offers, nil).Maybe()
 

@@ -1,7 +1,7 @@
 {
   "title": "Qualification: carry the GIS reason (INVALID_ADDRESS vs OUT_OF_FOOTPRINT) into the constraint",
   "description": "geo-address answers query.gis.geography.check with inFootprint=false plus a reason (INVALID_ADDRESS or OUT_OF_FOOTPRINT), but services/qualification (rpc.GISClient returns a bool) drops it: both show as the constraint 'Address outside service area' (verified through the BFF with a missing street). Let the GIS client return the reason, and map INVALID_ADDRESS to its own constraint and message in the qualification result and the demo-ui QualifyPage, with mock-gis (no reason) still mapping to outside service area. Touches qualification ports/usecase/domain/session, the HTTP API shape and demo-ui.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/qualification, services/self-service",
   "depends_on": [
@@ -10,11 +10,11 @@
   "checklist": [
     {
       "step": "GISClient returns the reason; qualification maps INVALID_ADDRESS to a distinct constraint, other/empty reason to 'Address outside service area'; tests first",
-      "done": false
+      "done": true
     },
     {
       "step": "BFF/demo-ui show the distinct message; UI tests",
-      "done": false
+      "done": true
     },
     {
       "step": "docs (qualification ARCHITECTURE constraint table, ANALYSIS_ORDERING) updated; harness:run-checks, 100% coverage on touched modules, compose smoke through the BFF with a missing street and with city Nowhere",
@@ -28,6 +28,31 @@
       "recorded_by": "task-worker",
       "decision": "Carrying the reason is split off; until then it is documented as dropped.",
       "rationale": "It crosses qualification's port, use case, API and the UI (several modules at 100% coverage) and is not a geo-address change; rejected: folding the reason into the existing constraint text (still a contract change)."
+    },
+    {
+      "timestamp": "2027-01-01T21:47:00Z",
+      "recorded_by": "task-worker",
+      "decision": "GISClient.CheckPolygon returns domain.GISResult{InFootprint, Reason}; reason INVALID_ADDRESS maps to constraint and session reason 'Address not recognised: check street, number, zip and city'; OUT_OF_FOOTPRINT, unknown or empty reason keep 'Address outside service area'.",
+      "rationale": "TMF673 (Geographic Address Validation) separates an address that fails validation from a valid one, and TMF679 (Product Offering Qualification) carries the reason an item is not qualified (alteration/eligibilityUnavailabilityReason), so the customer can act on an invalid address but not on a footprint miss. Unknown reasons fall back to outside service area (as geo-address itself does). Rejected: a bool plus a second return value (churns every mock the same) and a typed-reason enum (forward-incompatible with new geo-address reasons)."
+    },
+    {
+      "timestamp": "2027-01-01T21:47:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The GIS cache keeps its key version and stores '1', '0' or '0:<REASON>'; an old '0' entry reads back without a reason for at most 1 h.",
+      "rationale": "Bumping gisKeyVersion would force a doc/purge-command change for a one-hour window of the old message; the old image reading '0:<REASON>' would treat it as not-in-footprint (val == '1' false), so rollback is safe."
+    },
+    {
+      "timestamp": "2027-01-01T21:47:00Z",
+      "recorded_by": "task-worker",
+      "decision": "No demo-ui or BFF code change: both pass the qualification constraint text through verbatim, so the UI shows the new message; added a QualifyPage test for it. mock-gis is unchanged (answers no reason, so it maps to outside service area). services/geo-address/docs/ARCHITECTURE.md line ~404 still says the reason is dropped; left as instructed (geo-address untouched).",
+      "rationale": "OfferingCard and QualifyPage render constraints and unavailabilityReason as text, so a UI mapping would duplicate the backend's wording."
+    },
+    {
+      "timestamp": "2027-01-01T21:47:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Third checklist item left unticked: docs were updated and rpc, usecase and domain packages measured 100.0% locally, but the compose smoke and the container-backed packages (postgres, cmd/server, cmd/mock-gis) could not run here (podman 'create keyring ... Disk quota exceeded').",
+      "rationale": "Not claiming what did not run; CI 'Go (services/qualification)' is the record, the smoke with a missing street and city Nowhere is still to be done."
     }
-  ]
+  ],
+  "stage": "implementing"
 }

@@ -14,12 +14,12 @@ func NewMockGISClient() *MockGISClient {
 	return &MockGISClient{}
 }
 
-func (m *MockGISClient) CheckPolygon(ctx context.Context, addr domain.Address) (bool, error) {
+func (m *MockGISClient) CheckPolygon(ctx context.Context, addr domain.Address) (domain.GISResult, error) {
 	// Simulate Network Latency
 	time.Sleep(100 * time.Millisecond)
 	// Logic: If City is Berlin, we return true. Else false. Like geo-address, the city is
 	// compared trimmed and case-insensitively (the GIS cache key normalizes the same way).
-	return strings.EqualFold(strings.TrimSpace(addr.City), "Berlin"), nil
+	return domain.GISResult{InFootprint: strings.EqualFold(strings.TrimSpace(addr.City), "Berlin")}, nil
 }
 
 // MockInventoryClient simulates an Inventory lookup

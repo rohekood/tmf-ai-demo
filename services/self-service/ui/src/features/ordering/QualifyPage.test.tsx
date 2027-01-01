@@ -698,6 +698,45 @@ describe('QualifyPage', () => {
         expect(screen.getByRole('button', { name: /Add to Cart/i })).toBeDisabled();
     });
 
+    it('on Unqualified: shows the distinct invalid-address message, not the outside-service-area one', () => {
+        vi.mocked(api.useCheckQualification).mockReturnValue({
+            mutate: vi.fn(),
+            isPending: false,
+            reset: vi.fn(),
+            data: {
+                sessionId: 's1',
+                status: 'Unqualified',
+                qualifiedOffers: [
+                    {
+                        offeringId: 'o1',
+                        offeringName: 'Fiber 100',
+                        price: { amount: 30, currency: 'EUR', taxIncluded: true },
+                        eligibility: 'NOT_AVAILABLE',
+                        constraints: ['Address not recognised: check street, number, zip and city'],
+                    },
+                ],
+            },
+        } as any); // eslint-disable-line @typescript-eslint/no-explicit-any
+        vi.mocked(api.useAddCartItem).mockReturnValue({
+            mutate: vi.fn(),
+            isPending: false,
+        } as any); // eslint-disable-line @typescript-eslint/no-explicit-any
+
+        render(
+            <NotificationProvider>
+                <MemoryRouter>
+                    <QualifyPage />
+                </MemoryRouter>
+            </NotificationProvider>
+        );
+
+        expect(screen.getByText('Service Not Available')).toBeInTheDocument();
+        expect(screen.getByText('Fiber 100')).toBeInTheDocument();
+        expect(screen.getByText('Address not recognised: check street, number, zip and city')).toBeInTheDocument();
+        expect(screen.queryByText('Address outside service area')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Add to Cart/i })).toBeDisabled();
+    });
+
     it('on error: shows error message and retry button', async () => {
         const user = userEvent.setup();
         const mockReset = vi.fn();

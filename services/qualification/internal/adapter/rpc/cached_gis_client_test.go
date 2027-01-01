@@ -14,15 +14,16 @@ import (
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
+	"github.com/stretchr/testify/require"
 )
 
 type mockNextGIS struct {
 	called int
-	result bool
+	result domain.GISResult
 	err    error
 }
 
-func (m *mockNextGIS) CheckPolygon(ctx context.Context, addr domain.Address) (bool, error) {
+func (m *mockNextGIS) CheckPolygon(ctx context.Context, addr domain.Address) (domain.GISResult, error) {
 	m.called++
 	return m.result, m.err
 }
@@ -36,7 +37,7 @@ func TestCachedGISClient_HitLogsNoStreetOrNumber(t *testing.T) {
 	defer mr.Close()
 	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 	var logs bytes.Buffer
-	c := NewCachedGISClient(&mockNextGIS{result: true}, rdb, slog.New(slog.NewTextHandler(&logs, nil)), "qualification:")
+	c := NewCachedGISClient(&mockNextGIS{result: domain.GISResult{InFootprint: true}}, rdb, slog.New(slog.NewTextHandler(&logs, nil)), "qualification:")
 	addr := domain.Address{Zip: "10115", City: "Berlin", Street: "Confidential Allee", Number: "7741"}
 
 	for i := 0; i < 2; i++ { // miss, then hit
@@ -63,7 +64,7 @@ func TestCachedGISClient_KeyIsHashedNormalizedAddress(t *testing.T) {
 	}
 	defer mr.Close()
 	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
-	mock := &mockNextGIS{result: true}
+	mock := &mockNextGIS{result: domain.GISResult{InFootprint: true}}
 	c := NewCachedGISClient(mock, rdb, slog.New(slog.NewTextHandler(io.Discard, nil)), "qualification:")
 	ctx := context.Background()
 
@@ -152,7 +153,7 @@ func TestCachedGISClient_KeyMergesOnlyWhatProviderMerges(t *testing.T) {
 			}
 			ra, _ := m.CheckPolygon(ctx, a)
 			rb, _ := m.CheckPolygon(ctx, b)
-			if ra != rb {
+			if ra.InFootprint != rb.InFootprint {
 				t.Errorf("cache merges %+v and %+v but the provider answers differently", a, b)
 			}
 		}
@@ -171,7 +172,7 @@ func TestCachedGISClient_CheckPolygon(t *testing.T) {
 	})
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	mock := &mockNextGIS{result: true}
+	mock := &mockNextGIS{result: domain.GISResult{InFootprint: true}}
 
 	cachedClient := NewCachedGISClient(mock, rdb, logger, "qualification:")
 	cachedClient.ttl = 1 * time.Hour
@@ -183,7 +184,7 @@ func TestCachedGISClient_CheckPolygon(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if !exists {
+	if !exists.InFootprint {
 		t.Error("expected exists=true")
 	}
 	if mock.called != 1 {
@@ -194,7 +195,7 @@ func TestCachedGISClient_CheckPolygon(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if !exists {
+	if !exists.InFootprint {
 		t.Error("expected exists=true")
 	}
 	if mock.called != 1 {
@@ -206,7 +207,7 @@ func TestCachedGISClient_CheckPolygon(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error during fallback: %v", err)
 	}
-	if !exists {
+	if !exists.InFootprint {
 		t.Error("expected exists=true")
 	}
 	if mock.called != 2 {
@@ -224,12 +225,51 @@ func TestCachedGISClient_CheckPolygon(t *testing.T) {
 	mock.err = nil
 
 	addrFalse := domain.Address{Zip: "false"}
-	mock.result = false
+	mock.result = domain.GISResult{}
 	exists, err = cachedClient.CheckPolygon(ctx, addrFalse)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if exists {
+	if exists.InFootprint {
 		t.Error("expected exists=false")
+	}
+}
+
+// The provider's reason survives the cache, for a miss and for a hit; an entry written before
+// the reason existed ("0") reads back without one.
+func TestCachedGISClient_KeepsReason(t *testing.T) {
+	mr, err := miniredis.Run()
+	if err != nil {
+		t.Fatalf("failed to start miniredis: %v", err)
+	}
+	defer mr.Close()
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	next := &mockNextGIS{result: domain.GISResult{Reason: domain.GISReasonInvalidAddress}}
+	c := NewCachedGISClient(next, rdb, slog.New(slog.NewTextHandler(io.Discard, nil)), "qualification:")
+	ctx := context.Background()
+	addr := domain.Address{City: "Nowhere", Street: "X"}
+
+	for i := 0; i < 2; i++ {
+		got, err := c.CheckPolygon(ctx, addr)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if got.InFootprint || got.Reason != domain.GISReasonInvalidAddress {
+			t.Errorf("call %d: got %+v, want outside footprint with INVALID_ADDRESS", i, got)
+		}
+	}
+	if next.called != 1 {
+		t.Errorf("source called %d times, want 1 (second answer from the cache)", next.called)
+	}
+
+	require.NoError(t, mr.Set(c.cacheKey(addr), "0"))
+	got, _ := c.CheckPolygon(ctx, addr)
+	if got != (domain.GISResult{}) {
+		t.Errorf("legacy entry read as %+v, want outside footprint without reason", got)
+	}
+	require.NoError(t, mr.Set(c.cacheKey(addr), "1"))
+	got, _ = c.CheckPolygon(ctx, addr)
+	if got != (domain.GISResult{InFootprint: true}) {
+		t.Errorf("entry 1 read as %+v, want in footprint", got)
 	}
 }
