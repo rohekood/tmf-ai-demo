@@ -39,6 +39,10 @@
     {
       "step": "Corrections that apply to the items above: Secret is assurance-secrets (keys ASSURANCE_DB_URL, RABBITMQ_URL), not tmf-secrets; networkPolicy is done as assurance entries in the allow-rabbitmq-egress and allow-postgres-egress lists plus public HTTPS 443 egress for the issuer in clusters/dev/release/infra/network-policies/tmf.yaml (chart networkPolicy values stay off in dev); the topology also has q.assurance.order.sla with q.assurance.order.sla.dlx and .dlq and its three ex.domain.order bindings, as in scripts/rabbitmq/definitions.json",
       "done": false
+    },
+    {
+      "step": "When opening the tmf-gitops PR for enable-assurance, correct its stale image precondition (it says tmf-ai-demo has no assurance CI workflow; .github/workflows/assurance-ci.yml exists and only the first assurance-v* tag is missing) so the board does not block on a false claim",
+      "done": false
     }
   ],
   "questions": [],

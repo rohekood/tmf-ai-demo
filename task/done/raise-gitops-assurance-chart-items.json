@@ -1,7 +1,7 @@
 {
   "title": "Raise the Assurance deployment items on the tmf-gitops board",
   "description": "services/assurance and releases/charts/assurance exist (gap-025-assurance-chart) and the umbrella has assurance.enabled: false. Deploying it is configuration in the tmf-gitops repository, which this board must not edit. This task tracks getting these items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -64,11 +64,17 @@
       "rationale": "assurance has .github/workflows/assurance-ci.yml (release_title: Assurance) and is listed in docs/RELEASING.md as releasing <name>-v<semver> images, so the release pipeline exists; only the first assurance-v* tag is missing (git tag -l 'assurance-v*' is empty), a release action rather than a code gap."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/raise-gitops-assurance-chart-items",
     "pr_number": 1197,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1197",
     "pushed_at": "2027-01-01T21:20:21Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:21:25Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1197",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only; CI not awaited. Verified: all 7 items verbatim with only the MOVED prefix; follow-up carries each verbatim and unticked plus a separate corrections item; decisions append-only; diff is only this task and its follow-up. Claims checked on tmf-gitops origin/main 7cc7792: no assurance manifests under clusters/, enable-assurance task exists (PR #31 edcf83f), network-policies/tmf.yaml exists, assurance-secrets named in enable-assurance. tmf-ai-demo: q.assurance.order.sla in scripts/rabbitmq/definitions.json, assurance-ci.yml exists, no assurance-v* tag. No duplicate gitops task or PR (#1189 is a different task). One non-blocking finding added to the follow-up (stale precondition on enable-assurance)."
   }
 }
