@@ -1,0 +1,61 @@
+{
+  "title": "Follow-ups from raise-gitops-order-management-chart-items",
+  "description": "Follow-up of raise-gitops-order-management-chart-items: carries its seven items verbatim (unticked) because no order-management manifest is on tmf-gitops main yet. The gitops board task that delivers them is enable-order-management (tmf-gitops PR #31); it touches humanMergePaths, so the owner merges its PR. The last items correct details of the carried ones (stale Secret name, network policy location, topology additions); the carried text is unchanged.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "raise-gitops-order-management-chart-items"
+  ],
+  "checklist": [
+    {
+      "step": "Database tmf_order_management_db and its role (as in scripts/db-init.sql); the service migrates its schema at start. The chart reads ORDER_MANAGEMENT_DB_URL from tmf-secrets",
+      "done": false
+    },
+    {
+      "step": "Secret keys in tmf-secrets: ORDER_MANAGEMENT_DB_URL (postgres://<role>:<password>@<host>:5432/tmf_order_management_db, sslmode as the others); ERASURE_REF_KEY (the same hex value, at least 32 bytes, as every other consumer of evt.customer.deleted, docs/PRODUCTION_SECRETS.md; the chart reads it as a secretKeyRef and the pod does not start without it unless APP_ENV is a dev one); RABBITMQ_URL already exists. If the product termination check is on: the client secret of the Auth0 machine-to-machine application as a key of tmf-secrets, named by order-management.env.productInventory.clientSecret.secretKey",
+      "done": false
+    },
+    {
+      "step": "RabbitMQ topology (clusters/dev/release/rabbitmq), as in scripts/rabbitmq/definitions.json: queue q.order.management with q.order.management.dlx and q.order.management.dlq, bound on ex.domain.order with cmd.order.management.create, cmd.order.management.cancel (without it a cancel in the cluster is discarded by pocv's '#' queue), cmd.order.management.hold, cmd.order.management.review and evt.order.saga.status.changed (without it the order never completes and Product Inventory gets no products; also tracked in raise-gitops-order-completed-event-topology-items); queue q.order.management.fulfilment with its .dlx and .dlq, bound on ex.domain.service with evt.service.order.state.changed; q.workforce.completed with its .dlx and .dlq, bound on ex.domain.workforce with evt.workorder.completed (shared with other consumers of the work order event: check whether the queue exists already); q.order-management.customer.erasure with its .dlx and .dlq, bound on customer.events with evt.customer.deleted. The service publishes evt.order.management.* to ex.domain.order through its outbox: the bindings that route them to the other services' queues belong to those services' items. The broker credential must be allowed to consume these queues and publish to ex.domain.order; set RABBITMQ_PASSIVE_DECLARE=true under order-management.env.extra since the topology is provisioned externally",
+      "done": false
+    },
+    {
+      "step": "Auth API: the scopes order:read (a customer's own orders), order:read:any (operators and the BFF's service credential), order:cancel (a customer's own) and order:cancel:any (operators and the BFF's service credential for POST /api/me/orders/{id}/cancel) on the API of the Auth0 tenant that issues the tokens, with the audience order-management.env.authAudience names; the BFF's machine-to-machine application (ORDER_MANAGEMENT_CLIENT_ID and _SECRET, wired by gap-008-bff-order-read-chart-wiring) needs order:read:any and order:cancel:any. For the termination check, a machine-to-machine application for Order Management allowed product:read:any on the Product Inventory API. Add the customer-id claim key if it is not the service default (env.customerIdClaimKey)",
+      "done": false
+    },
+    {
+      "step": "Values in clusters/dev/release/apps/tmf-platform.yaml: order-management.enabled=true, order-management.env.authIssuerUrl (exact issuer, trailing slash) and authAudience (the umbrella refuses to render without them), env.appEnv=production where applicable, and, once Product Inventory is deployed (gap-025-product-inventory-chart), env.productInventory.url, tokenUrl and clientId (the umbrella refuses a url without them). The API is behind a bearer token but still expose it through no ingress or gateway mapping",
+      "done": false
+    },
+    {
+      "step": "Enable networkPolicy for order-management with the other charts (see raise-gitops-netpol-enablement-items): pin egress to Postgres, the broker and, with the termination check, the Product Inventory pods (egress.productInventory.to); 443 stays open for the JWKS and the token endpoint; set networkPolicy.ingress.bffPods=true together with the BFF's ORDER_MANAGEMENT_URL (gap-008-bff-order-read-chart-wiring)",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    },
+    {
+      "step": "Correction to the Secret items: in the dev cluster the Secret is order-management-secrets (ORDER_MANAGEMENT_DB_URL, RABBITMQ_URL), SOPS-encrypted in rainoko/enercon-gitops and never created with kubectl, with order-management.env.secretName set to it (the chart default is tmf-secrets); ERASURE_REF_KEY is read from customer-management-erasure via order-management.env.erasure.secretName; the BFF's ORDER_MANAGEMENT_CLIENT_SECRET goes in bff-secrets",
+      "done": false
+    },
+    {
+      "step": "Correction to the network policy item: the dev chart-level networkPolicy stays off, so the egress and ingress rules (Postgres, broker, 443 for JWKS and token endpoint, bff to order-management:8080) are added to the allow-lists of clusters/dev/release/infra/network-policies/tmf.yaml instead",
+      "done": false
+    },
+    {
+      "step": "Correction to the RabbitMQ topology item: also create q.order.management.assurance on ex.domain.assurance (raise-gitops-order-management-assurance-queue); each queue has x-dead-letter-exchange <queue>.dlx as in scripts/rabbitmq/definitions.json; q.workforce.completed is created by enable-appointment, so do not duplicate it",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:25:53Z",
+      "recorded_by": "task-worker",
+      "decision": "Carried items are verbatim; corrections are separate items.",
+      "rationale": "Follow-up wording rule: never reword a MOVED item. The order:create:any scope of the BFF's order-management client is not carried here: it is tracked by raise-gitops-bff-order-management-wiring-items-followups and owner-auth0-bff-m2m-order-create-any."
+    }
+  ]
+}
