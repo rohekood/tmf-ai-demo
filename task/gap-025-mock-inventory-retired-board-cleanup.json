@@ -9,11 +9,11 @@
   ],
   "checklist": [
     {
-      "step": "gap-028-mock-images-ci: recorded as a decision on this task what is stale (mock-inventory in title, description and first checklist step; only mock-gis and mock-billing images are needed); the owner applies it when picking that task up",
+      "step": "gap-028-mock-images-ci: stale mock-inventory wording tracked as an open item in gap-025-mock-inventory-retired-board-cleanup-followups",
       "done": true
     },
     {
-      "step": "gap-025-checkout-capacity-hold-followups: recorded as a decision on this task what is stale in its first step (mock-inventory chart/README wording; resource-allocation chart now exists and answers both the saga and the capacity query); the owner applies it when picking that task up",
+      "step": "gap-025-checkout-capacity-hold-followups: stale step 1 wording tracked as an open item in gap-025-mock-inventory-retired-board-cleanup-followups",
       "done": true
     }
   ],
@@ -30,9 +30,15 @@
       "recorded_by": "task-worker",
       "decision": "gap-025-checkout-capacity-hold-followups step 1 is stale: it says a chart-deployed pocv has no INVENTORY responder because mock-inventory no longer answers the saga and resource-allocation has no chart. Today resource-allocation answers both the saga and the capacity query, releases/charts/resource-allocation exists and is listed in releases/charts/tmf-platform/README.md (disabled by default), and the README has no mock-inventory line. The remaining real work in that step is only to state in the umbrella wiring and README that a deployment running the checkout saga must enable resource-allocation. Whoever picks the task up should reword step 1 accordingly and drop the mock-inventory README clause.",
       "rationale": "Per the 2026-12-24 owner rule another open task's checklist is not edited here. Rejected: rewriting its checklist (rule); closing it as obsolete (the umbrella dependency statement is still missing and the task has other steps); a new follow-up task (the existing task already owns the work). releases/charts/tmf-platform is in flight elsewhere, so no chart change is made here."
+    },
+    {
+      "timestamp": "2027-01-01T12:40:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Review round 1: the two stale facts recorded in the earlier decisions are now tracked by the open task gap-025-mock-inventory-retired-board-cleanup-followups (depends_on this task), one checklist item per fact: (1) gap-028-mock-images-ci title/description/step 1 must no longer name mock-inventory (PR #1078 already drops it, so the item is to confirm that once #1078 merges and fix whatever remains); (2) gap-025-checkout-capacity-hold-followups step 1 must be reworded. The earlier two decisions stay as the evidence; the follow-up task is the tracking.",
+      "rationale": "The reviewer required real tracking that survives this task moving to done/. Rejected: one follow-up per affected task (two tasks of one-line edits, more board noise); recording gap-028 as fully covered by #1078 in a decision only (#1078 is not merged yet, so a confirming item is safer); editing the other tasks' checklists (forbidden by the 2026-12-24 owner rule)."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-mock-inventory-retired-board-cleanup",
     "pr_number": 1073,
