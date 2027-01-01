@@ -31,5 +31,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "ci-plan.test.sh passes (all cases). Mutation 1 (drop $ui_inputs from scripts=) fails 3 cases incl. ui-input-deleted. Mutation 2 (drop CR strip) fails crlf-dir and crlf-file, confirming the CRLF item is already delivered on main by crlf_ui_case. Regex escaping via the existing sed bracket escape; dot/lookalike cases pass. shellcheck v0.10.0 clean over stdin for both scripts. validate-task-board clean. Scripts CI job had not started at review time (only Detect changes and Analyze pending); must be green before merge."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T15:11:04Z",
+    "verdict": "merge",
+    "notes": "Read the scripts diff; ran ci-plan.test.sh (all pass); mutation: dropped --no-renames from ci-plan.sh, ui-rename case fails (caught), reverted; shellcheck v0.10.0 clean on both scripts; validate-task-board clean. Scripts CI job must be green before merge."
   }
 }
