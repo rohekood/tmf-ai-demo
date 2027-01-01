@@ -35,8 +35,9 @@ func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 
 	topologytest.AssertConsumes(t, &rec, "q.order.management", "q.order.management.fulfilment", "q.order.management.assurance", "q.workforce.completed", "q.order-management.customer.erasure")
 	// The completed field work orders (ex.domain.workforce) feed the one queue Order Management consumes
-	// (the installation visit of the product order), and nothing else is bound to the event yet.
-	assert.Equal(t, []string{"q.workforce.completed"}, topologytest.Routes(t, "ex.domain.workforce", "evt.workorder.completed"))
+	// (the installation visit of the product order) and Customer Engagement's appointment-message queue
+	// (the customer's visit notification), and nothing else is bound to the event yet.
+	assert.Equal(t, []string{"q.customer.engagement.appointments", "q.workforce.completed"}, topologytest.Routes(t, "ex.domain.workforce", "evt.workorder.completed"))
 	// The state changes of Service Ordering (ex.domain.service) feed the fulfilment queue, Assurance's own
 	// queue (it opens a fallout ticket for a failed service order) and Service Inventory's, and nothing else.
 	assert.Equal(t, []string{"q.assurance.service", "q.order.management.fulfilment", "q.service.inventory"}, topologytest.Routes(t, "ex.domain.service", "evt.service.order.state.changed"))
