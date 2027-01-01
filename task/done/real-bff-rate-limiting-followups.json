@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-bff-rate-limiting review",
   "description": "Non-blocking findings from the review of PR #792 (https://github.com/rohekood/tmf-ai-demo/pull/792), parent task real-bff-rate-limiting.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/self-service",
   "depends_on": [
@@ -56,11 +56,17 @@
       "rationale": "Per the coordinator correction, any chart change must bump the umbrella in the same PR; the chart work is in its own task that carries that step."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/real-bff-rate-limiting-followups",
     "pr_number": 1106,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1106",
     "pushed_at": "2027-01-01T14:17:31Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T16:05:14Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1106",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "CI at c6191a0c green (Go services/self-service/bff: race tests + 100% gate; Helm, modules, CodeQL). Local: golangci-lint 0 issues, gofmt, go vet clean; ratelimit package and non-container tests pass (container tests fail locally on host disk quota only). preauth wraps exactly the /api public and protected branches; OPTIONS skipped; health, /metrics, ws are outside /api and not wrapped; keyed by ratelimit.ClientKey with the configured trusted proxies. /metrics is not proxied by nginx (only /api/, /readyz, /ws/; location / serves static files), no Ingress or Service exposes it in the repo, output is counters only (no per-user data), text format correct. Mutations: removing PreAuth wrapping fails TestRun_LimitsFailedAuthenticationAndServesMetrics and TestRateLimiter_PreAuthCountsEveryRequestPerAddress; dropping the counter increment fails TestMetricsRoute and the preauth test. MOVED items have explicit wording and decisions; chart-followups and playwright-429 tasks exist, well-formed, chart task carries the umbrella bump step. Three non-blocking findings filed in real-bff-rate-limiting-followups-followups."
   }
 }
