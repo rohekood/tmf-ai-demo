@@ -79,5 +79,11 @@
       "decision": "Umbrella releases/charts/tmf-platform is bumped to 0.60.0 (not 0.56.0 as in the earlier decision); rating chart stays 0.3.0; Chart.lock regenerated with helm dependency update on a temp copy.",
       "rationale": "Main's umbrella is now 0.57.0 and open PRs #1244 and #1248 claim 0.58.0 and 0.59.0, so 0.60.0 avoids a version collision. Rejected 0.58.0: already claimed. The earlier decision is left unedited (append-only)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-rating",
+    "pr_number": 1091,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1091",
+    "pushed_at": "2027-01-01T13:07:54Z"
+  }
 }
