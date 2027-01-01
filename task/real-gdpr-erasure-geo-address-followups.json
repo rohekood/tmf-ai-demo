@@ -9,10 +9,6 @@
   ],
   "checklist": [
     {
-      "step": "Docs say the operator API is reachable by kubectl exec, but the image is distroless (no shell, no curl): say only kubectl port-forward works (it connects inside the pod network namespace, so the loopback bind is reachable) in ARCHITECTURE.md, PERSONAL_DATA.md and the code comments of operator.go and handler/operator.go",
-      "done": false
-    },
-    {
       "step": "docs/ERASURE_RUNBOOK.md has no step for the geo-address operator erasure: add it (enable GEO_ADDRESS_OPERATOR_PORT through the chart env.extra, port-forward, DELETE, 204/404, turn it off again), and document the env.extra route in releases/charts/geo-address/values.yaml (chart version bump per docs/KUBERNETES.md section 6)",
       "done": false
     },
