@@ -1,7 +1,7 @@
 {
   "title": "Playwright check of the shop under a 429",
   "description": "Split from real-bff-rate-limiting-followups: review did only HTTP-level and websocket smoke of rate limiting, no browser smoke. The UI is a shared area in flight.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/self-service",
   "depends_on": [
@@ -32,11 +32,17 @@
       "rationale": "smoke/run.mjs is being edited by another worker and package.json is a shared area; a new file avoids conflicts. GET was chosen because it is retried whoever sends the 429; the RATE_LIMITED-body rule for writes is covered by client.test.ts. react-query retry:1 in main.tsx means the all-429 scenario sees 4 attempts (2 per query try); the test asserts the client's >=1s Retry-After wait and the error UI, not an exact count. Rejected: fake timers (the point is the real browser wait, 1s is the only delay)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/real-bff-rate-limiting-playwright-429",
     "pr_number": 1161,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1161",
     "pushed_at": "2027-01-01T19:19:42Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T20:54:57Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1161",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Ran node smoke/rate-limit.mjs 3 times: both scenarios pass each time (2 attempts with >=1s Retry-After wait then list shown; 4 attempts then 'Could not load customers. Please try again.' + Retry button, no Axios/429 text). Screenshots reviewed. CI green at 03b8869c incl. Self-service UI. Checklist says 'Playwright test'; repo has no Playwright test runner, its Playwright checks are manual smoke scripts (smoke/run.mjs, yarn smoke) and CI wiring is tracked in coverage-100-demo-ui-followups-smoke-wiring (human-merge path), so the script matches repo convention. Follow-ups filed for package.json script and CI wiring."
   }
 }
