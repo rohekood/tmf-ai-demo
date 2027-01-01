@@ -1,7 +1,7 @@
 {
   "title": "Harness rules: check the target task is not already closed before generating a prioritisation follow-up",
   "description": "Raised by the review of real-product-inventory-api-auth-followups-followups (PR #1032): a follow-up item to prioritise another task was ticked with no deliverable other than a decision that the task was already done. Guidance for follow-up generation (pr-reviewer and task-worker): before adding a prioritisation item for a task, check whether it is already closed in task/done/ and skip the item if so. The harness rules live in CLAUDE.md, a humanMergePaths path, so a human must make and merge the change. Related: harness-rules-cross-task-checklist-edits (same block of rules; the owner ruled there that items for another task become follow-up tasks).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "CLAUDE.md (harness rules block)",
   "skill": null,
@@ -12,11 +12,17 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/harness-rules-followup-check-closed-target",
     "pr_number": 1163,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1163",
     "pushed_at": "2027-01-01T19:30:16Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T19:30:43Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1163",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs-only CLAUDE.md change. Rule is clear, scoped to prioritise/schedule items, consistent with the #1149 cross-task paragraph and does not touch the MOVED wording. Checklist item delivered. CI only had Analyze jobs pending at review; no code touched. One non-blocking follow-up recorded."
   }
 }

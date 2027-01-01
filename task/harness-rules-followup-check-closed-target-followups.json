@@ -1,0 +1,17 @@
+{
+  "title": "Follow-ups from harness-rules-followup-check-closed-target review",
+  "description": "Non-blocking findings from the review of harness-rules-followup-check-closed-target (PR #1163). CLAUDE.md is a humanMergePaths path, so a human merges any change.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "CLAUDE.md (harness rules block)",
+  "skill": null,
+  "depends_on": [
+    "harness-rules-followup-check-closed-target"
+  ],
+  "checklist": [
+    {
+      "step": "CLAUDE.md follow-up rule says where a skipped prioritisation item is recorded (e.g. one line in the review comment/notes naming the already-closed task), so the skip is traceable and does not silently contradict 'every non-blocking finding becomes a tracked task'; the rule also says it binds task-worker follow-up generation, not only review findings (the task description names both)",
+      "done": false
+    }
+  ]
+}
