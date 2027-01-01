@@ -44,5 +44,11 @@
       "rationale": "The purpose of this task is to get the items onto the tmf-gitops board: they are there as task/enable-geo-address (tmf-gitops main, which names this task among those it folds: queue arguments, RABBITMQ_PASSIVE_DECLARE under env.extra, check-rabbitmq-gitops-sync.sh clean). But none of the manifests exist on tmf-gitops main: clusters/dev/release/rabbitmq has no geo-address directory, and enable-geo-address is open with no open gitops PR, and is blocked on the image precondition (tmf-ai-demo has no geo-address-v* tag). Per docs/TASK_BOARD_CONVENTIONS.md no item is ticked as done without its deliverable, so each is MOVED, and the follow-up depends on this task and closes when the manifests land. Rejected: ticking the items as done (no manifests on gitops main); opening a duplicate gitops task (enable-geo-address already covers them); editing services/geo-address (untagged, and the code and docs/ARCHITECTURE.md already declare the arguments as this task describes). The Secret and GEO_ADDRESS_ID_KEY items belong to raise-gitops-geo-address-id-key-secret and are not covered."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/raise-gitops-geo-address-rpc-queue-ttl",
+    "pr_number": 1226,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1226",
+    "pushed_at": "2027-01-01T21:33:46Z"
+  }
 }
