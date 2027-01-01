@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-assurance-resume-failed-service-order review",
   "description": "Non-blocking findings from the review of PR #922 (https://github.com/rohekood/tmf-ai-demo/pull/922) of gap-025-assurance-resume-failed-service-order.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/service-ordering, scripts/rabbitmq/definitions.json",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T23:53:43Z",
@@ -27,5 +26,12 @@
     "pr_number": 1258,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1258",
     "pushed_at": "2027-01-01T23:54:05Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T23:56:39Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1258",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Comment-only chart change. Queue q.service.ordering.assurance, exchange ex.domain.assurance and key evt.troubleticket.resolved match scripts/rabbitmq/definitions.json (queue, dlx, dlq, binding) and services/service-ordering/cmd/server/main.go and handler.HandleTicketResolved. Chart 0.1.1 / umbrella 0.57.1 with Chart.lock refreshed; check-helm-charts.sh OK; validate_tasks.py clean. Non-blocking: umbrella 0.57.1 also claimed by #1254 (later merge rebases); the same comment still wrongly says the service reads no ERASURE_REF_KEY and consumes no erasure event (tracked in gap-025-assurance-resume-failed-service-order-followups-followups)."
   }
 }
