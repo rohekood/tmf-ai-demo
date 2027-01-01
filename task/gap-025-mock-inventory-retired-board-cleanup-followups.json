@@ -32,5 +32,11 @@
       "rationale": "The board rule forbids editing another task's checklist, and the task text itself says the owner applies the fix. Rewording it here would also race any agent working that task, and the README/umbrella wiring it describes sits in releases/charts/tmf-platform, an area in flight. Rejected: editing the checklist anyway, and ticking without the deliverable."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-mock-inventory-retired-board-cleanup-followups",
+    "pr_number": 1135,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1135",
+    "pushed_at": "2027-01-01T16:05:36Z"
+  }
 }
