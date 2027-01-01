@@ -36,8 +36,8 @@
   "stage": "in_review",
   "git": {
     "branch": "task/raise-gitops-party-management-erasure-items",
-    "pr_number": 0,
-    "pr_url": "",
+    "pr_number": 1170,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1170",
     "pushed_at": "2027-01-01T21:05:00Z"
   }
 }
