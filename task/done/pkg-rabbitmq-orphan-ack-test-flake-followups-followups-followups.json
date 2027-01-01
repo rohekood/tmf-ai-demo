@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from pkg-rabbitmq-orphan-ack-test-flake-followups-followups review",
   "description": "Non-blocking findings from the review of PR #1103 (https://github.com/rohekood/tmf-ai-demo/pull/1103), parent task pkg-rabbitmq-orphan-ack-test-flake-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T19:10:58Z",
@@ -27,5 +26,12 @@
     "pr_number": 1159,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1159",
     "pushed_at": "2027-01-01T19:11:36Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:01:35Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1159",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Loosens the self-close upper bound from grace+1s to grace+3s, as the checklist allows. The hang guard (5s waitFor select) and the GreaterOrEqual grace assertion still bind. CI at a38e6c98 is green, including Go (pkg) race tests and the 100% gate. No skips in pkg/rabbitmq. Local container run not attempted (host load). One non-blocking follow-up filed."
   }
 }
