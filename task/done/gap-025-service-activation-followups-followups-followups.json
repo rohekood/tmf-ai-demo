@@ -1,0 +1,47 @@
+{
+  "title": "Follow-ups from gap-025-service-activation-followups-followups review",
+  "description": "Non-blocking findings of the review of PR #976 (https://github.com/rohekood/tmf-ai-demo/pull/976), task gap-025-service-activation-followups-followups.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/service-activation, releases/charts",
+  "depends_on": [
+    "gap-025-service-activation-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Bump the service-activation chart version (PR #976 changed its templates, values and Chart.yaml description at 0.1.0, which docs/KUBERNETES.md section 6 forbids) and refresh releases/charts/tmf-platform/Chart.lock plus the umbrella version with 'helm dependency update'; scripts/check-helm-charts.sh passes. The umbrella is a shared area: do it together with the other pending chart bumps (see gap-025-pricing-usage-price-api-followups, which carries the same item for pricing) so Chart.lock is refreshed once",
+      "done": true
+    },
+    {
+      "step": "env.nms.templatesConfigMap (an existing ConfigMap) has no checksum annotation, so changing that ConfigMap does not roll the pods and the templates are only re-read on restart (inline env.nms.templates does roll them): document this in values.yaml next to templatesConfigMap, or add a revision/hash value to the pod annotations",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T12:40:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Patch bump: service-activation 0.1.0 to 0.1.1 and umbrella 0.55.0 to 0.55.1; the ConfigMap-roll gap is documented in values.yaml rather than adding a revision/hash value.",
+      "rationale": "This change is a values comment only (KUBERNETES.md section 6: patch, umbrella by the same step). A new revision value would add a key and need a minor bump for a gap a documented rollout restart covers; rejected. Chart.lock refreshed via temp copy."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-service-activation-followups-followups-followups",
+    "pr_number": 1082,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1082",
+    "pushed_at": "2027-01-01T12:41:01Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T12:42:49Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1082",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Checklist item 2 allows documenting OR adding a hash; the values.yaml note is accurate (deployment.yaml has checksum/nms-templates only for inline templates; rendered with templatesConfigMap: no checksum, inline: checksum). Chart.lock digest reproduced via helm dependency update on a temp copy; no tgz committed; check-helm-charts.sh OK; versions patch-bumped per KUBERNETES.md 6."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T12:44:42Z",
+    "verdict": "merge",
+    "notes": "Re-checked: helm template shows checksum/nms-templates only with inline env.nms.templates, none with templatesConfigMap, so the values.yaml comment is accurate and satisfies the document-or-hash checklist option. Chart.lock reproduced identically by helm dependency update on a temp copy. No tgz tracked. Both bumps are patch; origin/main still has umbrella 0.55.0 and service-activation 0.1.0 and no releases changes since merge base. scripts/check-helm-charts.sh OK."
+  }
+}
