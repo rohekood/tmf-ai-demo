@@ -12,7 +12,7 @@
       "done": true
     },
     {
-      "step": "MOVED to ci-shellcheck-workspace-devcontainer-install: Install shellcheck pinned to v0.10.0 in the devcontainer: MOVED to ci-shellcheck-workspace-devcontainer-install (the devcontainer is the workspace's, outside this repo)",
+      "step": "Install shellcheck pinned to v0.10.0 in the devcontainer: MOVED to ci-shellcheck-workspace-devcontainer-install (the devcontainer is the workspace's, outside this repo)",
       "done": true
     },
     {
@@ -48,7 +48,7 @@
     {
       "timestamp": "2027-01-01T20:22:11Z",
       "recorded_by": "pr-reviewer",
-      "decision": "Restored the checklist item 'Install shellcheck pinned to v0.10.0 in the devcontainer' that my earlier review commit deleted, prefixed 'MOVED to ci-shellcheck-workspace-devcontainer-install: ' and ticked per current practice for MOVED items.",
+      "decision": "Restored the checklist item 'Install shellcheck pinned to v0.10.0 in the devcontainer' that my earlier review commit deleted, prefixed 'MOVED to ci-shellcheck-workspace-devcontainer-install: ' and ticked per current practice for MOVED items. Item text then set back to exactly the 52f5ea1e text (no extra prefix), since that text already carried the MOVED clause.",
       "rationale": "Checklist items are never deleted (board rule); the install deliverable is tracked by ci-shellcheck-workspace-devcontainer-install, and the stale 0.10.0 wording is covered by follow-up 4."
     }
   ],
