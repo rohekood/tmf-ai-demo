@@ -478,9 +478,9 @@ func (h *Handlers) HandleUpdateParty(ctx context.Context, d amqp.Delivery) error
 			return fmt.Errorf("failed to get existing party: %w", err)
 		}
 		oldStatus := existingParty.Status
-		newStatus := statusPayload.Status
-		if newStatus == "" {
-			newStatus = oldStatus // Keep existing if not provided
+		newStatus, err := domain.CheckStatusTransition(domain.PartyTypeIndividual, oldStatus, statusPayload.Status)
+		if err != nil {
+			return err
 		}
 
 		ind := &domain.Individual{
@@ -559,9 +559,9 @@ func (h *Handlers) HandleUpdateParty(ctx context.Context, d amqp.Delivery) error
 			return fmt.Errorf("failed to get existing party: %w", err)
 		}
 		oldStatus := existingParty.Status
-		newStatus := statusPayload.Status
-		if newStatus == "" {
-			newStatus = oldStatus
+		newStatus, err := domain.CheckStatusTransition(domain.PartyTypeOrganization, oldStatus, statusPayload.Status)
+		if err != nil {
+			return err
 		}
 
 		org := &domain.Organization{
@@ -647,15 +647,19 @@ func (h *Handlers) HandlePatchParty(ctx context.Context, d amqp.Delivery) error 
 				return err
 			}
 			oldStatus := existing.Status
+			newStatus := oldStatus
+			if payload.Status != nil {
+				if newStatus, err = domain.CheckStatusTransition(domain.PartyTypeIndividual, oldStatus, *payload.Status); err != nil {
+					return err
+				}
+			}
 			if payload.GivenName != nil {
 				existing.GivenName = *payload.GivenName
 			}
 			if payload.FamilyName != nil {
 				existing.FamilyName = *payload.FamilyName
 			}
-			if payload.Status != nil {
-				existing.Status = *payload.Status
-			}
+			existing.Status = newStatus
 			existing.UpdatedAt = time.Now().UTC()
 
 			if err := h.repo.UpdateIndividual(txCtx, existing); err != nil {
@@ -665,11 +669,11 @@ func (h *Handlers) HandlePatchParty(ctx context.Context, d amqp.Delivery) error 
 			if err := h.publishEvent(txCtx, EvtPartyUpdated, existing); err != nil {
 				return err
 			}
-			if payload.Status != nil && oldStatus != *payload.Status {
+			if oldStatus != newStatus {
 				if err := h.publishEvent(txCtx, EvtPartyStateChange, map[string]any{
 					"id":       existing.ID,
 					"oldState": oldStatus,
-					"newState": *payload.Status,
+					"newState": newStatus,
 				}); err != nil {
 					return err
 				}
@@ -691,8 +695,12 @@ func (h *Handlers) HandlePatchParty(ctx context.Context, d amqp.Delivery) error 
 				return err
 			}
 			oldStatus := existingOrg.Status
+			newStatus := oldStatus
 			if payload.Status != nil {
-				existingOrg.Status = *payload.Status
+				if newStatus, err = domain.CheckStatusTransition(domain.PartyTypeOrganization, oldStatus, *payload.Status); err != nil {
+					return err
+				}
+				existingOrg.Status = newStatus
 			}
 			existingOrg.UpdatedAt = time.Now().UTC()
 
@@ -703,11 +711,11 @@ func (h *Handlers) HandlePatchParty(ctx context.Context, d amqp.Delivery) error 
 			if err := h.publishEvent(txCtx, EvtPartyUpdated, existingOrg); err != nil {
 				return err
 			}
-			if payload.Status != nil && oldStatus != *payload.Status {
+			if oldStatus != newStatus {
 				if err := h.publishEvent(txCtx, EvtPartyStateChange, map[string]any{
 					"id":       existingOrg.ID,
 					"oldState": oldStatus,
-					"newState": *payload.Status,
+					"newState": newStatus,
 				}); err != nil {
 					return err
 				}

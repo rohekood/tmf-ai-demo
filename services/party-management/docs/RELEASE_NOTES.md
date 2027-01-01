@@ -2,6 +2,16 @@
 
 Newest first. Images are tagged `party-management-vX.Y.Z`.
 
+## Status transition guard on update and patch
+
+`cmd.party.update` and `cmd.party.patch` no longer accept any status. `DeletionPending` and `Deleted` can be
+neither set nor left through them (`CONFLICT`, 409 at the BFF). The accepted statuses follow TMF632: for an
+individual `initialized`, `validated`, `deceased`; for an organization `initialized`, `validated`, `closed`
+(the other type's final status is `INVALID_INPUT`, 422), plus the project's `Active`. The match is
+case-insensitive and the status is stored and published capitalised (`Deceased`, `Closed`, ...), as before.
+`Deceased` and `Closed` are not terminal. Any other value (for example `Suspended`) is 422. An unchanged or
+omitted status still works. See ARCHITECTURE.md 3.1.
+
 ## GDPR erasure of a person (migrations 000017, 000018, 000019; chart 0.5.0)
 
 Behaviour change and **irreversible data change**. See ARCHITECTURE.md section 8.
