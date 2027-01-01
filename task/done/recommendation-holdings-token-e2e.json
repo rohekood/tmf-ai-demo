@@ -37,5 +37,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "e2e suite passed (108s, 66s for Test22 alone); go vet, golangci-lint, check-modules-standalone, check-e2e-module-inputs, ci-changed-modules.test pass. Mutations: dropping the Authorization header fails Test22 (502 instead of 201); treating a 401 from product-inventory as no holdings fails the tampered-token control (201 not 502). Product-inventory runs with real AUTH_ISSUER_URL verification. CI: all jobs pass except Scripts, which fails only on the known wfm.md citation (fixed by PR #1064). Non-blocking findings in recommendation-holdings-token-e2e-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T11:34:37Z",
+    "verdict": "merge",
+    "notes": "Re-ran e2e suite (ok, 109s), go vet, golangci-lint (0 issues), check-modules-standalone, check-e2e-module-inputs, ci-changed-modules.test, validate-task-board. Skimmed full diff. Mutations: commenting out the Authorization header (inventory.go:97) fails Test22; changing the token scope to product:read:own fails Test22 (502 vs 201). Missing defer on first recommendation instance is not a leak: TearDownSuite kills every process left in s.processes; url shadowing, single-call scope assertion are acceptable follow-ups. CI on head: only CodeQL Analyze jobs had reported (still queued/in progress); orchestrator re-checks before merging."
   }
 }
