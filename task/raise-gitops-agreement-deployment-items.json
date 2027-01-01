@@ -1,7 +1,7 @@
 {
   "title": "Raise the Agreement Management deployment items on the tmf-gitops board",
   "description": "services/agreement exists (gap-025-agreement-management) and, once gap-025-agreement-chart lands, releases/charts/agreement. Deploying it to the cluster is configuration in the tmf-gitops repository, which this board must not edit. This task tracks getting those items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -13,16 +13,16 @@
       "done": true
     },
     {
-      "step": "Same tmf-gitops task: RabbitMQ topology (clusters/dev/release/rabbitmq): queue q.agreement with its q.agreement.dlx exchange and q.agreement.dlq queue, binding ex.domain.order -> q.agreement with evt.order.management.completed, as in scripts/rabbitmq/definitions.json (the consumer declares the queue passively there)",
-      "done": false
+      "step": "MOVED to raise-gitops-agreement-deployment-items-followups: Same tmf-gitops task: RabbitMQ topology (clusters/dev/release/rabbitmq): queue q.agreement with its q.agreement.dlx exchange and q.agreement.dlq queue, binding ex.domain.order -> q.agreement with evt.order.management.completed, as in scripts/rabbitmq/definitions.json (the consumer declares the queue passively there)",
+      "done": true
     },
     {
-      "step": "Same tmf-gitops task: set agreement.enabled=true in clusters/dev/release/apps/tmf-platform.yaml once the items above exist (the agreement pods need no egress to order-management)",
-      "done": false
+      "step": "MOVED to raise-gitops-agreement-deployment-items-followups: Same tmf-gitops task: set agreement.enabled=true in clusters/dev/release/apps/tmf-platform.yaml once the items above exist (the agreement pods need no egress to order-management)",
+      "done": true
     },
     {
-      "step": "Link the tmf-gitops PR here and close this task when it is merged",
-      "done": false
+      "step": "MOVED to raise-gitops-agreement-deployment-items-followups: Link the tmf-gitops PR here and close this task when it is merged",
+      "done": true
     }
   ],
   "questions": [],
@@ -44,6 +44,13 @@
       "recorded_by": "raise-gitops triage agent",
       "decision": "Checklist item 1 (open a PR on the tmf-gitops board adding a task) is delivered by the tmf-gitops board task enable-agreement; the manifests and the remaining items stay open.",
       "rationale": "Board policy (orchestrator ruling 2027-01-01): an item that literally asks for a gitops board task is delivered once that task exists on tmf-gitops main. Verified on tmf-gitops origin/main (ad359f5) on 2027-01-01: task/enable-agreement.json was added by tmf-gitops PR #31 (merged 2026-12-31, commit edcf83f) and names this task in its description/folded list, covering the content of the item. Every other checklist item asks for manifests, secrets or a merged PR and stays unticked until those are on tmf-gitops main, so this task stays open."
+    },
+    {
+      "timestamp": "2027-01-01T21:30:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 2-4 are handed off as MOVED to raise-gitops-agreement-deployment-items-followups, which carries them verbatim and unticked plus separate correction items.",
+      "rationale": "Verified on tmf-gitops origin/main (b8cd851): only task/enable-agreement.json exists (PR #31); no clusters/dev/release/rabbitmq/agreement, no agreement values, no clusters/dev/images/agreement. Per docs/TASK_BOARD_CONVENTIONS.md a MOVED item keeps its text and the receiving task carries it in full. Item 1 stays ticked (delivered by enable-agreement on gitops main, see the earlier decision). Not duplicated as a gitops task: enable-agreement already folds this task. The chart, secrets and erasure topology items (agreement-secrets, ERASURE_REF_KEY, q.agreement.customer.erasure) are carried by raise-gitops-agreement-chart-items and raise-gitops-agreement-erasure-items, so they are cited, not copied, in the follow-up."
     }
-  ]
+  ],
+  "stage": "in_review"
 }

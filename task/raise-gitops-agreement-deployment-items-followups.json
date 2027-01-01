@@ -1,0 +1,45 @@
+{
+  "title": "Follow-ups from raise-gitops-agreement-deployment-items",
+  "description": "Follow-up of raise-gitops-agreement-deployment-items. Items 2-4 of that task are carried here verbatim and unticked because the manifests are not on tmf-gitops main: only the board task enable-agreement (tmf-gitops PR #31) exists; clusters/dev/release/rabbitmq/agreement, the agreement values and clusters/dev/images/agreement do not. Corrections to those items are separate items below. The chart, Secret (agreement-secrets), ERASURE_REF_KEY and erasure topology items are carried by raise-gitops-agreement-chart-items and raise-gitops-agreement-erasure-items and are not repeated here.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "raise-gitops-agreement-deployment-items"
+  ],
+  "checklist": [
+    {
+      "step": "Same tmf-gitops task: RabbitMQ topology (clusters/dev/release/rabbitmq): queue q.agreement with its q.agreement.dlx exchange and q.agreement.dlq queue, binding ex.domain.order -> q.agreement with evt.order.management.completed, as in scripts/rabbitmq/definitions.json (the consumer declares the queue passively there)",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: set agreement.enabled=true in clusters/dev/release/apps/tmf-platform.yaml once the items above exist (the agreement pods need no egress to order-management)",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    },
+    {
+      "step": "Correction to the RabbitMQ item above: the topology in scripts/rabbitmq/definitions.json also has the binding q.agreement.dlx -> q.agreement.dlq and the erasure queue q.agreement.customer.erasure (with its .dlx and .dlq, bound on customer.events with evt.customer.deleted); both belong in clusters/dev/release/rabbitmq/agreement and the folder must be listed in clusters/dev/release/rabbitmq/kustomization.yaml. The erasure queue is tracked by raise-gitops-agreement-chart-items and raise-gitops-agreement-erasure-items; cite them, do not duplicate",
+      "done": false
+    },
+    {
+      "step": "Correction to the values item above: in the dev cluster the Secret is agreement-secrets (SOPS in rainoko/enercon-gitops), not tmf-secrets; the network policy is not the chart networkPolicy (off in dev) but the agreement entry in the allow-rabbitmq-egress and allow-postgres-egress lists of clusters/dev/release/infra/network-policies/tmf.yaml; set RABBITMQ_PASSIVE_DECLARE=true; agreement.image.tag needs clusters/dev/images/agreement (ImageRepository, ImagePolicy, filterTags ^agreement-v(.*)$). All of this is in tmf-gitops task enable-agreement; do not create a second gitops task",
+      "done": false
+    },
+    {
+      "step": "Confirm the image precondition: tag agreement-v1.0.0 and .github/workflows/agreement-ci.yml (build-and-push) exist in tmf-ai-demo, but verify ghcr.io/rohekood/agreement actually has an agreement-v* image (the triage note in enable-agreement says no tag or workflow existed on 2026-12-31, which is now stale); if no image is published, fix the release pipeline in tmf-ai-demo",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:30:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Carried items 2-4 verbatim and unticked; corrections are separate items.",
+      "rationale": "Follow-up wording rule and docs/TASK_BOARD_CONVENTIONS.md. Corrections: tmf-secrets is not used in dev (agreement-secrets), the dev netpol is tmf.yaml, the RabbitMQ item omitted the dlx->dlq binding and erasure queue (scripts/rabbitmq/definitions.json lines 1241-1378, 2589-2797), and the image-precondition note in enable-agreement is stale (agreement-v1.0.0 tag and agreement-ci.yml exist). The overlap with raise-gitops-agreement-chart-items (#1196) is cited, not duplicated."
+    }
+  ]
+}
