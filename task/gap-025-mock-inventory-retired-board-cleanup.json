@@ -32,11 +32,29 @@
       "rationale": "Per the 2026-12-24 owner rule another open task's checklist is not edited here. Rejected: rewriting its checklist (rule); closing it as obsolete (the umbrella dependency statement is still missing and the task has other steps); a new follow-up task (the existing task already owns the work). releases/charts/tmf-platform is in flight elsewhere, so no chart change is made here."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-025-mock-inventory-retired-board-cleanup",
     "pr_number": 1073,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1073",
     "pushed_at": "2027-01-01T12:36:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T12:34:58Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1073",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Stale facts are recorded only as decisions on this task, which closes and moves to done/; no open task item anywhere tracks fixing gap-028-mock-images-ci (mock-inventory in title, description, step 1) or gap-025-checkout-capacity-hold-followups step 1. Nobody picking those tasks up will see them; gap-028-mock-images-ci is being worked in parallel right now and will build mock-inventory as written.",
+        "file": "task/gap-025-mock-inventory-retired-board-cleanup.json",
+        "line": 12
+      },
+      {
+        "summary": "The two own checklist items were reworded to 'recorded as a decision' and ticked. Rewording is acceptable only because the original 'edit the other task' items break the 2026-12-24 no-edit-another-task rule, but the replacement deliverable must be real: create a follow-up task (e.g. gap-025-mock-inventory-retired-board-cleanup-followups, open, depends_on this task) with open checklist items for each stale fact so it is tracked, or use one follow-up task per affected task, and point the decisions at it. Tick the items only once those open items exist.",
+        "file": "task/gap-025-mock-inventory-retired-board-cleanup.json",
+        "line": 12
+      }
+    ],
+    "notes": "Verified: cmd/mock-inventory, services/mock-inventory, releases/charts/mock-inventory do not exist; releases/charts/resource-allocation exists and is listed in tmf-platform README (lines 31, 77, no mock-inventory line); gap-028 and checkout-capacity-hold-followups still carry the stale wording. Diff touches only this task file. Board-only: no code checks needed."
   }
 }
