@@ -63,7 +63,7 @@ func TestAuditRedactIndexMigrations_RedactTheSameRowsAsBefore(t *testing.T) {
 		require.NoError(t, repo.UpdateIndividual(asUser("staff.bob"), ind))
 	}
 	require.NoError(t, db.Exec(`CREATE TABLE audit_snapshot AS SELECT * FROM audit.logged_actions`).Error)
-	total := countOf(t, db, `SELECT count(*) FROM audit_snapshot`)
+	total := countOf(t, db, `SELECT count(*) FROM audit_snapshot WHERE table_name <> 'schema_migrations'`)
 	require.Positive(t, total)
 
 	redactAll := func() []string {
@@ -71,7 +71,7 @@ func TestAuditRedactIndexMigrations_RedactTheSameRowsAsBefore(t *testing.T) {
 			require.NoError(t, db.Exec(`SELECT audit.redact_subject(?, ?)`, id, "erased-"+id).Error)
 		}
 		var rows []string
-		require.NoError(t, db.Raw(`SELECT to_jsonb(a)::text FROM audit.logged_actions a ORDER BY 1`).Scan(&rows).Error)
+		require.NoError(t, db.Raw(`SELECT to_jsonb(a)::text FROM audit.logged_actions a WHERE table_name <> 'schema_migrations' ORDER BY 1`).Scan(&rows).Error)
 		return rows
 	}
 	reset := func() {
@@ -81,16 +81,19 @@ func TestAuditRedactIndexMigrations_RedactTheSameRowsAsBefore(t *testing.T) {
 	before := redactAll()
 	assert.NotEmpty(t, before)
 	for _, id := range ids {
-		assert.Zero(t, countOf(t, db, `SELECT count(*) FROM audit.logged_actions a WHERE to_jsonb(a)::text LIKE ?`, "%"+id+"%"), "nothing names the subject")
+		assert.Zero(t, countOf(t, db, `SELECT count(*) FROM audit.logged_actions a WHERE replace(to_jsonb(a)::text, 'erased-' || ?::text, '') LIKE ?`, id, "%"+id+"%"), "nothing names the subject")
 	}
 
 	reset()
-	require.NoError(t, m.Migrate(21))
+	version, dirty, err := m.Version()
+	require.NoError(t, err)
+	require.False(t, dirty)
+	require.EqualValues(t, 21, version, "still at the version before the index migrations")
 	require.NoError(t, m.Up())
 	indexes := countOf(t, db, `SELECT count(*) FROM pg_indexes WHERE schemaname = 'audit' AND tablename = 'logged_actions' AND indexname LIKE 'audit_redact_%'`)
 	assert.EqualValues(t, 11, indexes)
 	assert.Zero(t, countOf(t, db, `SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname LIKE 'audit_redact_%' AND NOT i.indisvalid`))
-	assert.Equal(t, total, countOf(t, db, `SELECT count(*) FROM audit.logged_actions`), "the rows are as they were")
+	assert.Equal(t, total, countOf(t, db, `SELECT count(*) FROM audit.logged_actions WHERE table_name <> 'schema_migrations'`), "the rows are as they were")
 	assert.Equal(t, before, redactAll(), "the indexed function redacts the same rows to the same content")
 
 	// Down past the function migration: the older function still redacts, with the indexes in place.
