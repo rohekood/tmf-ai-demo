@@ -73,5 +73,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Board-only. MOVED items 1,2,4,5,6 verbatim with prefix; follow-up carries them unticked in full; decision appended; item 3 delivered by gitops PR #31 (enable-order-management/product-inventory/agreement on gitops main 3bcb3d6 name this task); gitops main has no topology manifests, confirming the hand-off. No other task edited; validator clean. No visible surface; no code so no smoke/coverage run."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:09:16Z",
+    "verdict": "merge",
+    "notes": "Board-only diff (3 paths: done task added, follow-up added, open task removed). Re-checked against origin/main task JSON: items 1,2,4,5,6 verbatim with only the MOVED prefix; item 3 was already ticked on main and unchanged; follow-up has the five items in full, unticked; decisions append-only (3 kept, 1 added). tmf-gitops origin/main 3bcb3d6 has no order-management/product-inventory/agreement topology and enable-order-management, enable-product-inventory, enable-agreement name this task. validate-task-board: no violations. No code, so no coverage or smoke run."
   }
 }
