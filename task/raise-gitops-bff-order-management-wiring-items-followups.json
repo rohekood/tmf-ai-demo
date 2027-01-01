@@ -1,0 +1,33 @@
+{
+  "title": "Follow-ups from raise-gitops-bff-order-management-wiring-items",
+  "description": "Follow-up of raise-gitops-bff-order-management-wiring-items. Items 2-4 of that task are handed off here, unticked, in full, because the manifests are not on tmf-gitops main: only the board task enable-order-management (tmf-gitops PR #31) exists, and it folds this wiring. The wording of items 2 and 3 is corrected for the dev cluster (see decisions). Each item is met only when its content is on tmf-gitops main.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "raise-gitops-bff-order-management-wiring-items"
+  ],
+  "checklist": [
+    {
+      "step": "Same tmf-gitops task: secret key ORDER_MANAGEMENT_CLIENT_SECRET in tmf-secrets (the key bff env.orderManagement.clientSecretKey reads). Correct check: the key ORDER_MANAGEMENT_CLIENT_SECRET exists in the Secret the dev bff reads (bff-secrets, SOPS-encrypted in rainoko/enercon-gitops, never kubectl create), and the Auth0 machine-to-machine application for the BFF on the Order Management API audience has order:read:any, order:cancel:any and order:create:any (the last for POST /api/me/products/{id}/terminate; see owner-auth0-bff-m2m-order-create-any)",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: values in clusters/dev/release/apps/tmf-platform.yaml: bff.env.orderManagement.url (http://<release>-order-management:8080), clientId; and, when networkPolicy is enabled, order-management.networkPolicy.ingress.bffPods=true (the umbrella refuses bffPods without the bff url, and the url without bffPods, once order-management.networkPolicy.enabled); then drop the ORDER_MANAGEMENT_* entries from bff.env.extra if set there for the appointment routes. Correct check for dev: bff.env.orderManagement.url http://tmf-platform-order-management:8080, clientId and clientSecretKey ORDER_MANAGEMENT_CLIENT_SECRET in tmf-platform.yaml; since chart networkPolicy stays off in dev, clusters/dev/release/infra/network-policies/tmf.yaml lets the bff pods reach order-management:8080 (egress on bff, ingress on order-management) instead of bffPods; no ORDER_MANAGEMENT_* left in bff.env.extra; helm template of releases/charts/tmf-platform with those values renders without a guard failure",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:20:00Z",
+      "recorded_by": "task-worker",
+      "decision": "This task carries items 2-4 of raise-gitops-bff-order-management-wiring-items unticked, with the corrected secret name and network-policy checks.",
+      "rationale": "See the parent's decisions: gitops main has no BFF order-management values, the dev Secret is bff-secrets (not tmf-secrets), and dev enforces network policy through tmf.yaml rather than chart networkPolicy. Rejected: rewording the parent's items, which the board rules forbid."
+    }
+  ]
+}
