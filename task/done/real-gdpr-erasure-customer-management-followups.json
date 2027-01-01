@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-gdpr-erasure-customer-management",
   "description": "Non-blocking items found while implementing real-gdpr-erasure-customer-management. (1) The lost-ledger-key fallback only matches customers that the restored database still holds; erasures made before the newest backup are reachable only through each consumer service ledger: each real-gdpr-erasure-<service> task should expose its own replay so the incident procedure can run it. (2) The second approver of erasure-void is an operational two-person rule, not authenticated: replace it with an authenticated approval when the platform has an identity-backed operator flow. (3) A customer-facing self-service erasure endpoint (BFF) and the data subject answer are outside this task; the owner chose (2026-12-29) that leftover credit is paid back when the customer asks, or automatically at GDPR erasure (payout task).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/customer-management",
   "depends_on": [
@@ -104,24 +104,10 @@
     "pushed_at": "2027-01-01T07:32:50Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T08:23:06Z",
+    "reviewed_at": "2027-01-01T09:41:40Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1048",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "file": "services/customer-management/cmd/server/erasure.go",
-        "line": 69,
-        "resolved": false,
-        "summary": "The 90 day floor is a legal/safety guard (pruning proof of erasure early breaks replay after a backup restore) and has no boundary test: lowering it by 1ns survives every test (re-run by pr-decision). Repo rule: every guard needs a test that fails when removed. Add 2160h accepted / 2160h-1ns refused."
-      },
-      {
-        "file": "docs/PRODUCTION_SECRETS.md",
-        "line": 93,
-        "resolved": false,
-        "summary": "An explicit ERASURE_LEDGER_RETENTION=0 silently means keep for ever. That is the safe side and acceptable, but only the unset case is documented: state that 0 equals unset and assert it in the test."
-      }
-    ],
-    "notes": "Tests per package, 100% coverage gate, vet, golangci-lint, check-modules-standalone pass. Lock (pg_advisory_xact_lock, prefixed key, order customer then party), pruner (completed/voided only) and go.work.sum revert (identical to inverse of #822 hunk) verified; mutations killed except an off-by-one on the 90 day floor (follow-up). 4 non-blocking items in real-gdpr-erasure-customer-management-followups-followups. CI: all jobs passed, CI summary still queued at review time. PR-DECISION OVERRIDE: the reviewer left the floor boundary test and the explicit-zero documentation as follow-ups; both are tiny and guard a legal rule, so they are pulled into this PR (items 1 and 2 of the follow-up task removed)."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1 (head 3f404b94; only the floor boundary test and the ERASURE_LEDGER_RETENTION=0 docs changed). Mutation retention < MinLedgerRetention-1 now fails TestLedgerRetentionIsOptionalAndNeverUnderTheNinetyDayFloor (erasure_test.go:101); reverted. Explicit 0 is accepted and equals unset (code: NonNegativeDuration then retention>0 check; LedgerPruner warns for retention<=0), asserted in the test, and PRODUCTION_SECRETS.md, ERASURE_RUNBOOK.md and service ARCHITECTURE.md agree. Customer-management tests by package with -race pass, coverage gate 100.0%, golangci-lint 0 issues, go vet, check-modules-standalone pass. CI: all jobs and CI summary passed. 1 new non-blocking item (no test asserts the warning is logged) added to real-gdpr-erasure-customer-management-followups-followups."
+  }
 }
