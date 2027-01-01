@@ -47,5 +47,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Board-only PR. Items verbatim with MOVED prefix; follow-up carries all three unticked; decisions append-only and claims verified on tmf-gitops main 3bcb3d6 and in service-ordering code (pkg/erasure LoadConsumerKeys reads ERASURE_REF_KEY; chart 0.1.0 has no env.erasure, so erasure cannot be configured when deployed until service-ordering-chart-erasure-env lands). No Go jobs ran (only CodeQL pending). Non-blocking: env.appEnv overlap and chart render test added as follow-up items."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:14:42Z",
+    "verdict": "merge",
+    "notes": "Board-only diff (4 task files). Checklist items verbatim vs origin/main with only the MOVED prefix; ticks are hand-offs (precedent #1136), items carried full and unticked in -followups (plus one added env.appEnv coordination item). tmf-gitops origin/main 3bcb3d6 has no service-ordering erasure manifests; PR #40 (enable-service-ordering-erasure) is open. Decisions append-only (single commit added them). Spot-checked: chart 0.1.0 has no env.erasure and values.yaml line 64 says no ERASURE_REF_KEY, while main.go reads LoadConsumerKeys and SERVICE_ORDERING_ERASURE_QUEUE; enable-service-ordering has no erasure checklist step. New task service-ordering-chart-erasure-env is well-formed, deps resolve, no duplicate on the board; the chart gap is real. Board structure checked by script (deps resolve, statuses/locations consistent)."
   }
 }
