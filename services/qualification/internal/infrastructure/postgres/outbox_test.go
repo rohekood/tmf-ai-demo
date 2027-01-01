@@ -287,8 +287,9 @@ func TestMigrationOutboxDownUp(t *testing.T) {
 	hasLease := `SELECT count(*) FROM information_schema.columns WHERE table_name='outbox_events' AND column_name='lease_until'`
 	hasTable := `SELECT count(*) FROM information_schema.tables WHERE table_name='outbox_events'`
 	hasToken := `SELECT count(*) FROM information_schema.columns WHERE table_name='outbox_events' AND column_name='claim_token'`
-	// The erasure migrations (000009, 000010) have their own round trip (erase_test.go): step past them.
-	require.NoError(t, m.Steps(-2))
+	// The erasure migrations (000009, 000010) and the session audit redaction (000011) have their
+	// own round trip (erase_test.go): step past them.
+	require.NoError(t, m.Steps(-3))
 	assert.Equal(t, 1, count(t, db, hasLease))
 	assert.Equal(t, 1, count(t, db, hasToken))
 
@@ -327,7 +328,7 @@ func TestMigrationOutboxDownUp(t *testing.T) {
 	assert.Equal(t, 0, count(t, db, hasTable))
 
 	require.NoError(t, m.Steps(4))
-	require.NoError(t, m.Steps(2))
+	require.NoError(t, m.Steps(3))
 	assert.Equal(t, 1, count(t, db, hasTable))
 	assert.Equal(t, 1, count(t, db, hasLease))
 	assert.Equal(t, 1, count(t, db, hasToken))

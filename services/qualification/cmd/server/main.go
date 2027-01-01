@@ -82,7 +82,12 @@ var (
 	// shorten it.
 	runOutboxPruner     = func(ctx context.Context, p *outbox.Pruner) { p.Start(ctx) }
 	outboxPruneInterval = time.Hour
-	newRPCClient        = func(url string, opts ...rabbitmq.RPCClientOption) (rpcClient, error) {
+	// runSessionPruner runs the session retention job until ctx ends; a seam so a test can
+	// observe it.
+	runSessionPruner = func(ctx context.Context, job *usecase.PruneSessions, interval time.Duration) {
+		job.RunEvery(ctx, interval)
+	}
+	newRPCClient = func(url string, opts ...rabbitmq.RPCClientOption) (rpcClient, error) {
 		c, err := rabbitmq.NewRPCClient(url, opts...)
 		if err != nil {
 			return nil, err
@@ -94,6 +99,16 @@ var (
 // defaultOutboxRetention is how long a published outbox row is kept (for diagnosis and replay)
 // unless QUALIFICATION_OUTBOX_RETENTION says otherwise.
 const defaultOutboxRetention = 7 * 24 * time.Hour
+
+// The retention of the qualification sessions (services/qualification/docs/ARCHITECTURE.md,
+// "Retention of the sessions"): a session is refused once expires_at has passed and deleted
+// QUALIFICATION_SESSION_GRACE later (a Go duration, default 24h, must be positive: a
+// recommendation, not a decided business value, so configuration); the job runs at start and every
+// QUALIFICATION_SESSION_PRUNE_INTERVAL (default 1h, must be positive).
+const (
+	defaultSessionGrace = 24 * time.Hour
+	defaultPruneEvery   = time.Hour
+)
 
 // defaultHealthPort is the probe server's port unless HTTP_PORT says otherwise.
 const defaultHealthPort = "8080"
@@ -127,6 +142,15 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 
 	retention, err := envconfig.PositiveDuration("QUALIFICATION_OUTBOX_RETENTION", getEnv("QUALIFICATION_OUTBOX_RETENTION"), defaultOutboxRetention, "168h")
+	if err != nil {
+		return err
+	}
+
+	sessionGrace, err := envconfig.PositiveDuration("QUALIFICATION_SESSION_GRACE", getEnv("QUALIFICATION_SESSION_GRACE"), defaultSessionGrace, "24h")
+	if err != nil {
+		return err
+	}
+	sessionPruneInterval, err := envconfig.PositiveDuration("QUALIFICATION_SESSION_PRUNE_INTERVAL", getEnv("QUALIFICATION_SESSION_PRUNE_INTERVAL"), defaultPruneEvery, "1h")
 	if err != nil {
 		return err
 	}
@@ -187,11 +211,12 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	// the session and relayed to RabbitMQ by this worker.
 	outboxWorker := postgres.NewOutboxWorker(db, rmqPub, "ex.domain.market", logger)
 	workerCtx, workerCancel := context.WithCancel(ctx)
-	workerDone, prunerDone := make(chan struct{}), make(chan struct{})
+	workerDone, prunerDone, sessionsDone := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	defer func() {
 		workerCancel()
 		<-workerDone
 		<-prunerDone
+		<-sessionsDone
 	}()
 	go func() {
 		defer close(workerDone)
@@ -202,6 +227,13 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	go func() {
 		defer close(prunerDone)
 		runOutboxPruner(workerCtx, outbox.NewPruner(outboxWorker, retention, outboxPruneInterval))
+	}()
+
+	// The session retention job: deletes the sessions that expired longer ago than the grace
+	// period, at start and then every interval; shutdown waits for it.
+	go func() {
+		defer close(sessionsDone)
+		runSessionPruner(workerCtx, usecase.NewPruneSessions(postgres.NewSessionPruner(txManager, sessionGrace, postgres.DefaultPruneBatch), logger), sessionPruneInterval)
 	}()
 
 	redisAddr := getEnv("REDIS_ADDR")

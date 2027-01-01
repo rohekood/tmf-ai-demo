@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from real-qualification-session-expiry-retention review",
+  "description": "Non-blocking findings from the review of real-qualification-session-expiry-retention (PR https://github.com/rohekood/tmf-ai-demo/pull/1100).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/qualification",
+  "depends_on": [
+    "real-qualification-session-expiry-retention"
+  ],
+  "checklist": [
+    {
+      "step": "Add a test that runs Get and the SessionPruner under a non-UTC session TimeZone (SET TIME ZONE 'America/New_York' or PGTZ on the connection) and shows expiry and deletion are unchanged; today seedSession writes expires_at with the same dbNowUTC expression, so a TZ mismatch would not be caught",
+      "done": false
+    },
+    {
+      "step": "Pruner.pruneOn: the `redacted` count scanned from audit.redact_sessions is unused; assert it equals the number of deleted sessions' audit rows or drop the variable",
+      "done": false
+    },
+    {
+      "step": "Make the postgres package tests less container-hungry (many startPG per package exceeded the 9m timeout on a loaded machine); e.g. share one container per test group",
+      "done": false
+    }
+  ]
+}

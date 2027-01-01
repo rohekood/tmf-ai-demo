@@ -134,10 +134,13 @@ func insertSession(ctx context.Context, db DBTX, session *domain.QualificationSe
 	return n > 0, nil
 }
 
-// Get retrieves a qualification session by ID
+// Get retrieves a qualification session by ID. A session past its expires_at is refused with
+// domain.ErrSessionExpired until the retention job deletes it (then it is not found): the test is
+// made by the database, with the clock the pruner uses (dbNowUTC), not by the replica's.
 func (r *sessionRepository) Get(ctx context.Context, sessionID string) (*domain.QualificationSession, error) {
 	query := `
-			SELECT id, customer_id, address, qualified_offers, status, created_at, expires_at
+			SELECT id, customer_id, address, qualified_offers, status, created_at, expires_at,
+			       expires_at < ` + dbNowUTC + `
 			FROM qualification_sessions
 			WHERE id = $1
 		`
@@ -145,6 +148,7 @@ func (r *sessionRepository) Get(ctx context.Context, sessionID string) (*domain.
 	var session domain.QualificationSession
 	var addressJSON, offersJSON []byte
 	var customerID sql.NullString
+	var expired bool
 
 	err := GetTx(ctx, r.db).QueryRowContext(ctx, query, sessionID).Scan(
 		&session.ID,
@@ -154,6 +158,7 @@ func (r *sessionRepository) Get(ctx context.Context, sessionID string) (*domain.
 		&session.Status,
 		&session.CreatedAt,
 		&session.ExpiresAt,
+		&expired,
 	)
 
 	if err == sql.ErrNoRows {
@@ -161,6 +166,9 @@ func (r *sessionRepository) Get(ctx context.Context, sessionID string) (*domain.
 	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to get session: %w", err)
+	}
+	if expired {
+		return nil, fmt.Errorf("%w: %s", domain.ErrSessionExpired, sessionID)
 	}
 	session.CustomerID = customerID.String
 
@@ -180,16 +188,16 @@ func (r *sessionRepository) Get(ctx context.Context, sessionID string) (*domain.
 	return &session, nil
 }
 
-// FindExpired returns all sessions that have expired
+// FindExpired returns all sessions that have expired (by the database clock, like Get)
 func (r *sessionRepository) FindExpired(ctx context.Context) ([]*domain.QualificationSession, error) {
 	query := `
 		SELECT id, customer_id, address, qualified_offers, status, created_at, expires_at
 		FROM qualification_sessions
-		WHERE expires_at < $1
+		WHERE expires_at < ` + dbNowUTC + `
 		ORDER BY expires_at ASC
 	`
 
-	rows, err := GetTx(ctx, r.db).QueryContext(ctx, query, time.Now().UTC())
+	rows, err := GetTx(ctx, r.db).QueryContext(ctx, query)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query expired sessions: %w", err)
 	}
