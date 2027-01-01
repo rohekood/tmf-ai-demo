@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T13:19:18Z",
@@ -25,5 +25,11 @@
       "decision": "Reset the awk state per file by running awk once over the file list with an FNR==1 reset, instead of cat-ing the files into one stream. The gofmt-shape tests assert on a commented-out call following the rune/comment backtick (want fail), since an open raw string only over-counts and a real call would be counted either way.",
       "rationale": "Rejected one awk process per file in a shell loop (more plumbing, same effect) and tests with a real call on the next line only (they pass even with the bug, so vacuous); both kept where they add coverage. Only mawk is installed (no gawk), so tests ran on mawk; shellcheck 0.10.0 static binary is clean."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/e2e-order-state-completed-after-saga-followups-followups-followups-followups-followups",
+    "pr_number": 1096,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1096",
+    "pushed_at": "2027-01-01T13:19:29Z"
+  }
 }
