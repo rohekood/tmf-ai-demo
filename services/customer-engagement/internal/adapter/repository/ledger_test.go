@@ -392,18 +392,22 @@ func TestExpire_ForfeitsTheUnspentPointsOfADueLotOnce(t *testing.T) {
 	require.NoError(t, err)
 	checkAt := due.Add(time.Hour)
 
-	lots, err := e.repo.DueLots(ctx, t0.Add(time.Hour), 10)
+	lots, err := e.repo.DueLots(ctx, t0.Add(time.Hour), 10, nil)
 	require.NoError(t, err)
 	assert.Empty(t, lots, "nothing is due yet")
-	lots, err = e.repo.DueLots(ctx, checkAt, 10)
+	lots, err = e.repo.DueLots(ctx, checkAt, 10, nil)
 	require.NoError(t, err)
 	require.Len(t, lots, 1, "a spent lot, a lot due later and one that never expires are not due")
 	assert.Equal(t, partly, lots[0].OrderID)
 	e.accrue("c1", 3, t0.Add(4*time.Minute), &due)
-	limited, err := e.repo.DueLots(ctx, checkAt, 1)
+	limited, err := e.repo.DueLots(ctx, checkAt, 1, nil)
 	require.NoError(t, err)
 	require.Len(t, limited, 1, "the limit caps the batch")
 	assert.Equal(t, partly, limited[0].OrderID, "oldest expiry, then oldest insert, first")
+	skipped, err := e.repo.DueLots(ctx, checkAt, 10, []string{lots[0].ID})
+	require.NoError(t, err)
+	require.Len(t, skipped, 1, "the skipped lot is left out, the next one comes up")
+	assert.NotEqual(t, lots[0].ID, skipped[0].ID)
 
 	taken, err := e.expire(lots[0].ID, t0.Add(time.Hour))
 	require.NoError(t, err)
@@ -559,7 +563,7 @@ func TestLedgerDatabaseFailuresAreReturned(t *testing.T) {
 		assert.ErrorIs(t, err, boom)
 		_, err = e.repo.GetTransaction(ctx, uuid.NewString())
 		assert.ErrorIs(t, err, boom, "not a 404")
-		_, err = e.repo.DueLots(ctx, t0, 10)
+		_, err = e.repo.DueLots(ctx, t0, 10, nil)
 		assert.ErrorIs(t, err, boom)
 	})
 	t.Run("the page query after the count", func(t *testing.T) {
@@ -591,7 +595,7 @@ func TestExpire_AForfeitedLotCannotBeForfeitedTwice(t *testing.T) {
 
 	// Points put back on the lot after the forfeit (what the runbook script must not do).
 	require.NoError(t, e.db.Exec(`UPDATE loyalty_transactions SET remaining = 3 WHERE id = ?`, lot.ID).Error)
-	due2, err := e.repo.DueLots(context.Background(), due.Add(2*time.Hour), 10)
+	due2, err := e.repo.DueLots(context.Background(), due.Add(2*time.Hour), 10, nil)
 	require.NoError(t, err)
 	require.Len(t, due2, 1, "the sweeper picks the lot up again")
 	_, err = e.expire(lot.ID, due.Add(2*time.Hour))

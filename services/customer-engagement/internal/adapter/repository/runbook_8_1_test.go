@@ -32,12 +32,24 @@ func runbookBlocks(t *testing.T) (fix, recovery string) {
 	t.Helper()
 	raw, err := os.ReadFile(runbookDoc)
 	require.NoError(t, err)
-	doc := string(raw)
+	fix, recovery, err = selectRunbookBlocks(string(raw))
+	require.NoError(t, err)
+	return fix, recovery
+}
+
+// selectRunbookBlocks finds the two blocks by what they contain (the fix script ends in ":end_cmd;",
+// the recovery rewinds schema_migrations), each exactly once, so a sql block added to the section for
+// another purpose does not break it.
+func selectRunbookBlocks(doc string) (fix, recovery string, err error) {
 	start := strings.Index(doc, "### 8.1 ")
-	require.GreaterOrEqual(t, start, 0, "section 8.1")
+	if start < 0 {
+		return "", "", fmt.Errorf("section 8.1 not found")
+	}
 	end := strings.Index(doc[start:], "\n## ")
-	require.Greater(t, end, 0, "the end of section 8.1")
-	var blocks []string
+	if end <= 0 {
+		return "", "", fmt.Errorf("the end of section 8.1 not found")
+	}
+	var fixes, recoveries []string
 	var cur []string
 	indent, in := "", false
 	for _, line := range strings.Split(doc[start:start+end], "\n") {
@@ -47,13 +59,24 @@ func runbookBlocks(t *testing.T) (fix, recovery string) {
 			in, indent, cur = true, line[:len(line)-len(strings.TrimLeft(line, " "))], nil
 		case in && trimmed == "```":
 			in = false
-			blocks = append(blocks, strings.Join(cur, "\n"))
+			block := strings.Join(cur, "\n")
+			if strings.Contains(block, ":end_cmd;") {
+				fixes = append(fixes, block)
+			}
+			if strings.Contains(block, "schema_migrations") {
+				recoveries = append(recoveries, block)
+			}
 		case in:
 			cur = append(cur, strings.TrimPrefix(line, indent))
 		}
 	}
-	require.Len(t, blocks, 2, "section 8.1 holds the fix script and the recovery as its two sql blocks")
-	return blocks[0], blocks[1]
+	if len(fixes) != 1 {
+		return "", "", fmt.Errorf("section 8.1 must hold exactly one sql block containing \":end_cmd;\" (the fix script), found %d", len(fixes))
+	}
+	if len(recoveries) != 1 {
+		return "", "", fmt.Errorf("section 8.1 must hold exactly one sql block containing \"schema_migrations\" (the recovery), found %d", len(recoveries))
+	}
+	return fixes[0], recoveries[0], nil
 }
 
 // psqlVars does what psql does with -v name=value: :'name' becomes a quoted literal and :name the text.
@@ -260,6 +283,12 @@ func TestRunbook81_FixScriptRefusesWhatDoesNotAddUp(t *testing.T) {
 			pairs: fmt.Sprintf("('%s', 3), ('%s', 2)", e.lot1, e.lot2), want: "expected to remove exactly 1 redemption, removed 0"},
 		{name: "a row that is not a redemption", cust: canonUpper, dup: e.lot1, endCmd: "COMMIT",
 			pairs: fmt.Sprintf("('%s', 3), ('%s', 2)", e.lot1, e.lot2), want: "expected to remove exactly 1 redemption, removed 0"},
+		{name: "a pair of 0 points", cust: canonUpper, dup: e.dupID, endCmd: "COMMIT",
+			pairs: fmt.Sprintf("('%s', 5), ('%s', 0)", e.lot1, e.lot2), want: "violates check constraint"},
+		{name: "a pair of negative points", cust: canonUpper, dup: e.dupID, endCmd: "COMMIT",
+			pairs: fmt.Sprintf("('%s', 6), ('%s', -1)", e.lot1, e.lot2), want: "violates check constraint"},
+		{name: "the same lot listed twice", cust: canonUpper, dup: e.dupID, endCmd: "COMMIT",
+			pairs: fmt.Sprintf("('%s', 3), ('%s', 2)", e.lot1, e.lot1), want: "duplicate key value violates unique constraint"},
 		{name: "end_cmd unset", cust: canonUpper, dup: e.dupID, endCmd: "",
 			pairs: fmt.Sprintf("('%s', 3), ('%s', 2)", e.lot1, e.lot2), want: "syntax error"},
 	}
@@ -407,4 +436,67 @@ func TestRunbook81_FixScriptRefusesARemainingThatIsNotWhatItShouldBe(t *testing.
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "sum(remaining) 27 <> expected 25")
 	assert.Equal(t, before, e.state(t), "nothing committed")
+}
+
+// The accrual guard of step 2 (l.type = 'accrual') is a second line behind the table's own
+// constraints, which already keep a non-accrual row from holding points to give back. With those
+// two constraints dropped in the test database, a listed row that is not an accrual must still
+// abort the script.
+func TestRunbook81_FixScriptGivesNothingBackToARowThatIsNotAnAccrual(t *testing.T) {
+	e := newRunbookEnv(t)
+	require.NoError(t, e.db.Exec(`ALTER TABLE loyalty_transactions DROP CONSTRAINT loyalty_transactions_sign, DROP CONSTRAINT loyalty_transactions_lot`).Error)
+	notLot := uuid.NewString()
+	require.NoError(t, e.db.Exec(`INSERT INTO loyalty_transactions (id, customer_id, type, points, remaining, order_id, created_at)
+		VALUES (?, ?, 'reversal', 10, 0, ?, ?)`, notLot, canonUpper, uuid.NewString(), e.t0).Error)
+	before := e.state(t)
+
+	err := runScript(t, e.db, e.script(t, canonUpper, e.dupID, "COMMIT", fmt.Sprintf("('%s', 3), ('%s', 2)", e.lot1, notLot)))
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "gave back to 1 lot(s), expected 2")
+	assert.Equal(t, before, e.state(t), "nothing committed")
+}
+
+// The runbook's blocks are found by content: a sql block added to section 8.1 for another purpose
+// (anywhere, before, between or after) changes neither of them, and a missing or duplicated one is
+// reported by what it lacks.
+func TestRunbookBlocks_AreFoundByContentNotPosition(t *testing.T) {
+	fix, recovery := runbookBlocks(t)
+	raw, err := os.ReadFile(runbookDoc)
+	require.NoError(t, err)
+	doc := string(raw)
+	at := strings.Index(doc, "### 8.1 ")
+	require.GreaterOrEqual(t, at, 0)
+	nl := at + strings.Index(doc[at:], "\n") + 1
+	extra := "```sql\nSELECT 1;\n```\n\n"
+	first := doc[:nl] + extra + doc[nl:]
+	f, r, err := selectRunbookBlocks(first)
+	require.NoError(t, err, "a block before the fix script")
+	assert.Equal(t, fix, f)
+	assert.Equal(t, recovery, r)
+
+	between := strings.Replace(doc, "  5. **Recovery step", "     "+strings.ReplaceAll(strings.TrimSpace(extra), "\n", "\n     ")+"\n\n  5. **Recovery step", 1)
+	f, r, err = selectRunbookBlocks(between)
+	require.NoError(t, err, "a block between the two")
+	assert.Equal(t, fix, f)
+	assert.Equal(t, recovery, r)
+
+	end := strings.Index(doc[at:], "\n## ")
+	require.Greater(t, end, 0)
+	f, r, err = selectRunbookBlocks(doc[:at+end] + "\n" + extra + doc[at+end:])
+	require.NoError(t, err, "a block at the end of the section")
+	assert.Equal(t, fix, f)
+	assert.Equal(t, recovery, r)
+
+	_, _, err = selectRunbookBlocks(doc + "\n## 99 later\n\n```sql\n:end_cmd;\n```\n")
+	assert.NoError(t, err, "a block after the section ends is not part of it")
+	_, _, err = selectRunbookBlocks(doc[:at] + "### 8.1 x\n\n```sql\nSELECT 1;\n```\n\n## 9\n")
+	assert.ErrorContains(t, err, "the fix script), found 0")
+	_, _, err = selectRunbookBlocks(doc[:at+end] + "\n```sql\n:end_cmd;\n```\n" + doc[at+end:])
+	assert.ErrorContains(t, err, "the fix script), found 2")
+	_, _, err = selectRunbookBlocks(doc[:at+end] + "\n```sql\nUPDATE schema_migrations SET dirty = false;\n```\n" + doc[at+end:])
+	assert.ErrorContains(t, err, "the recovery), found 2")
+	_, _, err = selectRunbookBlocks("no section")
+	assert.ErrorContains(t, err, "section 8.1 not found")
+	_, _, err = selectRunbookBlocks("### 8.1 x\nno end")
+	assert.ErrorContains(t, err, "the end of section 8.1 not found")
 }

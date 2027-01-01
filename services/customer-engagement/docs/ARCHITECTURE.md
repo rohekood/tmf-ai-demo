@@ -280,7 +280,9 @@ their original ids.
   `expires_at` is its date plus that many days, fixed at accrual time. A sweeper started by the
   service (only when the period is above 0, every hour) forfeits the unspent points of each lot
   past its date, one transaction per lot, as one `expiry` entry per order. A lot that was spent,
-  reversed or expired meanwhile takes nothing.
+  reversed or expired meanwhile takes nothing. A lot whose expiry fails (a poison lot) is logged
+  (`lotId`), skipped for the rest of the sweep and counted, the sweep goes on with the other lots and
+  then fails with the count and the first failure; it gives up after 50 failing lots.
 
 ### 4.3 Reversal of a cancelled order
 A completed order can be cancelled (TMF622 `cancelProductOrder`, `evt.order.management.cancelled`
@@ -556,7 +558,9 @@ Migration `000008_canonical_customer_id` rewrites customer ids in five tables, i
   later start fails at once with `Dirty database version 8. Fix and force version.`, whatever was done to
   the rows, until a person resets it (step 5). The runbook has six steps, in this order. The SQL of steps 4
   and 5 is pinned by `TestRunbook81_*` in `internal/adapter/repository/runbook_8_1_test.go`, which reads the
-  two `sql` blocks from this file and runs them, so the runbook cannot drift from the schema.
+  two `sql` blocks from this file (found by content, the one containing `:end_cmd;` and the one
+  containing `schema_migrations`, each exactly once, so other `sql` blocks may be added to the section)
+  and runs them, so the runbook cannot drift from the schema.
 
   1. **Find the rows** (the migration has not run, so look at the raw ids):
      `SELECT canonical_customer_id(customer_id) AS customer, reference, count(*), array_agg(id), array_agg(customer_id), array_agg(points), array_agg(created_at) FROM loyalty_transactions WHERE reference IS NOT NULL GROUP BY 1, 2 HAVING count(*) > 1;`
@@ -602,9 +606,11 @@ Migration `000008_canonical_customer_id` rewrites customer ids in five tables, i
      already forfeited the lot (an `expiry` row exists for its order), giving points back to it would leave
      `remaining > 0` on a lot past `expires_at`, and the job could never forfeit them: `Expire` inserts a
      second `expiry` row for the same order, which violates `loyalty_transactions_order_type_key`
-     (pinned by `TestExpire_AForfeitedLotCannotBeForfeitedTwice`), `ExpirePoints` returns that error at
-     the lot, and as it takes lots oldest expiry first it stops there every hour, so later lots are
-     never forfeited either. The script therefore **refuses** a pair whose lot already has an `expiry`
+     (pinned by `TestExpire_AForfeitedLotCannotBeForfeitedTwice`), `ExpirePoints` logs that failure,
+     skips the lot for the rest of the sweep (at most 50 such lots per sweep), forfeits the others and
+     returns an error naming how many lots failed, so the `loyalty points expiry sweep failed` log line
+     (`lotId` of each failure is logged just before it) is the alert; the next hourly sweep tries the lot
+     again. The script therefore **refuses** a pair whose lot already has an `expiry`
      row (its row count check fails and nothing commits). That share is not given back: the points had
      expired (TMF658 gives loyalty points a validity period), and handling it is a change of its own to
      agree with the owner, not something to force through this script.
@@ -636,7 +642,9 @@ Migration `000008_canonical_customer_id` rewrites customer ids in five tables, i
      two account rows, 15 and 5), runs the script with `ROLLBACK` and then `COMMIT`, and checks that the
      balance and the ledger are 25, that the lots hold 25, and that 000008 then merges the accounts into
      one of 25. It also pins a pair list that does not add up, a lot past its `remaining` room, a lot
-     of another customer and a forfeited lot (each aborts, nothing changed), a customer with no account row,
+     of another customer, a forfeited lot, a pair of 0 or negative points (`CHECK (pts > 0)`), the same
+     lot listed twice (`PRIMARY KEY` on `lot_id`) and a listed row that is not an accrual
+     (`l.type = 'accrual'`, with the table's own constraints dropped in the test) (each aborts, nothing changed), a customer with no account row,
      a `sum(remaining)` that a side effect moved, a balance that is not the ledger sum, and an unset `end_cmd`.
 
      ```sql

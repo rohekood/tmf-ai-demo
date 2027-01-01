@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -44,6 +45,8 @@ type fakeRepo struct {
 	dueErr      error
 	expireTakes map[string]int64
 	expireErr   error
+	expireErrOf map[string]error // per lot, for a poison lot among good ones
+	dueSkips    [][]string       // the skip list of each DueLots read
 	expired     []string
 	txs         []domain.Transaction
 
@@ -278,20 +281,29 @@ func (f *fakeRepo) Redeem(_ context.Context, _, customerID string, points int64,
 	return f.redeemAs, f.redeemErr
 }
 
-func (f *fakeRepo) DueLots(context.Context, time.Time, int) ([]domain.Transaction, error) {
+func (f *fakeRepo) DueLots(_ context.Context, _ time.Time, _ int, skip []string) ([]domain.Transaction, error) {
+	f.dueSkips = append(f.dueSkips, append([]string(nil), skip...))
 	if f.dueErr != nil {
 		return nil, f.dueErr
 	}
 	if len(f.due) == 0 {
 		return nil, nil
 	}
-	batch := f.due[0]
+	var batch []domain.Transaction
+	for _, lot := range f.due[0] {
+		if !slices.Contains(skip, lot.ID) {
+			batch = append(batch, lot)
+		}
+	}
 	f.due = f.due[1:]
 	return batch, nil
 }
 
 func (f *fakeRepo) Expire(_ context.Context, lotID, _ string, _ time.Time) (int64, error) {
 	f.expired = append(f.expired, lotID)
+	if err := f.expireErrOf[lotID]; err != nil {
+		return 0, err
+	}
 	return f.expireTakes[lotID], f.expireErr
 }
 
@@ -1027,13 +1039,87 @@ func TestExpirePoints_Failures(t *testing.T) {
 	repo.due = [][]domain.Transaction{{{ID: "a"}}}
 	repo.expireErr = errors.New("expire")
 	_, err = s.ExpirePoints(ctx)
-	assert.EqualError(t, err, "expire")
+	assert.EqualError(t, err, "1 loyalty lot(s) failed to expire, the rest were swept; first failure: lot a: expire")
 
 	s, repo, _ = setup()
 	repo.due = [][]domain.Transaction{{{ID: "a"}}}
 	s.tm = fakeTM{err: errors.New("tx")}
 	_, err = s.ExpirePoints(ctx)
-	assert.EqualError(t, err, "tx")
+	assert.ErrorContains(t, err, "lot a: tx")
+
+	// A cancelled sweep stops at once instead of walking every lot.
+	s, repo, _ = setup()
+	repo.due = [][]domain.Transaction{{{ID: "a"}, {ID: "b"}}}
+	repo.expireErr = context.Canceled
+	cctx, cancel := context.WithCancel(ctx)
+	cancel()
+	_, err = s.ExpirePoints(cctx)
+	assert.ErrorIs(t, err, context.Canceled)
+	assert.Equal(t, []string{"a"}, repo.expired)
+}
+
+func TestExpirePoints_APoisonLotDoesNotBlockTheLotsAfterIt(t *testing.T) {
+	ctx := context.Background()
+	s, repo, _ := setup()
+	repo.due = [][]domain.Transaction{{{ID: "poison"}, {ID: "a"}, {ID: "b"}}}
+	repo.expireErrOf = map[string]error{"poison": errors.New("order_type_key")}
+	repo.expireTakes = map[string]int64{"a": 10, "b": 5}
+
+	total, err := s.ExpirePoints(ctx)
+	assert.Equal(t, int64(15), total, "the good lots after the failing one expired")
+	assert.Equal(t, []string{"poison", "a", "b"}, repo.expired, "the poison lot was tried once")
+	require.Error(t, err, "the failure is reported")
+	assert.ErrorContains(t, err, "1 loyalty lot(s) failed")
+	assert.ErrorContains(t, err, "lot poison: order_type_key")
+}
+
+func TestExpirePoints_PagesPastPoisonLotsWithoutRetryingThem(t *testing.T) {
+	ctx := context.Background()
+	s, repo, _ := setup()
+	full := make([]domain.Transaction, expireBatch)
+	repo.expireErrOf = map[string]error{}
+	for i := range full {
+		full[i] = domain.Transaction{ID: fmt.Sprint("p", i)}
+	}
+	// A full batch of which one fails and the rest take nothing: the next read must go on, and
+	// must leave the failed lot out.
+	repo.due = [][]domain.Transaction{full, {{ID: "good"}}}
+	repo.expireErrOf["p0"] = errors.New("boom")
+	repo.expireTakes = map[string]int64{"good": 7}
+	total, err := s.ExpirePoints(ctx)
+	assert.Equal(t, int64(7), total)
+	assert.ErrorContains(t, err, "1 loyalty lot(s) failed")
+	require.Len(t, repo.dueSkips, 2)
+	assert.Empty(t, repo.dueSkips[0])
+	assert.Equal(t, []string{"p0"}, repo.dueSkips[1])
+	assert.Equal(t, 1, countOf(repo.expired, "p0"), "never retried in the same sweep")
+}
+
+func TestExpirePoints_GivesUpAfterTooManyFailingLots(t *testing.T) {
+	ctx := context.Background()
+	s, repo, _ := setup()
+	lots := make([]domain.Transaction, expireBatch)
+	repo.expireErrOf = map[string]error{}
+	for i := range lots {
+		lots[i] = domain.Transaction{ID: fmt.Sprint("p", i)}
+		repo.expireErrOf[lots[i].ID] = errors.New("boom")
+	}
+	repo.due = [][]domain.Transaction{lots, lots}
+	total, err := s.ExpirePoints(ctx)
+	assert.Zero(t, total)
+	assert.ErrorContains(t, err, fmt.Sprintf("%d loyalty lot(s) failed", maxExpireFailures))
+	assert.Len(t, repo.expired, maxExpireFailures, "bounded: no more tries after the limit")
+	assert.Len(t, repo.due, 1, "no further read")
+}
+
+func countOf(xs []string, x string) int {
+	n := 0
+	for _, v := range xs {
+		if v == x {
+			n++
+		}
+	}
+	return n
 }
 
 func TestLedgerReads(t *testing.T) {

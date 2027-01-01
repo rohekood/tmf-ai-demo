@@ -70,8 +70,9 @@ type Repository interface {
 	// the caller's reference, once per (customer, reference): it reports false for a repeat.
 	// domain.ErrInsufficientPoints when the unexpired points do not cover it; then nothing changes.
 	Redeem(ctx context.Context, id, customerID string, points int64, reference string, at time.Time) (applied bool, err error)
-	// DueLots returns up to limit accruals with unspent points that expired by at.
-	DueLots(ctx context.Context, at time.Time, limit int) ([]domain.Transaction, error)
+	// DueLots returns up to limit accruals with unspent points that expired by at, leaving out the
+	// lots whose ids are in skip (the ones a sweep already failed on).
+	DueLots(ctx context.Context, at time.Time, limit int, skip []string) ([]domain.Transaction, error)
 	// Expire forfeits the unspent points of the accrual lotID when they expired by at, recording
 	// the expiry under id; it returns the points taken (0: nothing was due).
 	Expire(ctx context.Context, lotID, id string, at time.Time) (int64, error)
