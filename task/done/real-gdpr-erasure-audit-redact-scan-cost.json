@@ -71,5 +71,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "CI green at c994a38f. Index files follow MIGRATIONS.md CONCURRENTLY rules (single statement, no lock_timeout), down files DROP INDEX CONCURRENTLY IF EXISTS, candidate predicate is a superset of the WHERE clause's per-table id_keys EXISTS (and user_name when PseudonymiseActor), plan test asserts BitmapOr and no Seq Scan; mutation of the user_name arm fails the tests. 19 follow-up service tasks are new files only, no other checklist edited."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T19:03:02Z",
+    "verdict": "merge",
+    "notes": "Read full diff: index files single-statement CONCURRENTLY, no lock_timeout, down files DROP INDEX CONCURRENTLY IF EXISTS; candidate filter uses the index expressions (all id keys plus customer_id, user_name with actor) and is a superset of the per-table id_keys EXISTS, ANDed with it so results are unchanged; plan test (BitmapOr, no Seq Scan, idx_scan) and equivalence test (scanning vs indexed render end in same rows) are meaningful. 19 follow-up tasks plus followups file are new files only; diff since c994a38f is task JSON only. Ran golangci-lint on pkg (0 issues), check-external-doc-citations (253 ok), check-modules-standalone (ok), validate-task-board. Tests not re-run locally; CI green at c994a38f is the record."
   }
 }
