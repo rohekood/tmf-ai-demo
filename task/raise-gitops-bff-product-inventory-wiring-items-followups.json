@@ -1,0 +1,41 @@
+{
+  "title": "Follow-ups from raise-gitops-bff-product-inventory-wiring-items",
+  "description": "Follow-up of raise-gitops-bff-product-inventory-wiring-items. Items 2-4 of that task are handed off here, unticked and verbatim, because the manifests are not on tmf-gitops main: only the board task enable-product-inventory (tmf-gitops PR #31) exists, and it folds this wiring. Separate corrections for the dev cluster follow as their own items (see decisions). Each item is met only when its content is on tmf-gitops main.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "raise-gitops-bff-product-inventory-wiring-items"
+  ],
+  "checklist": [
+    {
+      "step": "Same tmf-gitops task: secret key PRODUCT_INVENTORY_CLIENT_SECRET in tmf-secrets (the key bff env.productInventory.clientSecretKey reads)",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: values in clusters/dev/release/apps/tmf-platform.yaml: bff.env.productInventory.url (http://<release>-product-inventory:8080), clientId; and, when networkPolicy is enabled, product-inventory.networkPolicy.ingress.bffPods=true (the umbrella refuses bffPods without the bff url, and the url without bffPods or ingress.from, once product-inventory.networkPolicy.enabled); then drop any PRODUCT_INVENTORY_* entries from bff.env.extra",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    },
+    {
+      "step": "Correct check (secret): the key PRODUCT_INVENTORY_CLIENT_SECRET exists in the Secret the dev bff reads (bff-secrets, SOPS-encrypted in rainoko/enercon-gitops, never kubectl create), not tmf-secrets",
+      "done": false
+    },
+    {
+      "step": "Correct check (values and dev network policy): bff.env.productInventory.url http://tmf-platform-product-inventory:8080, clientId and clientSecretKey PRODUCT_INVENTORY_CLIENT_SECRET in clusters/dev/release/apps/tmf-platform.yaml, together with product-inventory.enabled=true (the umbrella refuses a bff url while product-inventory.enabled=false unless external=true); since chart networkPolicy stays off in dev, clusters/dev/release/infra/network-policies/tmf.yaml lets the bff pods reach product-inventory:8080 (egress on bff, ingress on product-inventory) instead of bffPods; no PRODUCT_INVENTORY_* left in bff.env.extra; helm template of releases/charts/tmf-platform with those values renders without a guard failure",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:30:00Z",
+      "recorded_by": "task-worker",
+      "decision": "This task carries items 2-4 of raise-gitops-bff-product-inventory-wiring-items verbatim and unticked, plus two separate correction items (bff-secrets instead of tmf-secrets; dev network policy via tmf.yaml and product-inventory.enabled).",
+      "rationale": "See the parent's decisions: gitops main has no BFF product-inventory values, the dev Secret is bff-secrets, and dev enforces network policy through tmf.yaml rather than chart networkPolicy. Rejected: rewording the carried items, which the board rules forbid."
+    }
+  ]
+}
