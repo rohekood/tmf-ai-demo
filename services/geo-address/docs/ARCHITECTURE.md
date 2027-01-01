@@ -295,6 +295,37 @@ stored: it keeps answering from the footprint and gazetteer alone, and its reply
   `TestOpenDB_NeverLogsTheAddressOfAFailedCheckOrValidation` and `TestHandlersNeverLogTheAddress`
   (extended to the new paths) pin it.
 
+## 1b-2. Erasure of one address (`real-gdpr-erasure-geo-address`)
+
+The register and the stored records are keyed by no customer, so `evt.customer.deleted` cannot
+drive them and the service does not consume it (`docs/architecture/PERSONAL_DATA.md` 3.8). Two
+paths erase them: retention (above: the register, the validations and the checks all expire under
+`GEO_ADDRESS_RETENTION_DAYS`, default 365, owner decision) and, for a person who asks before that,
+an **operator path** by address id (the id that the person's other records hold as `place_id`):
+
+* `DELETE /operator/v1/geographicAddress/{id}` on a **listener of its own**
+  (`GEO_ADDRESS_OPERATOR_PORT`, off when empty), bound to `127.0.0.1` only and never mounted on the
+  public mux (`TestRun_OperatorErasesAnAddressAndWhatStoresIt` asserts both). The public API is
+  unauthenticated (`gap-025-geo-address-api-auth`), so the operator path is protected by the
+  network: it is reachable from inside the pod (`kubectl exec`, `kubectl port-forward`), which
+  needs cluster access, and from nowhere else. No chart, Service or network policy change is
+  needed and none exposes it. Rejected: a route on the public port (anyone could erase), a RabbitMQ
+  command (the kit's consumer is customer-keyed, and a queue would be a shared broker change for
+  an action with no caller).
+* `usecase.EraseAddress` over `repository.Eraser.Erase`, one transaction: delete the register row
+  (expired or not), the validations that name it (`address_id`, or the same typed address) and
+  the checks that hold an item with the same typed address (the whole check, as retention does),
+  then `audit.redact_subjects` for the address id, the validation ids and the check ids (items
+  by `check_id`), the whitelist of migration 000010. No migration was needed. The typed address is
+  read from the row the delete returns, so an address already gone from the register leaves
+  only the validations that carry its id (the others wait for their retention).
+* Answers: `204` when something was deleted, `404` when nothing was (unknown, malformed,
+  expired and pruned, or already erased): the second call of an erasure is a `404` and changes
+  nothing. Afterwards `GET geographicAddress/{id}`, the validations and the checks answer 404.
+  The log line holds counts, never an address or id.
+* `audit.user_name` is not pseudonymised here: there is no customer, and the name is the
+  service's (`system.geo-address`), not a person's.
+
 ## 1c. Partial results and provideAlternative (`domain/partial.go`, `usecase.Validate`)
 `POST geographicAddressValidation` answers `success`, `fail` or, new, `partial` (migration 000005:
 `address_validations.result` allows it, plus `missing` and `alternatives` jsonb columns; 000006 adds `provide_alternative`).
