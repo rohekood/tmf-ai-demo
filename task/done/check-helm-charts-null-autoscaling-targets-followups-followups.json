@@ -32,5 +32,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "shellcheck -x clean; check-helm-charts.sh passes; mutation (stripping removed) makes the self-test fail; perl present locally and on ubuntu-24.04. Two non-blocking findings tracked in the -followups task. CI was still pending at review time (script-only change, no Go)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:44:16Z",
+    "verdict": "merge",
+    "notes": "Re-ran scripts/check-helm-charts.sh (helm charts OK); board validator clean; mutation in scratch copy (comment stripping replaced by cat) makes the self-test fail with 'has_guard accepts a commented-out guard'. Skimmed the full diff: item met as worded, single append-only decision, follow-up task well formed. ci.yml helm job runs on ubuntu-24.04 (perl 5 present; local perl 5.38). shellcheck is not installed in this container so could not be re-run (reviewer reported clean)."
   }
 }
