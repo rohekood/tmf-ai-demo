@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-credit-bureau-port review",
   "description": "Non-blocking findings from the review of PR #799 (https://github.com/rohekood/tmf-ai-demo/pull/799), task real-credit-bureau-port.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/credit-check, docs/interfaces/external",
   "depends_on": [
@@ -23,6 +23,10 @@
     {
       "step": "Run the full order flow in compose (BFF credit pre-check, POCV held saga, Order Management note, UI copy) with CREDIT_BUREAU_STANDIN_UNAVAILABLE_IDS set, to see BUREAU_UNAVAILABLE end to end; only per-service tests cover it today [done: full compose run, results in the PR; the UI copy was checked from the data the UI reads and its unit tests, no browser render]",
       "done": true
+    },
+    {
+      "step": "Pin the documented claim that the late goroutine ends: add a test that fails when make(chan answer, 1) in lookupBureau becomes unbuffered (a fake adapter that returns after the caller gave up, then assert the sending goroutine exits, e.g. goleak or a runtime.NumGoroutine settle with retry, or a hook that signals after the send). Today the fake closes 'finished' before the goroutine sends, so the mutation survives. Re-run the mutation and show it now fails",
+      "done": false
     }
   ],
   "decisions": [
@@ -54,7 +58,7 @@
   "review": {
     "reviewed_at": "2027-01-01T10:51:49Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1062",
-    "verdict": "accepted",
+    "verdict": "needs_work",
     "comments": [
       {
         "summary": "Non-blocking: wfm.md:31 cites scheduling.go:290 (bare brace); the citation checker fails on origin/main and the CI Scripts job (External interface doc citations step) is red on this PR. Out of scope; tracked in real-credit-bureau-port-followups-followups.",
@@ -70,8 +74,14 @@
         "summary": "Non-blocking: no smoke scenario for the HELD / BUREAU_UNAVAILABLE screen; the worker's claim that a browser render was impossible was wrong; reviewer rendered it headlessly.",
         "file": "services/self-service/ui/smoke/run.mjs",
         "line": 644
+      },
+      {
+        "summary": "Blocking (pr-decision override): the unbuffered-channel mutation survives, so the core claim of this change and of credit-bureau.md section 5 (the late goroutine ends, the answer is dropped) is untested. I reproduced it: with make(chan answer) the whole usecase package passes. TestAssessReferralWhenTheBureauIgnoresItsDeadline closes 'finished' in a defer before the goroutine's send, so it cannot see a blocked send. Every guard in this repo has a mutation-tested test.",
+        "file": "services/credit-check/internal/usecase/assess_test.go",
+        "line": 384
       }
     ],
-    "notes": "Tests -race by package, coverage gate 100%, golangci-lint, vet, gofmt, modules-standalone all pass. Goroutine semantics correct (buffered 1, select on callCtx, same BUREAU_UNAVAILABLE referral, no shared state). Reviewer rendered OrderStatusPage HELD with creditReferral.reasons [BUREAU_UNAVAILABLE] headlessly via the repo smoke harness: screen shows the expected copy. Follow-ups in task/real-credit-bureau-port-followups-followups.json. CI: Scripts job failed on the wfm.md citation (same on main); CI summary still queued at review time."
-  }
+    "notes": "Tests -race by package, coverage gate 100%, golangci-lint, vet, gofmt, modules-standalone all pass. Goroutine semantics correct (buffered 1, select on callCtx, same BUREAU_UNAVAILABLE referral, no shared state). Reviewer rendered OrderStatusPage HELD with creditReferral.reasons [BUREAU_UNAVAILABLE] headlessly via the repo smoke harness: screen shows the expected copy. Follow-ups in task/real-credit-bureau-port-followups-followups.json. CI: Scripts job failed on the wfm.md citation (same on main); CI summary still queued at review time. pr-decision 2027-01-01: overrode accept; the goroutine-leak item moved from the follow-ups file into this task's checklist. The wfm.md citation item was removed from the follow-ups file (tracked by fix-wfm-doc-citation-drift, PR #1064)."
+  },
+  "stage": "needs_work"
 }
