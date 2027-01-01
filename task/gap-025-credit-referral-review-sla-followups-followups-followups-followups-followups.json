@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-credit-referral-review-sla-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of gap-025-credit-referral-review-sla-followups-followups-followups-followups (PR #1056, https://github.com/rohekood/tmf-ai-demo/pull/1056).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/pocv",
   "depends_on": [
@@ -10,11 +10,20 @@
   "checklist": [
     {
       "step": "cleanupSQLFromNotes in services/pocv/internal/infrastructure/postgres/migrate_test.go cuts the section at any line starting with '#', so a deeper sub-heading (####) inside the cleanup section before its sql block would cut the block off (fails loudly, but wrongly). Cut only at headings of level 3 or higher (## or ### or #), or add a test that pins the chosen behaviour for a sub-heading.",
-      "done": false
+      "done": true
     },
     {
       "step": "TestCleanupSQLFromNotes has no case with a sub-heading inside the section, and none for a heading as the very first line after the section title; add them alongside the heading-level fix.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T10:43:04Z",
+      "recorded_by": "task-worker",
+      "decision": "cleanupSQLFromNotes reads the section's heading level from the document and ends the section at the next heading of the same or higher level, ignoring lines inside fenced blocks.",
+      "rationale": "Hardcoding level 3 would break if the notes heading is re-levelled; cutting at any '#' was the bug. Rejected: pinning 'level >= 3' (still cuts at a '#' inside the sql block)."
     }
   ]
 }
