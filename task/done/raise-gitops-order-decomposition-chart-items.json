@@ -62,5 +62,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Board-only PR; verified without waiting for CI. Item 1 and the MOVED items 2-5 are verbatim vs origin/main (only the MOVED prefix added) and the follow-up carries items 2-5 verbatim and unticked, corrections in separate items. Decisions append-only. Claims checked: tmf-gitops main has only task/enable-order-decomposition.json and enable-service-catalog.json, no order-decomposition rabbitmq/images/values/netpol, gitops PR #33 open; order-decomposition-secrets and http://tmf-platform-service-catalog:8080 match enable-order-decomposition; order-decomposition-ci.yml has build-and-push and no order-decomposition-v* tag exists; real-gdpr-erasure-order-decomposition-followups item 2 tracks the erasure queue mirror. No other task edited."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:26:02Z",
+    "verdict": "merge",
+    "notes": "Re-checked board-only PR #1205 at eef3fee7: item 1 and MOVED items 2-5 verbatim vs origin/main (only MOVED prefix added); follow-up carries items 2-5 verbatim and unticked, with corrections as separate items 5-8; first two decisions append-only; diff holds only this task's 3 files; validate-task-board passes. Spot-checked vs tmf-gitops origin/main: only enable-order-decomposition.json and enable-service-catalog.json exist, no order-decomposition values/rabbitmq/images, order-decomposition-secrets and tmf-platform-service-catalog:8080 match. In tmf-ai-demo: erasure queue in definitions.json and ORDER_DECOMPOSITION_ERASURE_QUEUE in main.go, order-decomposition-ci.yml has build-and-push. Ticked MOVED items are hand-offs per board practice, recorded in a decision. No code, so tests/coverage not applicable."
   }
 }
