@@ -37,5 +37,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Verified against TM Forum: github.com/tmforum-apis/TMF671_Promotion swagger v4.1.0 is titled 'Promotion Management'; github.com/tmforum-apis/TMF677_UsageConsumption README is 'TMF677 UsageConsumption'. Area-field edit on the closed design task is metadata named by this task's own checklist item 1, not another task's checklist: acceptable. validate-task-board clean, check-external-doc-citations ok. Docs-only, no smoke surface. Remaining TMF677 mentions are historical quotes in done tasks and the design doc's correction note."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T12:36:11Z",
+    "verdict": "merge",
+    "notes": "Read full diff (ANALYSIS.md 2 places, pricing ARCHITECTURE.md, area field of design task). grep TMF677: remaining hits are historical quotes/ids/design correction note only. Item 2 tick honest: services/promotion does not exist; row says so and names planned service, and design doc and contract files exist. validate_tasks.py clean, check-external-doc-citations.sh ok (253). Docs-only: no tests/smoke."
   }
 }
