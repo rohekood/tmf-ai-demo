@@ -1,0 +1,34 @@
+{
+  "title": "Follow-ups from e2e-order-state-completed-after-saga-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #977 (https://github.com/rohekood/tmf-ai-demo/pull/977) for task e2e-order-state-completed-after-saga-followups-followups.",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "tests/e2e",
+  "depends_on": [
+    "e2e-order-state-completed-after-saga-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "scripts/check-e2e-module-inputs.sh: a trailing // comment that itself contains a double quote (e.g. foo() // see buildService(\"b\", \"../../services/b/cmd/x\", \"x\")) is not stripped (the trailing-comment sed requires no quote after //), so the commented call is counted as built (verified in a scratch dir). Fails toward a spurious stale/missing report, not a silent pass; strip trailing comments quote-aware or add a negative test documenting the limit",
+      "done": true
+    }
+  ],
+  "git": {
+    "branch": "task/e2e-order-state-completed-after-saga-followups-followups-followups",
+    "pr_number": 1022,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1022",
+    "pushed_at": "2027-01-01T01:35:21Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T02:25:26Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1022",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Guard on repo ok; ci-changed-modules.test.sh passes; shellcheck v0.10.0 clean on both scripts; check-modules-standalone ok; CI summary pass. Mutations: old script fails trailing-comment-with-quotes case; quote toggle broken fails slashes-in-string case. Escaped quotes handled. Go raw strings containing // or quote are not handled (fails loud, false FAIL); a // inside a /* */ block comment truncates the line, so a real call after it on the same line is dropped (false pass, contrived, non-gofmt). Both tracked as follow-ups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T03:01:35Z",
+    "verdict": "merge",
+    "notes": "Re-ran guard on repo (ok, 9 services), scripts/ci-changed-modules.test.sh (all pass), shellcheck v0.10.0 on both scripts (clean), check-modules-standalone.sh (ok), validate-task-board (clean). Mutations: quote toggle disabled and removing the !q guard both fail slashes-in-string-kept; reverted. Skimmed full diff. Reviewer's finding (// inside /* */ on a line with a real call, contrived under gofmt) accepted as non-blocking; tracked in the -followups task with a backtick-string follow-up. CI all green on head incl. CI summary."
+  }
+}

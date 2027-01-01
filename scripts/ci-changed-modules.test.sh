@@ -311,6 +311,11 @@ e2e_case commented-call-not-counted fail "$tmp/in-ab.txt" "$call_a
 e2e_case block-commented-call-not-counted fail "$tmp/in-ab.txt" "$call_a
 /* $one_b
 */"
+e2e_case trailing-comment-with-quotes-not-counted fail "$tmp/in-ab.txt" "$call_a
+foo() // see buildService(\"b\", \"../../services/b/cmd/x\", \"x\")"
+e2e_case trailing-comment-after-call-kept pass "$tmp/in-ab.txt" "$call_a
+$one_b // builds b \"quoted\" // and more"
+e2e_case slashes-in-string-kept pass "$tmp/in-a.txt" 's.buildService("a", "../../services/a/cmd/server", "http://x//y") // c'
 e2e_case unparsable-call-shape fail "$tmp/in-a.txt" "$call_a
 s.buildService(name, svcPath, srcDir)"
 e2e_case zero-calls fail "$tmp/in-a.txt" "package e2e"
