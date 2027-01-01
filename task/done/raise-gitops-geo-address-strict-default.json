@@ -1,0 +1,47 @@
+{
+  "title": "Raise the geo-address strict-by-default values on the GitOps boards",
+  "description": "The geo-address chart now defaults env.gazetteerStrict=true and env.unservedCities empty (gap-025-geo-address-gazetteer-followups, owner decision 2026-12-26). An environment that has not loaded the gazetteer table (tmf_geo_address_db, gazetteer_ranges) now serves no address. tmf-gitops is not edited from this board: this task tracks getting the items onto its board. Rollout note (checked in review of PR #1000 against tmf-gitops origin/main 2026-12-31): geo-address is NOT enabled in dev (clusters/dev/release/apps/tmf-platform.yaml has no geo-address entry; dev-rabbitmq-topology-sync lists it as deferred), so merging the strict default changes nothing in dev. dev's HelmRelease reads the chart from the tmf-ai-demo main branch (GitRepository, branch main), so the new chart default reaches any environment that enables geo-address. Ordering: whoever enables geo-address in an environment must, in the same gitops change, load the gazetteer (seed-gazetteer.sh) or set env.gazetteerStrict=false explicitly; this is a prerequisite for enabling, not for merging PR #1000.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-geo-address-gazetteer-followups"
+  ],
+  "checklist": [
+    {
+      "step": "MOVED to raise-gitops-geo-address-strict-default-followups: tmf-gitops dev/test/staging values for the tmf-platform release: either load the gazetteer for the addresses the environment qualifies (scripts/seed/seed-gazetteer.sh against the geo-address database; GAZETTEER_OPERATOR names the person) or set geo-address.env.gazetteerStrict=false explicitly as a documented test-only opt-in; remove any geo-address.env.unservedCities=Nowhere override that only mirrored the old default",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-geo-address-strict-default-followups: Link the GitOps PRs here and close this task when they are merged",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T21:38:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Own raise-gitops task for the strict-default values.",
+      "rationale": "tmf-gitops is a separate repository whose PRs need the owner's approval; the chart default change in gap-025-geo-address-gazetteer-followups would otherwise leave dev serving nobody."
+    },
+    {
+      "timestamp": "2027-01-01T21:13:51Z",
+      "recorded_by": "task-worker",
+      "decision": "Both items handed off as MOVED to raise-gitops-geo-address-strict-default-followups (created in this PR, unticked, full original text). No new tmf-gitops task created.",
+      "rationale": "Checked tmf-gitops origin/main (3bcb3d6): no geo-address manifests exist (no clusters/dev/release/apps/tmf-platform.yaml entry, images or rabbitmq dirs); the only gitops item is task/enable-geo-address.json, which folds the raise-gitops-geo-address-* tasks, lists 'the gazetteer data to load' as an owner prerequisite and a README item documenting the seed-gazetteer.sh load and gazetteerStrict, so a second gitops task would duplicate it. Its values item does not name gazetteerStrict, but the chart default is strict and an explicit gazetteerStrict=false is only a documented opt-in, so the follow-up tracks both the decision and the link to the enabling PR. Verified against tmf-ai-demo (not edited): releases/charts/geo-address/values.yaml has env.gazetteerStrict: true and env.unservedCities: \"\"; templates/deployment.yaml passes GEO_GAZETTEER_STRICT and GEO_UNSERVED_CITIES; services/geo-address/cmd/server/main.go parseStrict treats unset/empty as true (tested in main_test.go). Owner decision: GEO_GAZETTEER_STRICT defaults to true. Rejected: ticking without MOVED (manifests not on gitops main); editing gitops manifests (out of scope)."
+    }
+  ],
+  "review": {
+    "reviewed_at": "2027-01-01T21:14:46Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1187",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only. Items verbatim plus MOVED prefix; follow-up carries both unticked; decisions append-only; code claims verified (values.yaml gazetteerStrict true, deployment passes GEO_GAZETTEER_STRICT, parseStrict unset/empty is true); tmf-gitops 3bcb3d6 has no geo-address manifests, only task/enable-geo-address. One non-blocking finding tracked on the follow-up."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:15:46Z",
+    "verdict": "merge",
+    "notes": "Items verbatim vs origin/main with only the MOVED prefix (ticked per the current MOVED convention, owner tick policy pending); follow-up carries both items unticked plus the finding; decisions append-only (2 at the handoff commit, 2 now, first unchanged); diff is only the 3 task files; validate-task-board clean. tmf-gitops origin/main 6fa6bae: no geo-address manifests, only task/enable-geo-address (gazetteer prerequisite, README item, gazetteerStrict: true in its text). Code claims re-checked: chart values and deployment pass GEO_GAZETTEER_STRICT, parseStrict treats empty as true."
+  }
+}
