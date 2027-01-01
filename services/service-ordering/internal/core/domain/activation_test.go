@@ -72,3 +72,33 @@ func TestPlanDeactivation_KeysTheDeactivationByTheDeleteItem(t *testing.T) {
 	assert.Equal(t, "RFS_GPON", a.SpecificationID)
 	assert.Equal(t, domain.ActivationRequested, a.State)
 }
+
+func TestCompensationExternalID_IsStableBoundedAndRecognisable(t *testing.T) {
+	short := domain.CompensationExternalID("so-1:i1")
+	assert.Equal(t, "so-1:i1:undo", short)
+	assert.True(t, domain.IsCompensation(short))
+	assert.False(t, domain.IsCompensation("so-1:i1"))
+
+	long := strings.Repeat("x", 128)
+	got := domain.CompensationExternalID(long)
+	assert.LessOrEqual(t, len(got), 128, "Service Activation accepts at most 128 characters")
+	assert.True(t, domain.IsCompensation(got))
+	assert.Equal(t, got, domain.CompensationExternalID(long), "stable")
+	assert.NotEqual(t, got, domain.CompensationExternalID(strings.Repeat("y", 128)))
+}
+
+func TestPlanCompensation_UndoesTheActivationWithoutStoringAnything(t *testing.T) {
+	act := domain.Activation{ExternalID: "so-1:i1", ServiceOrderID: "so-1", ItemID: "i1", SagaID: "s", SpecificationID: "RFS_GPON",
+		SpecificationType: "ResourceFacingServiceSpecification", State: domain.ActivationCancelled}
+
+	got := domain.PlanCompensation(act, time.Date(2027, 1, 1, 9, 0, 0, 123456789, time.UTC))
+
+	assert.Equal(t, "so-1:i1:undo", got.ExternalID)
+	assert.Equal(t, "so-1:i1", got.TargetExternalID)
+	assert.Equal(t, "so-1", got.ServiceOrderID)
+	assert.Equal(t, "i1", got.ItemID)
+	assert.Equal(t, "s", got.SagaID)
+	assert.Equal(t, "RFS_GPON", got.SpecificationID)
+	assert.Equal(t, "ResourceFacingServiceSpecification", got.SpecificationType)
+	assert.Equal(t, domain.ActivationRequested, got.State)
+}

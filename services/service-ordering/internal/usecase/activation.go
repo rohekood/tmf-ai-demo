@@ -62,8 +62,9 @@ func (s *Service) cancelActivations(ctx context.Context, serviceOrderID string) 
 //     resources and cancels the other activations.
 //   - A result of an activation this service did not ask for is ignored, as is a redelivery. A
 //     result for an activation that was cancelled meanwhile (the order failed, timed out or was
-//     cancelled) changes nothing: a completed one is logged at Warn, because the configuration it
-//     applied stays on the network (Service Activation has no deactivation yet).
+//     cancelled) does not move the order; a completed one leaves its configuration on the network,
+//     so a compensating deactivation is requested (cmd.service.deactivation.create, keyed
+//     domain.CompensationExternalID) and the result of that one is only logged.
 func (s *Service) ApplyActivationResult(ctx context.Context, r domain.ActivationResult) error {
 	if err := r.Validate(); err != nil {
 		return err
@@ -71,7 +72,7 @@ func (s *Service) ApplyActivationResult(ctx context.Context, r domain.Activation
 	return s.tm.Run(ctx, func(ctx context.Context) error {
 		known, err := s.repo.FindActivation(ctx, r.ExternalID)
 		if errors.Is(err, domain.ErrNotFound) {
-			slog.DebugContext(ctx, "activation result for an activation this service did not request", "externalId", r.ExternalID)
+			s.logCompensationResult(ctx, r)
 			return nil
 		}
 		if err != nil {
@@ -93,8 +94,7 @@ func (s *Service) ApplyActivationResult(ctx context.Context, r domain.Activation
 			}
 		}
 		if act.State != domain.ActivationRequested {
-			s.logLateResult(ctx, order, *act, r)
-			return nil
+			return s.lateResult(ctx, order, *act, r)
 		}
 		if r.State == domain.ActivationCompleted {
 			return s.activationCompleted(ctx, order, acts, act)
@@ -129,17 +129,37 @@ func (s *Service) activationCompleted(ctx context.Context, order domain.Order, a
 	return s.move(ctx, order, domain.StateCompleted, "")
 }
 
-// logLateResult records a result that finds its activation already settled: a redelivery (same
-// outcome, nothing to say), or an answer after the order gave up on it.
-func (s *Service) logLateResult(ctx context.Context, order domain.Order, act domain.Activation, r domain.ActivationResult) {
+// lateResult handles a result that finds its activation already settled: a redelivery (same
+// outcome, nothing to say), or an answer after the order gave up on it. A completed activation
+// answer after that leaves its configuration on the network, so it is taken down: a compensating
+// deactivation is queued in this transaction (the order stays as it is). A deactivation result has
+// no configuration to take back.
+func (s *Service) lateResult(ctx context.Context, order domain.Order, act domain.Activation, r domain.ActivationResult) error {
 	switch {
 	case act.State == r.State:
 		// A redelivery.
-	case act.State == domain.ActivationCancelled && r.State == domain.ActivationCompleted:
-		slog.WarnContext(ctx, "service activation completed after its service order gave up on it, the configuration stays on the network",
-			"serviceOrderId", order.ID, "externalId", act.ExternalID, "serviceOrderState", order.State)
+	case act.State == domain.ActivationCancelled && r.State == domain.ActivationCompleted && !r.Deactivation:
+		undo := domain.PlanCompensation(act, s.now())
+		slog.WarnContext(ctx, "service activation completed after its service order gave up on it, its configuration is taken down",
+			"serviceOrderId", order.ID, "externalId", act.ExternalID, "serviceOrderState", order.State, "deactivationExternalId", undo.ExternalID)
+		return s.pub.PublishDeactivationCreate(ctx, undo)
 	default:
 		slog.InfoContext(ctx, "service activation result after the activation was settled, ignored",
 			"serviceOrderId", order.ID, "externalId", act.ExternalID, "activation", act.State, "result", r.State)
+	}
+	return nil
+}
+
+// logCompensationResult logs a result no activation of this service answers: that of a compensating
+// deactivation (nothing waits for it; a failed one leaves the configuration on the network, which an
+// operator must see) or of something this service did not ask for.
+func (s *Service) logCompensationResult(ctx context.Context, r domain.ActivationResult) {
+	switch {
+	case !domain.IsCompensation(r.ExternalID):
+		slog.DebugContext(ctx, "activation result for an activation this service did not request", "externalId", r.ExternalID)
+	case r.State == domain.ActivationFailed:
+		slog.ErrorContext(ctx, "the compensating deactivation failed, the configuration stays on the network", "externalId", r.ExternalID, "reason", r.Reason)
+	default:
+		slog.InfoContext(ctx, "the configuration of a late activation was taken down", "externalId", r.ExternalID)
 	}
 }
