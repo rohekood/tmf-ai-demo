@@ -33,7 +33,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T04:19:13Z",
@@ -59,5 +59,11 @@
       "decision": "The recovery UPDATE is wrapped in a DO block that raises unless exactly one row was rewound (WHERE version = 8 AND dirty, GET DIAGNOSTICS), instead of only saying to check the row count.",
       "rationale": "A check the operator must remember is weaker than one that aborts; psql prints DO on success. Rejected: a bare guarded UPDATE with text saying to check UPDATE 1."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-customer-engagement-api-auth-followups-followups-followups-followups-followups",
+    "pr_number": 1037,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1037",
+    "pushed_at": "2027-01-01T04:19:44Z"
+  }
 }
