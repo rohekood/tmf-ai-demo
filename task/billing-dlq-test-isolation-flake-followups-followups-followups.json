@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from billing-dlq-test-isolation-flake-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #1231 (task billing-dlq-test-isolation-flake-followups-followups).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/billing-invoicing",
+  "depends_on": [
+    "billing-dlq-test-isolation-flake-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "startContainer's worst case is 2 attempts x 3 minutes per container, 12 minutes for Postgres plus RabbitMQ, which exceeds the 9m go test timeout used by the gates: a fully hung start is reported as a package timeout with a goroutine dump rather than the container error. Consider a shorter per-attempt timeout (e.g. 2m) or a deadline shared across both attempts so the container error is what fails the run",
+      "done": false
+    },
+    {
+      "step": "The task decision says container-backed tests could not run locally; the reviewer ran them on 2027-01-01 and they pass. No code change, but the decision record is stale: note in the next related task that the local run is now proven (decisions are append-only, so add a new decision rather than edit)",
+      "done": false
+    },
+    {
+      "step": "isNil in cmd/server/main_test.go uses reflect to detect a nil typed pointer; a second type parameter or a `func() (C, error)` that returns the terminate function would avoid reflection and the extra import",
+      "done": false
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+{
+  "title": "Follow-ups from billing-dlq-test-isolation-flake-followups review",
+  "description": "Non-blocking findings from the review of PR #1094 (task billing-dlq-test-isolation-flake-followups).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/billing-invoicing",
+  "depends_on": [
+    "billing-dlq-test-isolation-flake-followups"
+  ],
+  "checklist": [
+    {
+      "step": "No test detects startServiceWith losing its isolatedBroker call (reviewer mutation: removing it leaves every test able to pass): add a small test that starts the service and asserts brokerURL ends in a per-test vhost and that a second startServiceWith in the same test keeps it, so the isolate-by-default guarantee and the per-test idempotency are pinned",
+      "done": true
+    },
+    {
+      "step": "t.Parallel is only documented as unsafe, not enforced: add a cheap guard (e.g. a package-level in-use flag set by isolatedBroker and cleared on cleanup that fails the test if a second test isolates while one is active) so parallelising TestRun_ fails loudly",
+      "done": true
+    },
+    {
+      "step": "cmd/server tests start RabbitMQ and Postgres in TestMain and fail hard when a container start times out on a loaded host (seen 4 times at load ~85: 'Server startup complete matched 0 times'); consider a longer startup timeout or one retry",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:39:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Container start: timeout raised to 3 minutes for both containers (RabbitMQ waits on the 'Server startup complete' log only) and one retry after terminating the failed container, via a generic startContainer helper.",
+      "rationale": "Both options in the item were cheap and compose; rejected only a longer timeout (a start that errors outright, e.g. runtime error, would still fail the package) and only a retry (a slow start would retry with the same short timeout). The parallel guard is a package flag released on cleanup, taking a testing.TB so a recording fake can test the refusal. Container-backed tests could not run locally (keyring quota error); CI is the test record."
+    }
+  ],
+  "git": {
+    "branch": "task/billing-dlq-test-isolation-flake-followups-followups",
+    "pr_number": 1231,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1231",
+    "pushed_at": "2027-01-01T21:39:49Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T22:12:07Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1231",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Local run with containers (host override, -race -p 1 -count=1): all TestRun_ tests plus TestStartServiceWith_IsolatesByDefault, TestGuardSequential_FailsWhenAnotherTestIsolating and TestStartContainer_RetriesOnce pass; coverage gate services/billing-invoicing 100%; golangci-lint 0 issues, go vet and gofmt clean. Mutations all caught: removing isolatedBroker from startServiceWith, disabling the guard, never releasing the guard, removing the retry. Wait strategy 'Server startup complete' matches the module default (which is a regex, 60s); only the timeout changed. Three items ticked on delivered code and proven by the run."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T22:22:53Z",
+    "verdict": "merge",
+    "notes": "Re-ran with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal: go test -race -p 1 -count=1 ./cmd/server/... ok (182s); coverage-gate.sh go for services/billing-invoicing 100%; golangci-lint 0 issues; board validator clean. Mutation: startContainer returning the first error instead of retrying makes TestStartContainer_RetriesOnce fail; reverted. Diff skimmed: three items met as worded (isolation-by-default test, parallel guard with recording-TB test, 3m timeout plus one retry). Decision entry is append-only with a real timestamp before pushed_at; follow-up task billing-dlq-test-isolation-flake-followups-followups-followups is well formed and records the 12-minute worst case vs the 9m go test timeout."
+  }
+}
