@@ -1,0 +1,19 @@
+{
+  "title": "Close out the service-inventory cancel-queue gitops mirror once the tmf-gitops PR merges",
+  "description": "Follow-up split from gap-025-service-inventory-terminate-on-cancel-followups-followups: the q.service.inventory.cancel topology mirror was MOVED to task/raise-gitops-service-inventory-chart-items.json. This task only waits for that gitops PR to merge and confirms the mirror landed.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/service-inventory",
+  "depends_on": [
+    "raise-gitops-service-inventory-chart-items",
+    "gap-025-service-inventory-terminate-on-cancel-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Confirm the merged tmf-gitops PR carries q.service.inventory.cancel, its .dlx/.dlq and the ex.domain.order binding, and that scripts/check-rabbitmq-gitops-sync.sh is clean against the gitops checkout",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

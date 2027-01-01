@@ -308,6 +308,9 @@ The browser holds the access token and nothing else of the platform's data.
   is by unique keys on the business tables (customer-engagement above), by the stored result
   (account-payment), by `payment_voids` and `cancelled_product_orders` (`service-inventory/000003_cancelled_product_orders.up.sql:5`, `service-ordering/000006_product_order_cancels.up.sql:5`):
   these hold order or saga ids, no customer id.
+  service-inventory's `cancelled_product_orders` and `terminated_service_items` are kept forever by decision
+  (`services/service-inventory/docs/ARCHITECTURE.md` s.1: a dead-letter replay has no horizon), so the
+  retention sweep (`task/real-data-retention-policy.json`) adds no prune for them.
 * **Messages in flight**: `customer.events` and `tmf.events` carry the whole customer entity
   (name, contacts) on `evt.customer.created|updated`; copies wait in consumer queues and in
   dead-letter queues (`q.*.dlq`) until replayed or purged
