@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-credit-referral-review-sla-followups-followups-followups review",
   "description": "Non-blocking findings from the review of gap-025-credit-referral-review-sla-followups-followups-followups (PR #1033, https://github.com/rohekood/tmf-ai-demo/pull/1033).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/pocv, docs",
   "depends_on": [
@@ -17,11 +17,21 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-credit-referral-review-sla-followups-followups-followups-followups",
     "pr_number": 1056,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1056",
     "pushed_at": "2027-01-01T08:29:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T08:45:10Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1056",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: the section bound cuts at any line starting with '#', including deeper sub-headings; tracked in gap-025-credit-referral-review-sla-followups-followups-followups-followups-followups."
+      }
+    ],
+    "notes": "Release-note wording unchanged (word-diff is whitespace only). Real notes SQL still runs in TestReleaseNoteCleanupMatchesMigration000014 (breaking the SQL makes it fail). Mutations: removing the bound fails 'later section block ignored'; cutting at first newline fails 'own block' and 'unterminated'. pocv tests, coverage gate 100%, lint, vet, modules-standalone pass."
   }
 }
