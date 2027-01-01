@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-credit-referral-review-sla-followups-followups review",
   "description": "Non-blocking findings from the review of gap-025-credit-referral-review-sla-followups-followups (PR #1016, https://github.com/rohekood/tmf-ai-demo/pull/1016).",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/pocv, docs",
   "depends_on": [
@@ -23,6 +23,14 @@
     {
       "step": "Document the mixed-version window in services/pocv/docs/ARCHITECTURE.md (and docs/design/04_order_capture_saga.md s.7 if it fits one line): a pod older than PR #1016 still running after 000014 can write a ref-less mark again; the new code classifies its answer as CREDIT_REVIEW_REJECTED (saga still FAILED); state whether the operator re-runs the migration statement after the rollout or the rollout must finish old pods first.",
       "done": true
+    },
+    {
+      "step": "services/pocv/docs/RELEASE_NOTES.md (000014 entry): replace 'Rolling back the image needs no data step' with the correct rollback rule (MIGRATIONS.md s.1: older image fails with 'no migration found for version 14' on a DB at 14; restore the database from backup or give the older image the file).",
+      "done": false
+    },
+    {
+      "step": "Add a runnable copy-paste SQL snippet for the mixed-version re-run (ref-less credit-review-expiry-requested on HELD sagas) to RELEASE_NOTES.md and make ARCHITECTURE.md:140 and 04_order_capture_saga.md:294 refer to it instead of 're-run the migration's UPDATE'.",
+      "done": false
     }
   ],
   "decisions": [
@@ -54,15 +62,22 @@
   "review": {
     "reviewed_at": "2027-01-01T05:13:02Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1033",
-    "verdict": "accepted",
+    "verdict": "needs_work",
     "comments": [
       {
         "summary": "Non-blocking: the release note for 000014 says 'Rolling back the image needs no data step', but MIGRATIONS.md s.1 says a database above the newest embedded migration fails to start ('no migration found for version 14'), so an image rollback past 000014 needs the database restored. Reword."
       },
       {
         "summary": "Non-blocking: the mixed-version window doc tells the operator to 're-run the migration's UPDATE' but migrations run only once; give the statement as a copy-paste snippet in a runbook or the release note."
+      },
+      {
+        "summary": "pr-decision override (blocking): services/pocv/docs/RELEASE_NOTES.md (new in this PR) says 'Rolling back the image needs no data step'. Wrong per docs/architecture/MIGRATIONS.md s.1: an older image on a database at version 14 fails to start with 'no migration found for version 14'. Operator-facing rollback instruction of this PR's own deliverable must be correct here; reword (rollback past 000014 needs the database restored from backup, or the older image must carry the 000014 files)."
+      },
+      {
+        "summary": "pr-decision override (blocking): RELEASE_NOTES.md, services/pocv/docs/ARCHITECTURE.md:140 and docs/design/04_order_capture_saga.md:294 tell the operator to 're-run the migration's UPDATE', but a migration runs once; no runnable statement is given. Add a copy-paste SQL snippet (HELD sagas with a ref-less credit-review-expiry-requested mark, same statement as 000014.up.sql) to the release note and point the two docs to it."
       }
     ],
-    "notes": "Round 2. Blocking findings of round 1 resolved: services/pocv/docs/RELEASE_NOTES.md created (same header and bold-lead format as party-management's, states the no-op down per MIGRATIONS.md s.4), mixed-version window documented in services/pocv/docs/ARCHITECTURE.md and docs/design/04_order_capture_saga.md s.7 (pocv's own design doc). Verified the no-both-marks claim: the only writer of credit-review-expiry-requested is TimeoutMonitor.review under GetForUpdate, reached only when reviewAction finds no expiry-requested entry (hasHistoryEvent ignores the ref); resent and stuck are written only from expiryFollowUp, which runs only once a mark exists; no other writer in services/pocv (grep). So migration 000014 loses no ref'd entry. pocv tests (all packages, -race -p 1), coverage gate 100%, golangci-lint, go vet, check-modules-standalone pass; all CI jobs passed, CI summary job stayed queued (no steps ran) at review time."
-  }
+    "notes": "Round 2. Blocking findings of round 1 resolved: services/pocv/docs/RELEASE_NOTES.md created (same header and bold-lead format as party-management's, states the no-op down per MIGRATIONS.md s.4), mixed-version window documented in services/pocv/docs/ARCHITECTURE.md and docs/design/04_order_capture_saga.md s.7 (pocv's own design doc). Verified the no-both-marks claim: the only writer of credit-review-expiry-requested is TimeoutMonitor.review under GetForUpdate, reached only when reviewAction finds no expiry-requested entry (hasHistoryEvent ignores the ref); resent and stuck are written only from expiryFollowUp, which runs only once a mark exists; no other writer in services/pocv (grep). So migration 000014 loses no ref'd entry. pocv tests (all packages, -race -p 1), coverage gate 100%, golangci-lint, go vet, check-modules-standalone pass; all CI jobs passed, CI summary job stayed queued (no steps ran) at review time. PR-decision round: overridden to needs_work. The two findings the review filed as non-blocking are wrong/unrunnable operator instructions in documents this PR creates, so they are fixed here; the follow-up task file was removed and its items pulled in. Migration analysis confirmed: the only writer of credit-review-expiry-requested is TimeoutMonitor.review (review_sla.go:302)."
+  },
+  "stage": "needs_work"
 }
