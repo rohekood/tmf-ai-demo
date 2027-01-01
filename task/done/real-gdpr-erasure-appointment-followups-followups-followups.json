@@ -59,5 +59,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "CI green at d17d453f (Go services/appointment with the 100% gate). Citation checker ok (253). Mutations killed: margin reverted to a constant (TheCancelMarginFollowsTheWorkforceTimeout fails), >= relaxed to > in readWorkforceConfig (TheTimeoutMustFitTheMessageTimeout fails). No migrations. No other task's checklist edited. Non-blocking findings tracked in real-gdpr-erasure-appointment-followups-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T20:20:15Z",
+    "verdict": "merge",
+    "notes": "Read full diff: cancel margin derived from APPOINTMENT_WFM_TIMEOUT via WithWorkforceTimeout wired in main; readWorkforceConfig refuses timeout+1s >= 30s message timeout; runbook paragraph and outbox-retention note read and consistent with tests; wfm.md citation main.go:195 is the usecase.New line. Re-ran golangci-lint (0 issues), check-external-doc-citations (253 ok), check-modules-standalone (ok), validate-task-board (clean), appointment usecase tests (pass). cmd/server tests cannot run here (testcontainers keyring quota); CI green at d17d453f is the record. diff d17d453f..HEAD is task JSON only; no other task checklist edited. Note: runbook cites docs/ERASURE_RUNBOOK.md (repo root, exists); the follow-up task tracks a pointer in section 3."
   }
 }
