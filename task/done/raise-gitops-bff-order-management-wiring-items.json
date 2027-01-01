@@ -58,5 +58,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after round 1: all four parent items are MOVED with the original text verbatim (ticked as hand-off, decisions appended, none edited); the follow-up carries items 1-4 verbatim and unticked (reviewer removed a trailing period added to follow-up items 2 and 3); corrections (bff-secrets, dev network policy via tmf.yaml, order:create:any in enable-order-management) are separate unticked items. Verified on tmf-gitops origin/main 7cc7792: tmf-platform.yaml has bff-secrets and no bff.env.orderManagement; network-policies/tmf.yaml and rabbitmq dir exist; task/enable-order-management.json lists only order:read:any and order:cancel:any, and its BFF wiring item is open. BFF needs order:create:any at services/self-service/bff/cmd/server/main.go:65; owner-auth0-bff-m2m-order-create-any exists. Diff is only this task's two files; no duplicate gitops task or PR. Board-only, no CI wait."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:23:38Z",
+    "verdict": "merge",
+    "notes": "Re-checked after rework round 1. All four parent items equal origin/main wording with only the MOVED prefix; ticks are hand-off per board practice. Follow-up carries items 1-4 verbatim and unticked (item 1 no longer claimed as delivered), with corrections as separate unticked items, including enable-order-management gaining order:create:any; owner-auth0-bff-m2m-order-create-any exists. Decisions are append-only against earlier branch commits. Checked on tmf-gitops origin/main 11f95f6: no bff.env.orderManagement in tmf-platform.yaml, bff-secrets is the dev Secret, enable-order-management lists only read:any and cancel:any. tmf-ai-demo main.go:65 has orderManagementTerminateScope=order:create:any. Diff is only this task's files; validate-task-board passes."
   }
 }
