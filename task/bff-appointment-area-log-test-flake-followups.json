@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T13:07:51Z",
@@ -21,5 +21,11 @@
       "decision": "Close the only item without editing any other task file: the race task (PR #1044) already re-reproduced the race, recorded the exact command and root cause in its decision, and fixed it. Re-ran go test -race -p 1 -count=1 on services/self-service/bff ./internal/transport/rabbitmq: ok (62.9s).",
       "rationale": "The item only asked that the reproduction be recorded when the race task starts; that is done, so editing its (closed) checklist would be redundant and breaks the no-edit-other-task rule. Rejected adding new code: nothing left to change."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/bff-appointment-area-log-test-flake-followups",
+    "pr_number": 1093,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1093",
+    "pushed_at": "2027-01-01T13:08:21Z"
+  }
 }
