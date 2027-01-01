@@ -59,5 +59,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Board-only. Verified on tmf-gitops origin/main (ad359f5): task/enable-order-management.json (PR #31, edcf83f) carries the q.order.management bindings for cmd.order.management.hold and .review with dlx/dlq (RabbitMQ step), the README operator step for scripts/review-held-order.sh, and the offline check-rabbitmq-gitops-sync step. Item 3 is satisfied by #31: the item asks for the tmf-gitops PR that carries these items, which is merged; cluster manifests are tracked on enable-order-management, not here. Stale PR body (said item 3 open) fixed with gh pr edit. Task board validated. Code tests not applicable (no code changed); CI green."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T17:05:36Z",
+    "verdict": "merge",
+    "notes": "Board-only diff (git diff origin/main...HEAD touches only this task file; no other checklist edited). Read tmf-gitops origin/main task/enable-order-management.json (read only): RabbitMQ step carries q.order.management hold/review bindings, README step carries the review-held-order.sh operator instructions; PR #31 merged. Item 3 accepted as the PR raising the items. validate-task-board: no violations. No code changed, so tests/coverage/smoke not applicable."
   }
 }
