@@ -29,5 +29,11 @@
       "decision": "Item 1 documented on isolatedBroker (not parallel-safe, brokerURL global) rather than threading the URL through startServiceWith; item 2 done by calling isolatedBroker from startServiceWith, made idempotent per test.",
       "rationale": "Passing the URL explicitly would need the newPublisher stand-in and envWith reworked (larger change, no parallelism wanted now). Rejected isolating only in startServiceOn since startServiceWith is the common path. Idempotency keeps explicit earlier calls and restarts on one vhost; the three explicit calls were removed as redundant."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/billing-dlq-test-isolation-flake-followups",
+    "pr_number": 1094,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1094",
+    "pushed_at": "2027-01-01T13:13:01Z"
+  }
 }
