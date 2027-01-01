@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from bff-payment-method-refusal-echo-test-flake-followups review",
+  "description": "Non-blocking findings from the review of PR #1102 (task bff-payment-method-refusal-echo-test-flake-followups).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/self-service/bff",
+  "depends_on": [
+    "bff-payment-method-refusal-echo-test-flake-followups"
+  ],
+  "checklist": [
+    {
+      "step": "integration_test.go declareDebugExchanges: register the exchange-delete t.Cleanup before the declare loop, so a t.Fatalf partway through (e.g. PRECONDITION_FAILED) still deletes the exchanges already declared",
+      "done": false
+    },
+    {
+      "step": "integration_test.go declareDebugExchanges cleanup: stop ignoring ExchangeDelete errors (report them with t.Errorf/t.Logf, or delete on a fresh channel) so a closed or broken channel does not silently leave exchanges on the shared broker",
+      "done": false
+    }
+  ]
+}
