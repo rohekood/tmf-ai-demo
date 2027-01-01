@@ -1,7 +1,7 @@
 {
   "title": "Geographic Address: count legacy sealed-id reads (first step of retiring the codec)",
   "description": "gap-025-geo-address-persistence replaced the sealed address token with random register ids but still opens old sealed tokens on read (domain.IDCodec, GEO_ADDRESS_ID_KEY, registered on first read). Once no client uses a sealed id (check the access logs or add a counter of legacy reads first; decide the observation window), remove domain/idcodec.go, the legacy argument of usecase.New, GEO_ADDRESS_ID_KEY from main.go, compose and the docs, and the superseded task gap-025-geo-address-id-version-nonce-bump if still open. Scope after the split (see decisions): this task ships the legacy read counter; the removal is gap-025-geo-address-legacy-id-remove, which depends on this task and on the observation window.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/geo-address",
   "depends_on": [
@@ -50,11 +50,23 @@
       "rationale": "The owner's rule is that items moved to another task keep their text with explicit MOVED wording and are never deleted or reworded smaller. The two original items that need the observation window or the removal are kept verbatim with 'MOVED to gap-025-geo-address-legacy-id-remove' and ticked as moved (the destination task carries them unticked); the delivered items stay ticked. Rejected: leaving the narrowed 'counter only' list, which hid the moved scope."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-geo-address-legacy-id-retire",
     "pr_number": 1139,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1139",
     "pushed_at": "2027-01-01T16:06:42Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T19:06:31Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1139",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: ticked run-checks item has a parenthetical appended to its original text; tracked in gap-025-geo-address-legacy-id-retire-followups",
+        "file": "task/gap-025-geo-address-legacy-id-retire.json",
+        "line": 28
+      }
+    ],
+    "notes": "Counter: one fixed slog.Info after a successful Decode and before Register; register ids, unknown ids and undecodable tokens are not counted; test asserts exactly one line, no address or id in output, and no count for register/unknown ids. Restored items 2 and 3 keep the original text verbatim after the MOVED prefix; the remove task carries the observation and removal items unticked (reworded, same scope) and depends_on the parent. gis.md citations 58/121/128/133/146 match the code and check-external-doc-citations.sh passes (253). Diff touches only this task and the new remove task. CI Go (services/geo-address) ran the coverage gate at head 36c243a0 (Coverage gate passed 100%, race)."
   }
 }
