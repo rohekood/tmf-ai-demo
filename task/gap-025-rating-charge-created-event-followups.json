@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-rating-charge-created-event review",
   "description": "Non-blocking findings from the review of PR #1040 (https://github.com/rohekood/tmf-ai-demo/pull/1040), parent task gap-025-rating-charge-created-event.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/rating",
   "depends_on": [
@@ -31,6 +31,10 @@
     {
       "step": "billingAccount.id in Rating's API, its event and billing-invoicing is the customer id, while Account Payment's TMF666 billingAccount has its own uuid id (and href /accountManagement/v4/billingAccount/<id>, relatedParty customer). Decide with Account Payment whether the charge should carry the real account id plus href once Rating can resolve it; until then keep the convention (documented in billing.json) and re-check when billing-invoicing starts consuming the event (MOVED to gap-025-rating-billing-account-id-tmf666; the TMF decision and the interim convention are documented in services/rating/docs/ARCHITECTURE.md)",
       "done": true
+    },
+    {
+      "step": "docs/interfaces/billing.json (evt.billing.charge.created description) says the outbox row's retention and erasure scrub are tracked in gap-025-rating-charge-created-event-followups; that item moved to gap-025-rating-outbox-personal-data-row in this PR, so point the text there (the PR created the stale pointer); keep TestChargeCreatedPayloadMatchesTheInterfaceDocument green",
+      "done": false
     }
   ],
   "decisions": [
@@ -62,7 +66,7 @@
   "review": {
     "reviewed_at": "2027-01-01T08:59:34Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1058",
-    "verdict": "accepted",
+    "verdict": "needs_work",
     "comments": [
       {
         "summary": "Tests (race, by package), coverage gate (services/rating 100%), golangci-lint, go vet, check-modules-standalone pass. Payload test passes at -count=20 -race. Mutations caught: @type, @referredType, isBilled true, Money fraction digits, href constant, tax rate digits, currency unit (each fails the payload test; all but the two digit-format ones also fail the API-alignment test)."
@@ -72,8 +76,12 @@
       },
       {
         "summary": "Non-blocking finding tracked in gap-025-rating-charge-created-event-followups-followups: docs/interfaces/billing.json still points at this task for the outbox retention and erasure scrub, which moved to gap-025-rating-outbox-personal-data-row."
+      },
+      {
+        "summary": "pr-decision: the review's non-blocking finding (stale task pointer in docs/interfaces/billing.json evt.billing.charge.created description) is pulled into this PR: this PR moved the retention/erasure-scrub item to gap-025-rating-outbox-personal-data-row, so the pointer it left in a contract doc is one its own change made false; fixing it here is a one-line edit and a follow-up task for it would only chase this PR's own change. Follow-up task file gap-025-rating-charge-created-event-followups-followups removed."
       }
     ],
-    "notes": "No visible surface (event payload, tests and docs only), so no smoke run."
-  }
+    "notes": "No visible surface (event payload, tests and docs only), so no smoke run. pr-decision override: accept withdrawn for the stale task pointer in billing.json; rest of the review (payload test, alignment test, MOVED items with decisions and existing targets) looked sound on the diff skim."
+  },
+  "stage": "needs_work"
 }
