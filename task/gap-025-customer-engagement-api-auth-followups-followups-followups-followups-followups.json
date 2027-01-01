@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-customer-engagement-api-auth-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of gap-025-customer-engagement-api-auth-followups-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1014), all about services/customer-engagement/docs/ARCHITECTURE.md section 8.1.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/customer-engagement",
   "depends_on": [
@@ -31,6 +31,10 @@
     {
       "step": "8.1 failing-path bullet is one very long paragraph with a 100+ character line in the 000008 header comment: split the runbook into numbered steps (find, fix script, recovery, restart) for readability [Done: numbered steps 1-6 in section 8.1. The 000008 header comment line was NOT wrapped: docs/architecture/MIGRATIONS.md s.2 makes a merged migration immutable (its only exception is fixture data), and golang-migrate does not checksum, so an edit would diverge silently between databases that ran it and new ones. See decisions.]",
       "done": true
+    },
+    {
+      "step": "Pin the fix script's final 'balance = ledger sum' check (ARCHITECTURE.md 8.1 step 4) with a test: mutating it to IF false THEN currently passes every TestRunbook81_* test (verified). Add a case that makes it fail, e.g. a test-only BEFORE UPDATE trigger on loyalty_accounts that adds 1 to NEW.balance (simulating a write step 3 did not account for), expect the script to abort with 'balance' in the error and nothing changed; re-run the mutation and show it is now caught. Or, if kept untestable, remove the check and reword the doc (the 'or when the final check fails' sentence and step 4 comment) to say step 3 is the guarantee",
+      "done": false
     }
   ],
   "decisions": [
@@ -68,8 +72,15 @@
   "review": {
     "reviewed_at": "2027-01-01T04:49:29Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1037",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Tests, coverage 100%, lint, vet, standalone modules and CI green; :end_cmd unset verified with psql (syntax error, nothing commits); mutations of the guards caught except the final balance=ledger check. 3 non-blocking follow-ups filed in gap-025-customer-engagement-api-auth-followups-followups-followups-followups-followups-followups."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "pr-decision: the script's final 'balance = ledger sum' check (ARCHITECTURE.md section 8.1 step 4) is new in this PR, is described in the doc as aborting the script, and no test pins it (mutation to IF false THEN passes all TestRunbook81_*). A cheap test exists (test-only trigger on loyalty_accounts). Fixing here, not as a follow-up.",
+        "file": "services/customer-engagement/docs/ARCHITECTURE.md",
+        "line": 713
+      }
+    ],
+    "notes": "Overridden by pr-decision: tests, coverage 100%, lint, vet and standalone modules re-run and pass; ExpirePoints poison-lot path confirmed pre-existing (only Redeem lowers remaining; Expire and Reverse zero it) and item 6 tick honest. Overridden only because the runbook's own safety assertion is untested in a PR whose point is a tested runbook. Follow-up items 1 and 3 remain in the follow-up task."
+  },
+  "stage": "needs_work"
 }

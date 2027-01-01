@@ -13,10 +13,6 @@
       "done": false
     },
     {
-      "step": "TestRunbook81_FixScriptAndRecovery does not pin the fix script's final check 'balance = ledger sum': mutating it to IF false THEN passes all TestRunbook81_* tests (step 3 recomputes the balance so it cannot fail naturally). Add a case that makes it fail (for example a second loyalty_accounts row that step 3 cannot reach, or a direct corruption between steps) so the check is proven, or remove the dead check and say step 3 is the guarantee",
-      "done": false
-    },
-    {
       "step": "runbookBlocks (runbook_8_1_test.go) takes the two sql blocks by position (blocks[0] the fix script, blocks[1] the recovery) and requires exactly 2 in section 8.1: a third sql block added for another purpose fails the test loudly with a misleading message. Select the blocks by content (the one containing ':end_cmd;' and the one containing 'schema_migrations') and require each exactly once, so documentation blocks can be added",
       "done": false
     }
