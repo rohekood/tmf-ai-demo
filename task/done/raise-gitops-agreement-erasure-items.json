@@ -1,7 +1,7 @@
 {
   "title": "Raise tmf-gitops items for agreement GDPR erasure (ERASURE_REF_KEY, erasure queue)",
   "description": "Split from real-gdpr-erasure-agreement (tmf-gitops work is on hold, so nothing was changed there). agreement chart 0.2.0 fails closed without ERASURE_REF_KEY (env.erasure: key ERASURE_REF_KEY of tmf-secrets, the same value in every service; docs/PRODUCTION_SECRETS.md, delivered through SOPS in rainoko/enercon-gitops, never kubectl create) unless env.appEnv is a development value. The queue q.agreement.customer.erasure (bound to customer.events with evt.customer.deleted) with its dead-letter exchange q.agreement.customer.erasure.dlx and DLQ q.agreement.customer.erasure.dlq is already in scripts/rabbitmq/definitions.json and must be in the gitops RabbitMQ sync (scripts/check-rabbitmq-gitops-sync.sh); the DLQ depth alert must cover it. The pod now publishes evt.privacy.customer.erased on privacy.events, so its broker user needs publish rights on that exchange, and its networkPolicy egress to the broker already covers it. ERASURE_EXPECTED_SERVICES of customer-management must list agreement once the service is deployed.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "tmf-gitops",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T21:10:32Z",
@@ -35,5 +34,12 @@
     "pr_number": 1180,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1180",
     "pushed_at": "2027-01-01T21:10:55Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:11:57Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1180",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only. Items verbatim plus MOVED prefix; follow-up carries all three unticked; decision claims verified on tmf-gitops main 3bcb3d6 (no agreement in tmf-platform.yaml or rabbitmq dir; expectedServices lists only shopping-cart; enable-agreement carries all three; rabbitmq-queue-metrics-dlq-alerts covers DLQs) and erase.go keys the confirmation by customerID per ERASURE_RUNBOOK 8.1. Validator clean. No non-blocking findings."
   }
 }
