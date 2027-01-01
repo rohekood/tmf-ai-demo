@@ -4,7 +4,15 @@ import { rowName } from '../rowName';
 
 export type PartyType = 'Individual' | 'Organization';
 
-export type PartyStatus = 'Initialized' | 'Active' | 'Inactive' | 'Deleted' | 'DeletionPending';
+// The statuses party-management accepts (its domain.CheckStatusTransition): the TMF632 values
+// (Initialized, Validated, Deceased for individuals, Closed for organizations) plus the project's
+// Active, DeletionPending and Deleted. There is no 'Inactive': party-management answers it with 422.
+// The list filter (?status=) also accepts the TMF632 lower-case spelling.
+export const PARTY_STATUSES = [
+    'Initialized', 'Validated', 'Active', 'Deceased', 'Closed', 'DeletionPending', 'Deleted',
+] as const;
+
+export type PartyStatus = typeof PARTY_STATUSES[number];
 
 export interface ContactMedium {
     id: string;
