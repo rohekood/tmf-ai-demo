@@ -1,0 +1,57 @@
+{
+  "title": "Follow-ups from raise-gitops-service-inventory-chart-items: gitops manifests and corrections",
+  "description": "Follow-up of raise-gitops-service-inventory-chart-items. Items 2-5 of that task are carried here verbatim and unticked: the tmf-gitops board has the task enable-service-inventory (tmf-gitops PR #31) but no service-inventory manifests are on tmf-gitops main (checked at 11f95f6, 2027-01-01), and enable-service-inventory depends on enable-service-catalog (open tmf-gitops PR #33). The last items are corrections to the carried items (see the parent's decisions): they are separate and the carried items are not reworded. Close this task when the tmf-gitops PR of enable-service-inventory is merged.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "raise-gitops-service-inventory-chart-items"
+  ],
+  "checklist": [
+    {
+      "step": "Same tmf-gitops task: the RabbitMQ topology as in scripts/rabbitmq/definitions.json: fanout exchange q.service.inventory.dlx, queue q.service.inventory (x-dead-letter-exchange q.service.inventory.dlx) and queue q.service.inventory.dlq, bindings ex.domain.service -> q.service.inventory for evt.service.order.state.changed and q.service.inventory.dlx -> q.service.inventory.dlq; the same shape for q.service.inventory.cancel (ex.domain.order, evt.order.management.cancelled) with its q.service.inventory.cancel.dlx fanout exchange and .dlq queue; set RABBITMQ_PASSIVE_DECLARE=true under service-inventory.env.extra; run scripts/check-rabbitmq-gitops-sync.sh against the gitops checkout and make it clean",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: service-inventory.enabled=true in clusters/dev/release/apps/tmf-platform.yaml with service-inventory.env.authIssuerUrl and authAudience (the umbrella refuses to render without them), env.appEnv and optionally env.customerIdClaimKey; Auth0 scopes service:read (with the customer claim in customer tokens) and service:read:any granted to the operators' role",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task, when networkPolicy is enabled in the cluster: pin networkPolicy.egress.postgres.to and rabbitmq.to (ipBlock) and list any HTTP caller under service-inventory.networkPolicy.ingress.from. No ingress or route for service-inventory",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    },
+    {
+      "step": "Correction to the carried items: in the dev cluster the Secret is service-inventory-secrets (SOPS in rainoko/enercon-gitops, env.secretName service-inventory-secrets), not tmf-secrets, with SERVICE_INVENTORY_DB_URL and RABBITMQ_URL",
+      "done": false
+    },
+    {
+      "step": "Correction to the carried items: service-inventory does need ERASURE_REF_KEY (services/service-inventory/cmd/server/main.go, erasure.LoadConsumerKeys): take it from the existing Secret customer-management-erasure (env.erasure.secretName) and set a non-development env.appEnv, once real-gdpr-erasure-service-inventory-followups wires it in the chart",
+      "done": false
+    },
+    {
+      "step": "Correction to the carried items: the erasure queue q.service-inventory.customer.erasure (with its .dlx fanout exchange and .dlq queue, bindings customer.events evt.customer.deleted) belongs to the RabbitMQ topology too, once real-gdpr-erasure-service-inventory-followups adds it to scripts/rabbitmq/definitions.json; the sync check must be clean for it as well",
+      "done": false
+    },
+    {
+      "step": "Correction to the carried items: in dev the chart networkPolicy values stay off; the equivalent is the pod in the allow-rabbitmq-egress and allow-postgres-egress lists plus public HTTPS 443 egress (Auth0 JWKS) in clusters/dev/release/infra/network-policies/tmf.yaml (tmf-gitops enable-service-inventory)",
+      "done": false
+    },
+    {
+      "step": "Correction to the carried items: a release image exists (git tag service-inventory-v1.0.0, .github/workflows/service-inventory-ci.yml), so the image precondition in enable-service-inventory that says there is no tag is stale; the check is that ghcr.io/rohekood/service-inventory has a service-inventory-v* image",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:25:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 2-5 of the parent are carried verbatim and unticked; corrections are separate items.",
+      "rationale": "docs/TASK_BOARD_CONVENTIONS.md (MOVED): the receiving task carries the item with its full original scope; rewording a carried item smaller or differently is forbidden, so the wrong Secret name, the erasure key, the dev network-policy route and the stale image precondition are separate items."
+    }
+  ]
+}
