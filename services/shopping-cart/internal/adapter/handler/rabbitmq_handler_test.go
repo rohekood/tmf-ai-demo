@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"testing"
 
 	"tmf/pkg/contract"
@@ -339,6 +340,22 @@ func TestCartHandler_HandleAddItem_Customer(t *testing.T) {
 
 		require.NoError(t, err)
 		uc.AssertExpectations(t)
+	})
+
+	t.Run("the add is logged by cart id only, never the customer id", func(t *testing.T) {
+		var buf bytes.Buffer
+		old := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+		defer slog.SetDefault(old)
+		uc := new(MockManageItemsUseCase)
+		uc.On("AddItem", ctx, "cart-1", customerID, "offering-1", "", 1).Return(nil)
+		h := handler.NewCartHandler(uc, new(MockUpdatePriceUseCase), new(MockSyncCatalogUseCase), new(MockCartRepository), new(MockPublisher))
+
+		require.NoError(t, h.HandleAddItem(ctx, []byte(`{"cartId":"cart-1","customerId":"`+customerID+`","offeringId":"offering-1","quantity":1}`)))
+
+		assert.Contains(t, buf.String(), "Adding item to cart")
+		assert.Contains(t, buf.String(), "cart-1")
+		assert.NotContains(t, buf.String(), customerID)
 	})
 
 	t.Run("a customerId that is not a uuid is dead-lettered, nothing is added", func(t *testing.T) {
