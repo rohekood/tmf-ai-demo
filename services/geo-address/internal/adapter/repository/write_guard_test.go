@@ -63,6 +63,25 @@ func TestWrites_AreAuditedWithTheContextUserNeverTheDatabaseLogin(t *testing.T) 
 			}
 			return err
 		},
+		"prune validations and checks": func(ctx context.Context) error {
+			if _, err := recs.SaveValidation(ctx, domain.Validation{State: "done", Result: "fail", Date: t0, Submitted: berlin}); err != nil {
+				return err
+			}
+			if _, err := recs.SaveCheck(ctx, checkOf(t0, qualified("CFS_HSI"))); err != nil {
+				return err
+			}
+			if err := db.Exec(`UPDATE address_validations SET validation_date = now() - interval '3 years'; UPDATE service_qualification_checks SET effective_date = now() - interval '3 years'`).Error; err != nil {
+				return err
+			}
+			if err := db.Exec(`TRUNCATE audit.logged_actions`).Error; err != nil {
+				return err
+			}
+			n, err := recs.Prune(ctx)
+			if err == nil && n < 2 {
+				err = errors.New("the prune deleted nothing")
+			}
+			return err
+		},
 		"save validation": func(ctx context.Context) error {
 			_, err := recs.SaveValidation(ctx, domain.Validation{State: "done", Result: "fail", Date: t0, Submitted: berlin})
 			return err

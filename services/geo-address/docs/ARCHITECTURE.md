@@ -165,10 +165,9 @@ validations and checks.
   longer links a deleted address to a validation's `address_id`. The test
   `TestAuditWhitelistCoversTheNonPersonalColumns` fails when a column is added to `addresses`
   without a decision here.
-* **Not here**: removal of one address by id on request, and the retention of the stored
-  `address_validations` and `service_qualification_items` (typed addresses), belong to
-  `real-gdpr-erasure-geo-address`; it reuses this redaction (`audit.redact_subject`).
-  `docs/architecture/PERSONAL_DATA.md` 3.8 is updated by a follow-up
+* **Not here**: removal of one address by id on request belongs to `real-gdpr-erasure-geo-address`;
+  it reuses this redaction (`audit.redact_subject`). The retention of the stored validations and
+  checks is below, in section 1b. `docs/architecture/PERSONAL_DATA.md` 3.8 is updated by a follow-up
   (`gap-025-geo-address-register-retention-followups`).
 
 ## 1b. Stored validations and checks (`internal/adapter/repository/records.go`)
@@ -182,7 +181,8 @@ stored: it keeps answering from the footprint and gazetteer alone, and its reply
   by `position`: item id, specification id, role, address, result, zone, technology, reason code
   and label; `ON DELETE CASCADE` from the check). Address columns are `text`, not `varchar(200)`:
   an address that failed validation for being too long is stored too. Indexes serve the listing
-  (`effective_date DESC, id`) and the filter (`specification_id, result, check_id`). All three
+  (`effective_date DESC, id`), the filter (`specification_id, result, check_id`) and the pruner
+  (`address_validations (validation_date)`, migration 000010; the listing index serves the checks). All three
   tables have the audit trigger; writes run in a transaction that sets `app.current_user` as for
   the register.
 * **Ids**: random version-4 UUIDs (`domain.NewResourceID`), issued by the store, as for addresses:
@@ -203,12 +203,94 @@ stored: it keeps answering from the footprint and gazetteer alone, and its reply
   loader and admin API for a handful of rows) and asking the catalog service at check time (a
   runtime dependency for a feasibility answer). The invalid and out-of-footprint reasons win over
   `TECHNOLOGY_UNAVAILABLE`.
-* **Retention (decision)**: stored checks and validations hold addresses (personal data) and are
-  kept **until `real-gdpr-erasure-geo-address` gives them a retention** (the register's is
-  decided, see "Retention of the register"; it owns these tables and their `audit.logged_actions`
-  copies; the schema is ready for it: no foreign key from validations to the register, so
-  expiring register rows never touches a validation, and checks cascade to their items). Until
-  then they only grow. Nothing is logged about them: GORM's
+* **Retention (`gap-025-geo-address-stored-checks-followups`)**: stored validations and checks
+  hold addresses (personal data) and grow with every unauthenticated POST, so they expire under
+  **the same setting as the register, `GEO_ADDRESS_RETENTION_DAYS`** (default 365, 7 to 3650; TMF645
+  and TMF673 set no period, and whether 365 is right is the owner's open question on
+  `gap-025-geo-address-retention-default`; no second business value is invented). They age from the
+  moment they were made (`validation_date`, `effective_date`): an answer is a record, it is not
+  "seen" again by a GET, unlike a register address. The job that prunes the register
+  (`usecase.PruneRegister`, same interval and replicas) has a second step, `Records.Prune`
+  (`repository/records_prune.go`): per table, batches of 200 of `DELETE ... WHERE id IN (SELECT ...
+  ORDER BY date LIMIT n FOR UPDATE SKIP LOCKED) RETURNING id`, validations first and then checks
+  (the items of a check go with it by `ON DELETE CASCADE`), and in the same transaction
+  `audit.redact_subjects(ids, tombstones)` as `system.geo-address`. A failed redaction rolls the
+  batch back, so a record whose audit copies could not be redacted is not deleted; a failed step is
+  logged and does not stop the next. Validations have no foreign key to the register, so the two
+  expire independently: a validation outlives the address it names or the other way round, and
+  `address_id` of a deleted address is simply not served again (a `GET` of the validation still
+  returns what was answered). Like `Find` of the register, a `GET` by id of an expired
+  validation or check is **404 at once** (`FindValidation` and `FindCheck` select only rows made
+  within the period, the TMF error shape of the register's 404), whether or not the job has deleted
+  the row yet: TMF645 and TMF673 treat a deleted resource as not found on `GET` by id, and the
+  record is, for the client, deleted once its retention ends. Age is measured exactly as `Prune`
+  measures it: from `validation_date` / `effective_date`, against the database clock (`now()`),
+  with the same period (`WithRecordsRetention`); a record a minute inside the period is served, one
+  a minute outside is not (`TestExpiredValidationAndCheckAreUnknownBeforeThePrunerRuns`, and end to
+  end `TestRun_ExpiredAddressAnswers404AndIsPruned`). The age filter is on the by-id reads only (one
+  row): **the list route is unchanged** and still counts and pages the rows the job has not yet
+  deleted (at most one interval, plus the time the job needs after a long outage).
+* **Erasure path of the stored records**: the pruner **is** the erasure path, and the audit copies
+  are treated as for the register (`docs/architecture/PERSONAL_DATA.md` 4.6 and 4.8: the data is
+  erased, its `audit.logged_actions` copies are **redacted in place, never deleted**). Migration
+  000010 extends the whitelist of `audit.redact_subject` and `audit.redact_subjects` to three
+  tables: a validation and a check are found by their `id`, an item by its `check_id` (the check's
+  id), so the INSERT, any UPDATE and the DELETE copies of a validation, a check and every item
+  (the cascaded item deletes are audited too) are redacted by the one id. **Kept**: the id (as the
+  tombstone `erased-<uuid>`), `state`, `result`, the dates, `provide_alternative`, an item's
+  `position` and `reason_code`, and the timestamps. **Dropped**: street, number, city, zip,
+  country, `failures`, `missing`, `alternatives`, `address_id` (it would keep a link to a register
+  address), an item's `item_id`, `role` and `specification_id` (free text the client chose),
+  `zone_id` and `technology` (they place the address) and `reason_label`. `query` is nulled, user,
+  time and action stay. `TestAuditWhitelistCoversTheColumnsOfTheStoredRecords` fails when a column
+  is added without a decision here, and `TestMigration000010IsTheKitsTemplate` pins the file to the
+  kit's rendering. Erasing **one** record or one person on request (the register and these tables
+  have no customer column, so there is no "by customer") stays with `real-gdpr-erasure-geo-address`;
+  it deletes by id and calls `audit.redact_subjects` with the same whitelist. Cost note: each batch
+  scans `audit.logged_actions` once (no index, see 000009), so the first run after a long period
+  without pruning takes one scan per 200 records and a busy table; the hourly job is then small.
+* **Control characters**: a NUL (U+0000) in a submitted address made Postgres refuse the text
+  (SQLSTATE 22021) and the POST answered 500. Any control character (Unicode Cc: NUL, newline,
+  tab, DEL, C1) in an address field (`streetName`, `streetNr`, `city`, `postcode`, `country`) of
+  `geographicAddressValidation` and `checkServiceQualification`, in an item's `id`, `role` or
+  `serviceSpecification.id`, and in the list's `serviceSpecification.id` filter is a **400** in the
+  TMF error shape (`code` "400", `reason` "Bad Request", `message` naming the field, never the
+  value: `submittedGeographicAddress.city must not contain control characters`), before anything
+  is looked up or stored. Rejected: stripping them in `Normalize` (the answer would echo an
+  address the client did not send, and two different inputs would register as one). The geography
+  query over RabbitMQ has no 400: `domain.Validate` reports the field as invalid (`contains a
+  control character`), so such a message gets an "invalid address" reply and is not retried for
+  ever as a lookup error. Ids in the path need no check: a malformed one is a 404 without a query.
+* **List cost (decision, measured)**. `X-Total-Count` is an exact `count(*)` of the matching
+  checks and the filter index `(specification_id, result, check_id)` cannot serve a
+  `qualificationResult`-only filter. Measured on Postgres 15 with generated data (checks with 1 to
+  3 items, 5 specifications, 90% qualified), best of 5, ms:
+
+  | checks (items) | count, no filter | count, spec | count, result only | count, result only, capped at 10 001 | page (LIMIT 20) |
+  |---|---|---|---|---|---|
+  | 100 000 (200 000) | 6 | 29 | 41 to 69 | 23 to 35 | under 1 |
+  | 400 000 (800 000) | 27 | 107 | 96 to 182 | 22 to 108 | under 1 |
+
+  An index `(result, check_id)` was tried: at 100 000 checks it halved the count of the rare value
+  (41 to 22 ms) and did nothing for the common one (69 ms: most of the table matches, so the plan
+  is a hash semi join either way). Capping the count at 10 001 does not help the filters that
+  match little (the scan must still find the matches). **Decision: no cap, no estimate and no new
+  index now.** Why: the count stays exact, as TMF630 `X-Total-Count` means; the list is an
+  operator listing (`limit` at most 100, `offset` at most 10 000) and one request costs a fraction
+  of a second at 400 000 checks; since retention the table is bounded by
+  `GEO_ADDRESS_RETENTION_DAYS` times the rate of checks, not unbounded; an index on `result` (two
+  values) costs a write on every unauthenticated POST and audit volume for little. Rejected:
+  `reltuples` estimate (wrong for any filter and stale until autovacuum), a capped count
+  (changes what the header means: needs a documented "at least" rule and a test, and only helps
+  the unfiltered case the exact count already answers in 27 ms at 400 000). **Revisit when** the
+  count of the list passes about 100 ms unfiltered (about 1.5 million checks) or the operators
+  filter by result alone on a large table: the first step then is the capped count with a
+  documented header, then a `(result, effective_date)` denormalisation. One more finding of the
+  measurement: a page of a filter that matches **few** checks walks the listing index by date
+  until it has 20 matches (a nested loop; 250 ms at 100 000 and 1.1 s at 400 000 for a filter that
+  matches nothing), and no index on the items can give the date order. It is not an API change to
+  bound it (the 10 000 offset cap does not), so it is recorded here for the same revisit.
+* Nothing is logged about the stored records: GORM's
   logger is discarded, repository errors name the operation and not the parameters, and the tests
   `TestOpenDB_NeverLogsTheAddressOfAFailedCheckOrValidation` and `TestHandlersNeverLogTheAddress`
   (extended to the new paths) pin it.
@@ -266,10 +348,10 @@ stored: it keeps answering from the footprint and gazetteer alone, and its reply
 ## 2. REST API (`internal/adapter/handler`)
 | Method and path | Result |
 |-----------------|--------|
-| `POST /tmf-api/geographicAddressManagement/v4/geographicAddressValidation` | 201 `GeographicAddressValidation`. Body `{"submittedGeographicAddress": {"streetName","streetNr","city","postcode","country"}}`. `validationResult` is `success` (with `validGeographicAddress`, carrying the register `id` and its `href`; `submittedGeographicAddress` echoes the address **normalized** (trimmed), not as submitted) or `fail` (with `validationFailures`, a non-TMF extension: `[{field, reason}]`). The validation is stored (section 1b) and carries its `id` (random UUID) and `href` (`.../geographicAddressValidation/{id}`). An invalid address is still a 201: the validation ran and failed. A missing or non-JSON body is a 400; a register or store failure is a 500 (`internal error`, nothing about the address in the body or the log). `validationResult` can also be `partial` and the body may carry `provideAlternative: true` (section 1c). |
+| `POST /tmf-api/geographicAddressManagement/v4/geographicAddressValidation` | 201 `GeographicAddressValidation`. Body `{"submittedGeographicAddress": {"streetName","streetNr","city","postcode","country"}}`. `validationResult` is `success` (with `validGeographicAddress`, carrying the register `id` and its `href`; `submittedGeographicAddress` echoes the address **normalized** (trimmed), not as submitted) or `fail` (with `validationFailures`, a non-TMF extension: `[{field, reason}]`). The validation is stored (section 1b) and carries its `id` (random UUID) and `href` (`.../geographicAddressValidation/{id}`). An invalid address is still a 201: the validation ran and failed. A missing or non-JSON body, or a control character in the address, is a 400; a register or store failure is a 500 (`internal error`, nothing about the address in the body or the log). `validationResult` can also be `partial` and the body may carry `provideAlternative: true` (section 1c). |
 | `GET /tmf-api/geographicAddressManagement/v4/geographicAddressValidation/{id}` | 200 the stored `GeographicAddressValidation` exactly as answered (`submittedGeographicAddress` normalized, `validGeographicAddress` with the register id and href when it succeeded); 404 for an unknown or malformed id. |
 | `GET /tmf-api/geographicAddressManagement/v4/geographicAddress/{id}` | 200 `GeographicAddress` for a register id (what a successful validation returned, in any replica and after any restart), 404 otherwise; a legacy sealed id also gives 200, under its register id (section 1). |
-| `POST /tmf-api/serviceQualificationManagement/v4/checkServiceQualification` | 201 `CheckServiceQualification`, state `done`, answered synchronously. Body `{"serviceQualificationItem": [{"id", "service": {"serviceSpecification": {"id"}, "place": [{"role", "streetName", ...}]}}]}` (1 to 20 items, the first `place` of an item is its address). Each item gets `qualificationResult` `qualified` (with `serviceCharacteristic` `zoneId` and `technology`) or `unqualified` (with `eligibilityUnavailabilityReason` `[{code, label}]`, codes `INVALID_ADDRESS` or `OUT_OF_FOOTPRINT`). The reason code `TECHNOLOGY_UNAVAILABLE` is new (section 1b): feasibility now depends on the specification too. Items longer than 200 characters in `id`, `role` or `serviceSpecification.id` are a 400. The check is stored (section 1b) and carries its `id` (random UUID) and `href`. |
+| `POST /tmf-api/serviceQualificationManagement/v4/checkServiceQualification` | 201 `CheckServiceQualification`, state `done`, answered synchronously. Body `{"serviceQualificationItem": [{"id", "service": {"serviceSpecification": {"id"}, "place": [{"role", "streetName", ...}]}}]}` (1 to 20 items, the first `place` of an item is its address). Each item gets `qualificationResult` `qualified` (with `serviceCharacteristic` `zoneId` and `technology`) or `unqualified` (with `eligibilityUnavailabilityReason` `[{code, label}]`, codes `INVALID_ADDRESS` or `OUT_OF_FOOTPRINT`). The reason code `TECHNOLOGY_UNAVAILABLE` is new (section 1b): feasibility now depends on the specification too. Items longer than 200 characters in `id`, `role` or `serviceSpecification.id` are a 400, and so is a control character in any text field (section 1b, "Control characters"). The check is stored (section 1b) and carries its `id` (random UUID) and `href`. |
 | `GET /tmf-api/serviceQualificationManagement/v4/checkServiceQualification/{id}` | 200 the stored check exactly as answered; 404 for an unknown or malformed id. |
 | `GET /tmf-api/serviceQualificationManagement/v4/checkServiceQualification` | 200 an array of stored checks, newest first (ties by id). Query: `limit` (1 to 100, default 20), `offset` (0 to 10000, default 0), `serviceSpecification.id` (1 to 200 characters) and `qualificationResult` (`qualified` or `unqualified`): the checks with an item that has that specification and/or result (both on the **same** item). Any other parameter, a repeated one or an invalid value is a 400. Headers `X-Total-Count` (all matches) and `X-Result-Count` (this page), as TMF630 does. |
 
@@ -347,7 +429,7 @@ Hexagonal: `internal/core/domain` (rules), `internal/core/ports`, `internal/usec
 `internal/adapter/peerguard` (single GIS provider),
 `internal/adapter/repository` (the register, the gazetteer and the stored records), `cmd/server` (wiring). Probes come from `pkg/health`
 (`/healthz`, `/readyz`, `/health`; readiness is the database, the broker connection and the consumer).
-`internal/infrastructure/postgres/migrations` holds the schema (000001 `addresses`, 000002 audit, 000003 `gazetteer_ranges`, 000004 stored checks and validations, 000005 and 000006 partial results, 000007 `last_seen_at`, 000008 audit redaction), run
+`internal/infrastructure/postgres/migrations` holds the schema (000001 `addresses`, 000002 audit, 000003 `gazetteer_ranges`, 000004 stored checks and validations, 000005 and 000006 partial results, 000007 `last_seen_at`, 000008 audit redaction, 000009 its batch form, 000010 retention of the stored records), run
 by `golang-migrate` at start; the image copies it next to the binary.
 
 | Variable | Meaning |
@@ -360,8 +442,8 @@ by `golang-migrate` at start; the image copies it next to the binary.
 | `GEO_GAZETTEER_STRICT` | Default `true`: an address the gazetteer has no street for is out of the footprint; `false` is the opt-in lenient mode where it gets `ZONE_A`/`GPON` (section 1) |
 | `GEO_SPEC_TECHNOLOGIES` | Which technologies can deliver which service specification, `CFS_HSI=GPON,FTTH;CFS_DSL=VDSL` (specification, `=`, comma-separated technologies; entries separated by `;`); a malformed value stops the start. Default empty: no specification has a requirement (section 1b) |
 | `DB_URL` | Postgres of the register (**required**), e.g. `postgres://user:pass@host:5432/tmf_geo_address_db?sslmode=disable`; the `DB_MAX_OPEN_CONNS` family sizes the pool (`POSTGRES_STANDARDS.md` s.4) |
-| `GEO_ADDRESS_RETENTION_DAYS` | Days an address is kept after it was last validated or read: a whole number from 7 to 3650, default 365; anything else stops the start (section 1, "Retention of the register") |
-| `GEO_ADDRESS_PRUNE_INTERVAL` | How often the job that deletes expired addresses runs: a Go duration of at least 1m, default 1h |
+| `GEO_ADDRESS_RETENTION_DAYS` | Days an address is kept after it was last validated or read, and a stored validation or check after it was made: a whole number from 7 to 3650, default 365; anything else stops the start (section 1, "Retention of the register", and section 1b) |
+| `GEO_ADDRESS_PRUNE_INTERVAL` | How often the job that deletes expired addresses, validations and checks runs: a Go duration of at least 1m, default 1h |
 | `GEO_ADDRESS_ID_KEY` | Optional. The secret (at least 16 bytes) the sealed ids of the first version were issued under; set, those ids keep resolving (section 1), unset they are 404. It seals nothing new. `docker-compose.yml` keeps a fixed, public, **dev-only** literal so ids from an older dev stack still work; no other deployment should carry it |
 
 ## 5. Not in this slice
@@ -370,7 +452,7 @@ Moved, not implemented here (each is its own task; the gazetteer, split off `gap
   and its API are agreed; the contract is `docs/interfaces/external/gis.md`. Qualification's own
   `mock-gis` (`services/qualification/cmd/mock-gis`) is a separate test double of the same
   geography query, kept for the `mock-gis` compose profile and the e2e tests.
-* Removal of an address by id and retention of the stored checks and validations: `real-gdpr-erasure-geo-address` (the register's own retention is in, section 1).
+* Removal of one address, validation or check by id on request: `real-gdpr-erasure-geo-address` (the retention of the register and of the stored records is in, sections 1 and 1b).
 * Removing the legacy sealed-id codec: `gap-025-geo-address-legacy-id-retire`.
 * The Helm chart and cluster deployment, with `DB_URL` from a secret and the `dbPool.*` values
   (`gap-025-geo-address-chart`); API authentication (`gap-025-geo-address-api-auth`); the reason in

@@ -135,9 +135,10 @@ func TestVersionByteIsAuthenticated(t *testing.T) {
 }
 
 // worstCase is the valid address whose id is longest: every free-text field at the length limit
-// and made of characters that JSON escapes to six bytes ("<" and a control character).
+// and made of characters that JSON escapes to six bytes ("<"; a control character would too, but
+// is no longer a valid address character).
 func worstCase() domain.Address {
-	long := strings.Repeat("<", 199) + "\x01"
+	long := strings.Repeat("<", 200)
 	return domain.Address{Street: long, Number: long, City: long, Zip: "1234567890", Country: long}
 }
 

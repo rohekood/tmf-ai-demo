@@ -53,7 +53,7 @@ func TestPruneRegisterRunIsSilentWhenNothingExpired(t *testing.T) {
 func TestPruneRegisterRunReportsAFailureAndThePartialCount(t *testing.T) {
 	job, logs := newJob(&stubPruner{n: 2, err: errors.New("boom")})
 	err := job.Run(context.Background())
-	assert.ErrorContains(t, err, "prune address register")
+	assert.ErrorContains(t, err, "prune addresses")
 	assert.ErrorContains(t, err, "boom")
 	assert.Contains(t, logs.String(), `"rows":2`)
 }
@@ -98,4 +98,20 @@ func TestPruneRegisterRunEveryDoesNotLogTheShutdown(t *testing.T) {
 		t.Fatal("RunEvery did not return")
 	}
 	assert.NotContains(t, logs.String(), "retention job failed")
+}
+
+// The job also prunes what Also adds, after the addresses, logs each count under its own name, and
+// a failing step does not stop the next one: the error joins them.
+func TestPruneRegisterAlsoPrunesTheOtherStepsAndJoinsTheirErrors(t *testing.T) {
+	records := &stubPruner{n: 4, err: errors.New("records boom")}
+	job, logs := newJob(&stubPruner{n: 2, err: errors.New("addresses boom")})
+	job = job.Also("validations and checks", records)
+
+	err := job.Run(context.Background())
+	assert.ErrorContains(t, err, "prune addresses: addresses boom")
+	assert.ErrorContains(t, err, "prune validations and checks: records boom")
+	assert.Contains(t, logs.String(), "expired addresses deleted")
+	assert.Contains(t, logs.String(), "expired validations and checks deleted")
+	assert.Contains(t, logs.String(), `"rows":4`)
+	assert.EqualValues(t, 1, records.calls.Load(), "the step ran though the addresses failed")
 }

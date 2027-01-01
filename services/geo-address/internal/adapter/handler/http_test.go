@@ -408,3 +408,86 @@ func TestListChecksValidatesTheQuery(t *testing.T) {
 		assert.Equal(t, http.StatusOK, rec.Code, q)
 	}
 }
+
+// A control character (NUL above all: Postgres refuses it in text, SQLSTATE 22021) in any text the
+// client submits is a 400 in the TMF error shape, before anything is looked up or stored, and the
+// message names the field and never the value.
+func TestValidationRejectsControlCharactersInEveryAddressField(t *testing.T) {
+	for _, bad := range []string{`\u0000`, `\u0007`, `\n`, `\t`, `\u007f`, `\u0085`} {
+		for _, f := range []string{"streetName", "streetNr", "city", "postcode", "country"} {
+			t.Run(f+" "+bad, func(t *testing.T) {
+				prev := recs
+				recs = newMemRecords()
+				t.Cleanup(func() { recs = prev })
+				addr := map[string]string{"streetName": "Main St", "streetNr": "1", "city": "Berlin", "postcode": "10115", "country": "DE"}
+				body := `{"submittedGeographicAddress":{`
+				for k, v := range addr {
+					if k == f {
+						v = "x" + bad + "y"
+					}
+					body += `"` + k + `":"` + v + `",`
+				}
+				rec, out := do(t, http.MethodPost, validationPath, strings.TrimSuffix(body, ",")+`}}`)
+				assert.Equal(t, http.StatusBadRequest, rec.Code)
+				assert.Equal(t, "400", out["code"])
+				assert.Equal(t, "Bad Request", out["reason"])
+				assert.Equal(t, "submittedGeographicAddress."+f+" must not contain control characters", out["message"])
+				assert.Empty(t, recs.validations, "nothing is stored")
+			})
+		}
+	}
+}
+
+func TestCheckRejectsControlCharactersInEveryTextField(t *testing.T) {
+	item := func(field string) string {
+		v := map[string]string{"id": "1", "spec": "S", "role": "install", "streetName": "Main St", "streetNr": "1", "city": "Berlin", "postcode": "10115", "country": "DE"}
+		v[field] = "a\\u0000b"
+		return `{"serviceQualificationItem":[` + specItemFull(v) + `]}`
+	}
+	for field, name := range map[string]string{
+		"id":         "serviceQualificationItem[0].id",
+		"spec":       "serviceQualificationItem[0].service.serviceSpecification.id",
+		"role":       "serviceQualificationItem[0].service.place[0].role",
+		"streetName": "serviceQualificationItem[0].service.place[0].streetName",
+		"streetNr":   "serviceQualificationItem[0].service.place[0].streetNr",
+		"city":       "serviceQualificationItem[0].service.place[0].city",
+		"postcode":   "serviceQualificationItem[0].service.place[0].postcode",
+		"country":    "serviceQualificationItem[0].service.place[0].country",
+	} {
+		t.Run(field, func(t *testing.T) {
+			prev := recs
+			recs = newMemRecords()
+			t.Cleanup(func() { recs = prev })
+			rec, out := do(t, http.MethodPost, checkPath, item(field))
+			assert.Equal(t, http.StatusBadRequest, rec.Code)
+			assert.Equal(t, "400", out["code"])
+			assert.Equal(t, name+" must not contain control characters", out["message"])
+			assert.Empty(t, recs.checks, "nothing is stored")
+		})
+	}
+	t.Run("a later item is named by its index", func(t *testing.T) {
+		rec, out := do(t, http.MethodPost, checkPath, `{"serviceQualificationItem":[`+specItem("1", "S", "Berlin")+`,`+specItem("2", "S", "Ber\\u0000lin")+`]}`)
+		assert.Equal(t, http.StatusBadRequest, rec.Code)
+		assert.Contains(t, out["message"], "serviceQualificationItem[1].service.place[0].city")
+	})
+}
+
+func specItemFull(v map[string]string) string {
+	return `{"id":"` + v["id"] + `","service":{"serviceSpecification":{"id":"` + v["spec"] + `"},"place":[{"role":"` + v["role"] +
+		`","streetName":"` + v["streetName"] + `","streetNr":"` + v["streetNr"] + `","city":"` + v["city"] +
+		`","postcode":"` + v["postcode"] + `","country":"` + v["country"] + `"}]}}`
+}
+
+func TestListRejectsAControlCharacterInTheSpecificationFilter(t *testing.T) {
+	rec, _ := list(t, "?serviceSpecification.id=CFS%00X")
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.Contains(t, rec.Body.String(), "serviceSpecification.id must not contain control characters")
+}
+
+// Ordinary text with spaces, accents and punctuation is not a control character.
+func TestCheckAndValidationAcceptOrdinaryText(t *testing.T) {
+	rec, _ := do(t, http.MethodPost, validationPath, `{"submittedGeographicAddress":{"streetName":"Große Straße 1-3, Hof","city":"Köln"}}`)
+	assert.Equal(t, http.StatusCreated, rec.Code)
+	rec, _ = do(t, http.MethodPost, checkPath, `{"serviceQualificationItem":[`+specItem("1", "S", "Köln")+`]}`)
+	assert.Equal(t, http.StatusCreated, rec.Code)
+}

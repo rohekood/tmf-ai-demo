@@ -1,0 +1,92 @@
+{
+  "title": "Follow-ups from gap-025-geo-address-stored-checks review",
+  "description": "Non-blocking findings from the review of PR #756 (https://github.com/rohekood/tmf-ai-demo/pull/756) of gap-025-geo-address-stored-checks.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/geo-address",
+  "depends_on": [
+    "gap-025-geo-address-stored-checks",
+    "gap-025-geo-address-register-retention"
+  ],
+  "checklist": [
+    {
+      "step": "Retention: gap-025-geo-address-register-retention (title, description and checklist) names only the address register, but stored checks and validations now hold addresses too and grow with every unauthenticated POST. Its policy must cover address_validations, service_qualification_checks, service_qualification_items (items cascade from checks; validations.address_id is not a foreign key) and their audit.logged_actions copies, plus an erasure path for them. Extend that task's scope when it is picked up (this task does not edit it) and add tests that pruning removes check items and validations [DONE here, not moved: the pruner of the register (GEO_ADDRESS_RETENTION_DAYS) has a second step that prunes address_validations and service_qualification_checks (items cascade) with their audit copies redacted (migration 000010); tests TestPruneRemovesExpiredValidationsChecksAndItemsAndKeepsFreshOnes, TestPruneOfRecordsRedactsTheirAuditCopies; erasure path in services/geo-address/docs/ARCHITECTURE.md section 1b]",
+      "done": true
+    },
+    {
+      "step": "A NUL character (\\u0000) in a submitted address makes Postgres reject the text (SQLSTATE 22021): POST checkServiceQualification and geographicAddressValidation answer 500 (the check row is rolled back, no orphan items; the failure already occurred in the gazetteer lookup and register insert before this PR). Reject control characters in the address fields and ids with 400 (or strip them in Normalize) and test it [DONE: 400 in the TMF error shape, per-field tests, mutation sweep in the PR]",
+      "done": true
+    },
+    {
+      "step": "List cost: X-Total-Count runs an unbounded count over all matching checks (about 20 ms at 50 000 checks, grows linearly), and the filter index (specification_id, result, check_id) cannot serve a qualificationResult-only filter (seq scan on items). Decide whether to cap or estimate the count and whether to add an (result, check_id) index once volumes are known; record the decision [DONE: measured, decided (no cap, no estimate, no index), see decisions and ARCHITECTURE.md section 1b]",
+      "done": true
+    },
+    {
+      "step": "Review round 1: (a) TestRun_ExpiredAddressAnswers404AndIsPruned waits until addresses, validations, checks and items are all empty and the audit leak count is zero, then asserts (proved with -race -count=30, and the cmd/server package 3 times, no failure); (b) a by-id GET of an expired validation or check answers 404 like the register's expired address (TMF645/TMF673: a deleted resource is 404), aged as Prune ages it, with boundary tests and a mutation; docs updated; the list route is unchanged",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T10:14:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Implemented the retention of stored validations and checks in this task instead of moving it, under the existing GEO_ADDRESS_RETENTION_DAYS (no new setting, no new business value).",
+      "rationale": "TMF645 and TMF673 set no retention period, so TMF does not settle it; the owner's 365-day question is already open in gap-025-geo-address-retention-default and the same value applies. The job was a small extension (a second step on the existing pruner), so splitting it into a new task was not needed. gap-025-geo-address-register-retention is closed and was not edited. Rejected: a second setting for stored records (would invent a business value)."
+    },
+    {
+      "timestamp": "2027-01-01T10:14:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Validations and checks age from when they were made (validation_date, effective_date), not from last read; a GET of an expired record answers 200 until the job deletes it.",
+      "rationale": "An answer is a record; unlike a register address it has no 'seen again'. A date filter on every read and on the list would change list counts and pages for no protection the hourly job does not already give, and the task allows no API behaviour change without need. Rejected: last_seen_at on records (a write on every GET of an unauthenticated resource) and created_at (timestamp without zone, session-dependent)."
+    },
+    {
+      "timestamp": "2027-01-01T10:14:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Audit copies of pruned records are redacted in place like the register's: migration 000010 extends the whitelist of audit.redact_subject and audit.redact_subjects to address_validations, service_qualification_checks and service_qualification_items (items found by check_id). Kept: ids, state, result, dates, position, reason_code, timestamps. Dropped: all address text, failures, alternatives, address_id, item_id, role, specification_id, zone_id, technology, reason_label.",
+      "rationale": "PERSONAL_DATA.md 4.6 and 4.8 (erase, redact audit, never delete). address_id would keep a link to a register address; item_id, role and specification_id are free text the client chooses; zone and technology place the address. Rejected: keeping zone/technology (coarse location) and deleting audit rows (forbidden)."
+    },
+    {
+      "timestamp": "2027-01-01T10:14:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Migration 000010 adds a plain CREATE INDEX on address_validations (validation_date) with SET LOCAL lock_timeout = '5s', a down file, and redefines the two redaction functions (superset whitelist).",
+      "rationale": "MIGRATIONS.md s.3: expand only, safe for the previous image (its redaction call and inserts are unchanged). CONCURRENTLY cannot run in golang-migrate's transaction; precedent order-management 000012 for a table this size. The checks already have an index on effective_date (read backwards)."
+    },
+    {
+      "timestamp": "2027-01-01T10:14:30Z",
+      "recorded_by": "task-worker",
+      "decision": "A control character (Unicode Cc, NUL included) in an address field, an item id, role or serviceSpecification.id, or the list's serviceSpecification.id filter is a 400; domain.Validate also flags it so the RabbitMQ geography query answers 'invalid address' instead of retrying a lookup error.",
+      "rationale": "Postgres rejects NUL (22021) and nothing legitimate in a street or id is a control character. Rejected: stripping in Normalize (the answer would echo an address the client did not send and distinct inputs would merge). The existing worst-case id test used a control character for JSON expansion; it now uses '<' (also six bytes), so the cap test is unchanged in strength."
+    },
+    {
+      "timestamp": "2027-01-01T10:14:30Z",
+      "recorded_by": "task-worker",
+      "decision": "List cost: keep the exact X-Total-Count, add no (result, check_id) index, no estimate, no cap. Revisit at about 1.5 million checks or when operators filter by result alone on a large table.",
+      "rationale": "Measured on Postgres 15: unfiltered count 6 ms at 100k checks and 27 ms at 400k; spec filter 29 and 107 ms; result-only 41-69 and 96-182 ms; the page is under 1 ms. The (result, check_id) index halved only the rare value (41 to 22 ms) and did nothing for the common one. A cap does not help selective filters and changes what TMF630 X-Total-Count means; reltuples is wrong for any filter. Retention now bounds the table. Recorded finding: a page of a filter that matches few checks walks the date index (about 250 ms at 100k, 1.1 s at 400k for a filter with no match), not fixable by an index on items."
+    },
+    {
+      "timestamp": "2027-01-01T10:29:06Z",
+      "recorded_by": "task-worker",
+      "decision": "A GET by id of a validation or check older than the retention period answers 404 at once (same TMF error shape as the register's expired-address 404), before the job deletes it. The age filter is in FindValidation and FindCheck only; the list route is unchanged.",
+      "rationale": "Supersedes the earlier decision that a GET of an expired record answers 200 until the job deletes it. TMF settles it: TMF645 (checkServiceQualification GET by id) and TMF673 (geographicAddressValidation GET by id) answer 404 for a resource that does not exist, and a record past retention is deleted as far as the client is concerned; it also matches the register (Find). Age is measured as Prune measures it: the same column (validation_date / effective_date), the database clock now() and the same period (GEO_ADDRESS_RETENTION_DAYS via WithRecordsRetention), so the read refuses exactly what the job deletes; boundary test one minute inside and outside. Rejected: a 200 for up to one prune interval (my earlier choice; inconsistent with the register and with TMF) and filtering the list (cost item stays a follow-up)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-geo-address-stored-checks-followups",
+    "pr_number": 1063,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1063",
+    "pushed_at": "2027-01-01T10:20:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T11:23:47Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1063",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2: the flaky test is fixed (-race -count=30 and cmd/server x3 clean, full package tests, coverage gate 100% twice, golangci-lint, go vet, standalone modules all pass). FindValidation/FindCheck use validation_date/effective_date >= now() - retention, the exact complement of the pruner (< now() - retention, same setting); boundary test and a mutation (dropping the filter) is killed. List unchanged and documented. Decisions append-only vs 8af9e76c. Non-blocking findings are in the -followups task. CI: Scripts fails only on the main-branch wfm.md citation (PR #1064); Go (services/geo-address) passes; remaining jobs were still queued at review time."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T11:29:23Z",
+    "verdict": "merge",
+    "notes": "Re-ran per package tests -race (all ok), retention test -race -count=20 ok, coverage gate geo-address 100%, golangci-lint 0 issues, go vet, check-modules-standalone, validate-task-board clean. Skimmed full diff and migration 000010 (lock_timeout, down file, superset whitelist, plain CREATE INDEX accepted with follow-up). Mutations: dropped effective_date filter in FindCheck -> TestExpiredValidationAndCheckAreUnknownBeforeThePrunerRuns fails; skipped audit redaction in pruner -> TestPruneOfRecordsRedactsTheirAuditCopies fails on address text in audit copies; IsControl->IsSpace -> domain tests fail. All reverted. List-vs-by-id 404 href follow-up item acceptable."
+  }
+}

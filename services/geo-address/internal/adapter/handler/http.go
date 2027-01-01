@@ -59,6 +59,10 @@ func (h *HTTP) validate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "submittedGeographicAddress is required")
 		return
 	}
+	if name := controlIn(req.Submitted.fields("submittedGeographicAddress")...); name != "" {
+		writeError(w, http.StatusBadRequest, name+" must not contain control characters")
+		return
+	}
 	v, err := h.svc.Validate(r.Context(), req.Submitted.domain(), req.ProvideAlternative)
 	if err != nil {
 		internalError(w, "failed to validate address", err)
@@ -155,6 +159,13 @@ func (h *HTTP) check(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, prefix+": id, role and serviceSpecification.id are at most "+strconv.Itoa(maxFieldRunes)+" characters")
 			return
 		}
+		p := in.Service.Place[0]
+		if name := controlIn(append([]field{
+			{prefix + ".id", in.ID}, {prefix + ".service.serviceSpecification.id", specID(in.Service)}, {prefix + ".service.place[0].role", p.Role},
+		}, p.fields(prefix+".service.place[0]")...)...); name != "" {
+			writeError(w, http.StatusBadRequest, name+" must not contain control characters")
+			return
+		}
 		item, err := h.assess(r.Context(), in)
 		if err != nil {
 			internalError(w, "failed to check feasibility", err)
@@ -175,6 +186,19 @@ func specID(s checkService) string {
 		return ""
 	}
 	return s.Specification.ID
+}
+
+// field is a named input value, for an error message that names what was refused (never the value).
+type field struct{ name, value string }
+
+// controlIn returns the name of the first field that holds a control character, or "".
+func controlIn(fields ...field) string {
+	for _, f := range fields {
+		if domain.HasControl(f.value) {
+			return f.name
+		}
+	}
+	return ""
 }
 
 func tooLong(values ...string) bool {
@@ -248,6 +272,9 @@ func parseCheckFilter(q url.Values) (domain.CheckFilter, string) {
 		case "serviceSpecification.id":
 			if v == "" || tooLong(v) {
 				return f, "serviceSpecification.id must be 1 to " + strconv.Itoa(maxFieldRunes) + " characters"
+			}
+			if domain.HasControl(v) {
+				return f, "serviceSpecification.id must not contain control characters"
 			}
 			f.SpecificationID = v
 		case "qualificationResult":

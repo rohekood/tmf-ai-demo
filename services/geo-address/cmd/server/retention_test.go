@@ -2,6 +2,9 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -85,6 +88,8 @@ func TestRun_StartsTheRetentionJobAndStopsItAtShutdown(t *testing.T) {
 	}
 }
 
+const leakSQL = `SELECT count(*) FROM audit.logged_actions WHERE original_data::text LIKE '%Expiring%' OR new_data::text LIKE '%Expiring%'`
+
 // End to end, through the real wiring: an address the register holds past the retention period is
 // gone (404) and the job deletes it and redacts its audit copies.
 func TestRun_ExpiredAddressAnswers404AndIsPruned(t *testing.T) {
@@ -102,26 +107,61 @@ func TestRun_ExpiredAddressAnswers404AndIsPruned(t *testing.T) {
 	base, stop := startService(t, env)
 	defer stop()
 	api := base + "/tmf-api/geographicAddressManagement/v4/"
-	valid := post(t, api+"geographicAddressValidation",
-		`{"submittedGeographicAddress":{"streetName":"Expiring Allee","streetNr":"1","city":"Berlin"}}`)["validGeographicAddress"].(map[string]any)
-	href := valid["href"].(string)
+	validation := post(t, api+"geographicAddressValidation",
+		`{"submittedGeographicAddress":{"streetName":"Expiring Allee","streetNr":"1","city":"Berlin"}}`)
+	href := validation["validGeographicAddress"].(map[string]any)["href"].(string)
+	validationHref := validation["href"].(string)
 	code, _ := get(t, base+href)
 	assert.Equal(t, 200, code)
+	code, _ = get(t, base+validationHref)
+	require.Equal(t, 200, code)
+
+	check := post(t, base+"/tmf-api/serviceQualificationManagement/v4/checkServiceQualification",
+		`{"serviceQualificationItem":[{"id":"1","service":{"place":[{"streetName":"Expiring Allee","streetNr":"1","city":"Berlin"}]}}]}`)
+	checkHref := check["href"].(string)
+	code, _ = get(t, base+checkHref)
+	require.Equal(t, 200, code)
 
 	db := openTestDB(t, url)
 	require.NoError(t, db.Exec(`UPDATE addresses SET last_seen_at = now() - interval '8 days'`).Error)
+	require.NoError(t, db.Exec(`UPDATE address_validations SET validation_date = now() - interval '8 days'`).Error)
+	require.NoError(t, db.Exec(`UPDATE service_qualification_checks SET effective_date = now() - interval '8 days'`).Error)
 	code, _ = get(t, base+href)
 	assert.Equal(t, 404, code, "an expired address answers 404 before the job has run")
 
+	code, _ = get(t, base+checkHref)
+	assert.Equal(t, 404, code, "an expired check answers 404 before the job has run")
+	code, _ = get(t, base+validationHref)
+	assert.Equal(t, 404, code, "an expired validation answers 404 before the job has run")
+
 	ran <- struct{}{}
+	// The job prunes in steps (addresses, then validations and checks), each its own transaction:
+	// wait for all of it, and for the audit copies to be redacted, before asserting.
+	tables := []string{"addresses", "address_validations", "service_qualification_checks", "service_qualification_items"}
 	require.Eventually(t, func() bool {
-		var n int
-		require.NoError(t, db.Raw(`SELECT count(*) FROM addresses`).Scan(&n).Error)
-		return n == 0
-	}, 30*time.Second, 20*time.Millisecond, "the job did not delete the expired address")
+		for _, table := range tables {
+			var n int
+			require.NoError(t, db.Raw(`SELECT count(*) FROM `+table).Scan(&n).Error)
+			if n != 0 {
+				return false
+			}
+		}
+		var leaked int
+		require.NoError(t, db.Raw(leakSQL).Scan(&leaked).Error)
+		return leaked == 0
+	}, 30*time.Second, 20*time.Millisecond, "the job did not delete the expired records and redact their audit copies")
+	for _, table := range tables {
+		var left int
+		require.NoError(t, db.Raw(`SELECT count(*) FROM `+table).Scan(&left).Error)
+		assert.Zero(t, left, table)
+	}
 	var leaked int
-	require.NoError(t, db.Raw(`SELECT count(*) FROM audit.logged_actions WHERE table_name = 'addresses' AND (original_data::text LIKE '%Expiring%' OR new_data::text LIKE '%Expiring%')`).Scan(&leaked).Error)
-	assert.Zero(t, leaked, "the audit copies of the deleted address are redacted")
+	require.NoError(t, db.Raw(leakSQL).Scan(&leaked).Error)
+	assert.Zero(t, leaked, "the audit copies of the deleted address, validation and check are redacted")
+	code, _ = get(t, base+checkHref)
+	assert.Equal(t, 404, code, "the expired check is gone")
+	code, _ = get(t, base+validationHref)
+	assert.Equal(t, 404, code, "the expired validation is gone")
 }
 
 func openTestDB(t *testing.T, url string) *gorm.DB {
@@ -134,4 +174,29 @@ func openTestDB(t *testing.T, url string) *gorm.DB {
 		}
 	})
 	return db
+}
+
+// A NUL in a submitted address used to reach Postgres (SQLSTATE 22021) and answer 500: against the
+// real database it is now a 400 in the TMF error shape, and nothing is stored.
+func TestRun_ANulInASubmittedAddressIsA400NotA500(t *testing.T) {
+	url := newDatabase(t, "nul_e2e")
+	base, stop := startService(t, map[string]string{"DB_URL": url})
+	defer stop()
+	for path, body := range map[string]string{
+		"/tmf-api/geographicAddressManagement/v4/geographicAddressValidation":  `{"submittedGeographicAddress":{"streetName":"Main\u0000St","city":"Berlin"}}`,
+		"/tmf-api/serviceQualificationManagement/v4/checkServiceQualification": `{"serviceQualificationItem":[{"id":"1","service":{"place":[{"streetName":"Main St","city":"Ber\u0000lin"}]}}]}`,
+	} {
+		resp, err := http.Post(base+path, "application/json", strings.NewReader(body))
+		require.NoError(t, err)
+		var out map[string]string
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&out))
+		_ = resp.Body.Close()
+		assert.Equal(t, http.StatusBadRequest, resp.StatusCode, path)
+		assert.Equal(t, "400", out["code"])
+		assert.Contains(t, out["message"], "must not contain control characters")
+	}
+	var n int
+	db := openTestDB(t, url)
+	require.NoError(t, db.Raw(`SELECT (SELECT count(*) FROM address_validations) + (SELECT count(*) FROM service_qualification_checks) + (SELECT count(*) FROM addresses)`).Scan(&n).Error)
+	assert.Zero(t, n)
 }

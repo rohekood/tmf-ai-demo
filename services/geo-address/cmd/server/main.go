@@ -175,7 +175,8 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	// checkGISProvider has refused every configuration that asks for anything else.
 	provider := gis.NewStandIn(domain.NewFootprint(strings.Split(unserved, ",")), repository.NewGazetteer(db), strict)
 	register := repository.NewRegister(db, repository.WithRetention(retention.period))
-	svc := usecase.New(provider, register, repository.NewRecords(db), legacy,
+	records := repository.NewRecords(db, repository.WithRecordsRetention(retention.period))
+	svc := usecase.New(provider, register, records, legacy,
 		usecase.WithSpecTechnologies(specs))
 
 	pub, err := newPublisher(rabbitURL)
@@ -236,13 +237,13 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 	defer srv.Close()
 
-	// The retention job of the address register runs until shutdown; the service waits for it to
+	// The retention job (the address register, the stored validations and checks) runs until shutdown; the service waits for it to
 	// stop before it returns.
 	jobCtx, stopJob := context.WithCancel(ctx)
 	jobDone := make(chan struct{})
 	go func() {
 		defer close(jobDone)
-		runPrune(jobCtx, usecase.NewPruneRegister(register, logger), retention.interval)
+		runPrune(jobCtx, usecase.NewPruneRegister(register, logger).Also("validations and checks", records), retention.interval)
 	}()
 	defer func() { stopJob(); <-jobDone }()
 
