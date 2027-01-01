@@ -77,5 +77,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "CI at e2ab801d fully green (Go services/billing-invoicing race tests and 100% gate); golangci-lint 0 issues, gofmt and go vet clean, board validates. TMF678 claims checked: CustomerBill.state has no overdue value, paymentDueDate and remainingAmount exist; dunning is in no TMF operation, so the dunning API field is documented as an addition. Consent-first, refund-on-request and 7-year retention respected (dunning never charges or refunds, deletes nothing). Schedule is configurable (DUNNING_*), placeholder-marked, and off by default (DUNNING_ENABLED); no new consumer or queue. Migration 000012 follows MIGRATIONS.md (lock_timeout, LOSSY down, audit trigger, additive). Mutations by reading: Plan boundaries (+3, +10, +30, min amount equal and below) and BilledBefore boundary are pinned by table tests. Non-blocking findings are in real-dunning-overdue-bills-followups. Reviewer ticked the coverage checklist item on the strength of the green CI gate. No visible UI surface changed (API field and events only); smoke not run."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T16:12:22Z",
+    "verdict": "merge",
+    "notes": "Read the diff. Finding 3 is non-blocking: the only bill insert path (invoicing_repo.go:200-212) creates the bill_collections row in the same transaction, unconditionally, and migration 000011 backfilled existing bills as skipped/predatesCollection, so every issued bill has a row and only demo-era bills are excluded, as decided. TMF678 claims hold (no overdue in CustomerBill.state; paymentDueDate exists). DUNNING_ENABLED defaults false; placeholder schedule marked in code, docs and contract. Migration 000012 matches MIGRATIONS.md (lock_timeout, LOSSY down, additive, audit trigger). Mutation read: Plan/BilledBefore boundaries (!now.Before, <= billedBefore) are pinned by exact-boundary table tests; domain Dunning tests re-run pass. golangci-lint 0 issues; validate-task-board clean. git diff --stat e2ab801d HEAD is task JSON only. Full tests and coverage rest on CI at e2ab801d (local containers cannot start); no UI change, smoke not run."
   }
 }
