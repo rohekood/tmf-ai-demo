@@ -84,7 +84,7 @@
         ],
         "billingAccount": {
           "id": "string (the uuid of the customer's TMF666 billing account in Account Payment; the opaque customer id, 1-128 characters, only when Rating has no Account Payment configured)",
-          "href": "string (/tmf-api/accountManagement/v4/billingAccount/<id>; absent when the customer id is named)",
+          "href?": "string (/tmf-api/accountManagement/v4/billingAccount/<id>; absent when the customer id is named)",
           "@referredType": "string: BillingAccount"
         },
         "characteristic": [
