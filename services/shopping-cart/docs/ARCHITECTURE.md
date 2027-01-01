@@ -114,6 +114,14 @@ The nullable JSONB `headers` column (migration `000003_outbox_headers`) holds th
 *   The caller's `Authorization` bearer token is never stored (the row sits at rest in the database), nor any claims or scopes.
 *   The `OutboxWorker` re-attaches exactly those three keys to the context it publishes with, so `pkg/rabbitmq` puts them on the relayed message; any other stored key, in particular an `Authorization`, is ignored. Consumers of `evt.cart.*` events must therefore not require an `Authorization` header.
 
+### 4.3a Retention of carts and of the erasure ledger (`real-shopping-cart-expiry-retention`)
+
+`run` starts one retention job (`worker.RetentionJob`, stores in `repository.Retention`), at start and then every `SHOPPING_CART_PRUNE_INTERVAL` (default `1h`); shutdown waits for it, and a failed pass is logged and retried on the next tick.
+
+* **Abandoned carts.** A cart is deleted, with its `cart_items`, when the latest of `valid_for_end`, `updated_at` and `created_at` is older than `SHOPPING_CART_ABANDONED_GRACE` (default `168h`, 7 days; a recommendation until the owner decides, task `real-shopping-cart-retention-owner-decision`). `valid_for_end` is set once, 24 hours after the first add, and never extended, so looking at it alone would delete a cart that is still being edited: the latest of the three keeps such a cart; a cart with none of the three is kept. The delete works in batches of `SHOPPING_CART_PRUNE_BATCH` carts (default `500`), each in its own transaction as `system.shopping-cart`, selecting `FOR UPDATE SKIP LOCKED` so a cart a writer holds is left for the next pass. There is no index on the timestamps: the pass scans `carts`, which holds live carts only. The audit copies of the deleted rows follow the audit retention (13 months, `real-audit-log-retention`).
+* **Erasure ledger.** `erased_customers` rows older than `ERASURE_LEDGER_RETENTION` are deleted with `erasure.LedgerPruneSQL` (PERSONAL_DATA.md 4.5 item 4: at least the backup retention plus 30 days, never under 90 days). Unset (the default) keeps the rows and logs a warning at start; a value under `2160h` stops the service, as in Customer Management.
+* All four settings are Go durations or integers parsed by `pkg/envconfig`; an invalid value stops the service at start. The chart sets the first three in `env.extra`.
+
 ### 4.4 Customer erasure (`evt.customer.deleted`, `real-gdpr-erasure-shopping-cart`)
 The contract is `docs/architecture/PERSONAL_DATA.md` s.4 (event shapes: `docs/interfaces/customer-erasure.json`); the shared kit is
 `pkg/erasure`. A cart is operational data with no retention duty (class D2), so it is **deleted**, never anonymised: the legal record of what

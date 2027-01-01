@@ -1297,3 +1297,154 @@ func TestRun_ErasesACustomerEndToEnd(t *testing.T) {
 	require.NoError(t, db.Raw(`SELECT count(*) FROM audit.logged_actions WHERE user_name LIKE 'erased-%'`).Scan(&tombstoned).Error)
 	assert.Equal(t, namedBefore, tombstoned, "every row that named the customer now names the tombstone")
 }
+
+func TestLoadRetention_DefaultsAndValues(t *testing.T) {
+	s, err := loadRetention(func(string) string { return "" })
+	require.NoError(t, err)
+	assert.Equal(t, retentionSettings{cartGrace: 7 * 24 * time.Hour, interval: time.Hour, batch: 500}, s)
+
+	s, err = loadRetention(func(k string) string {
+		return map[string]string{
+			"SHOPPING_CART_ABANDONED_GRACE": "48h", "SHOPPING_CART_PRUNE_INTERVAL": "10m",
+			"SHOPPING_CART_PRUNE_BATCH": "20", "ERASURE_LEDGER_RETENTION": "2160h",
+		}[k]
+	})
+	require.NoError(t, err)
+	assert.Equal(t, retentionSettings{cartGrace: 48 * time.Hour, interval: 10 * time.Minute, batch: 20, ledgerRetention: 2160 * time.Hour}, s)
+}
+
+func TestLoadRetention_RejectsWhatItCannotUse(t *testing.T) {
+	for name, bad := range map[string]string{
+		"SHOPPING_CART_ABANDONED_GRACE": "0s", "SHOPPING_CART_PRUNE_INTERVAL": "soon",
+		"SHOPPING_CART_PRUNE_BATCH": "0", "ERASURE_LEDGER_RETENTION": "-1h",
+	} {
+		_, err := loadRetention(func(k string) string {
+			if k == name {
+				return bad
+			}
+			return ""
+		})
+		require.Error(t, err, name)
+		assert.Contains(t, err.Error(), name)
+	}
+	_, err := loadRetention(func(k string) string {
+		if k == "ERASURE_LEDGER_RETENTION" {
+			return "2159h"
+		}
+		return ""
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "under the floor")
+}
+
+func TestRun_RejectsAnInvalidRetentionBeforeConnecting(t *testing.T) {
+	err := run(context.Background(), func(k string) string {
+		switch k {
+		case "DB_URL":
+			return "postgres://unreachable.invalid/db"
+		case "ERASURE_LEDGER_RETENTION":
+			return "24h"
+		}
+		return ""
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "ERASURE_LEDGER_RETENTION")
+}
+
+// TestRun_WaitsForTheRetentionJob: run starts the retention job and does not return before it has
+// stopped (same choreography as TestRun_WaitsForTheOutboxPruner).
+func TestRun_WaitsForTheRetentionJob(t *testing.T) {
+	started, ctxEnded, release, stopped := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
+	old := runRetention
+	runRetention = func(ctx context.Context, _ *worker.RetentionJob) {
+		close(started)
+		<-ctx.Done()
+		close(ctxEnded)
+		<-release
+		close(stopped)
+	}
+	defer func() { runRetention = old }()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, testEnv) }()
+	select {
+	case <-started:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the retention job was not started")
+	}
+	cancel()
+	<-ctxEnded
+	select {
+	case err := <-done:
+		close(release)
+		t.Fatalf("run returned (%v) while the retention job was still running", err)
+	case <-time.After(3 * time.Second):
+	}
+	close(release)
+	require.NoError(t, <-done)
+	select {
+	case <-stopped:
+	default:
+		t.Fatal("run returned before the retention job stopped")
+	}
+}
+
+// TestRun_PrunesAbandonedCartsAndTheOldLedger runs the service with a short interval: an abandoned
+// cart and a ledger row past the retention are deleted, a cart being edited and a fresh ledger row
+// are not.
+func TestRun_PrunesAbandonedCartsAndTheOldLedger(t *testing.T) {
+	url := newDatabase(t, "retention")
+	env := func(k string) string {
+		switch k {
+		case "DB_URL":
+			return url
+		case "SHOPPING_CART_PRUNE_INTERVAL":
+			return "100ms"
+		case "SHOPPING_CART_ABANDONED_GRACE":
+			return "1h"
+		case "ERASURE_LEDGER_RETENTION":
+			return "2160h"
+		}
+		return testEnv(k)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, env) }()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+
+	db, err := gorm.Open(gormPostgres.Open(url), &gorm.Config{})
+	require.NoError(t, err)
+	t.Cleanup(func() { sqlDB, _ := db.DB(); _ = sqlDB.Close() })
+	const oldCart, liveCart = "00000000-0000-0000-0000-0000000000c1", "00000000-0000-0000-0000-0000000000c2"
+	insertCart := func(id, age string) {
+		// The service migrates as it starts, so the insert is retried until the table exists.
+		require.Eventually(t, func() bool {
+			return db.Exec(`INSERT INTO carts (id, status, total_net_amount, total_tax_amount, tax_rate, total_one_time_amount,
+				total_one_time_net_amount, total_one_time_tax_amount, one_time_tax_rate, valid_for_end, updated_at, created_at)
+				VALUES (?, 'Active', 0, 0, 0, 0, 0, 0, 0, NOW() - ?::interval, NOW() - ?::interval, NOW() - ?::interval)`, id, age, age, age).Error == nil
+		}, 30*time.Second, 100*time.Millisecond)
+	}
+	insertCart(liveCart, "0 seconds")
+	insertCart(oldCart, "30 days")
+	ledger := func(ref, age string) {
+		require.NoError(t, db.Exec(`INSERT INTO erased_customers (customer_ref, erased_at) VALUES (?, NOW() - ?::interval)`, ref, age).Error)
+	}
+	ledger("old-ref", "200 days")
+	ledger("fresh-ref", "1 day")
+	count := func(query, id string) (n int64) {
+		require.NoError(t, db.Raw(query, id).Scan(&n).Error)
+		return n
+	}
+
+	require.Eventually(t, func() bool { return count("SELECT count(*) FROM carts WHERE id = ?", oldCart) == 0 }, 30*time.Second, 100*time.Millisecond, "the abandoned cart was not pruned")
+	require.Eventually(t, func() bool {
+		return count("SELECT count(*) FROM erased_customers WHERE customer_ref = ?", "old-ref") == 0
+	}, 30*time.Second, 100*time.Millisecond, "the old ledger row was not pruned")
+	assert.EqualValues(t, 1, count("SELECT count(*) FROM carts WHERE id = ?", liveCart))
+	assert.EqualValues(t, 1, count("SELECT count(*) FROM erased_customers WHERE customer_ref = ?", "fresh-ref"))
+}

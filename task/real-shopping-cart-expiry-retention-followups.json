@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from real-shopping-cart-expiry-retention review",
+  "description": "Non-blocking findings from the review of PR #1147 (https://github.com/rohekood/tmf-ai-demo/pull/1147), parent task real-shopping-cart-expiry-retention.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/shopping-cart, docs",
+  "depends_on": [
+    "real-shopping-cart-expiry-retention"
+  ],
+  "checklist": [
+    {
+      "step": "PruneCarts loops over the whole backlog in one pass: add a per-pass batch cap (or a pause between batches) so a first run after deploy on a large carts table cannot hold the pool for long; test the cap",
+      "done": false
+    },
+    {
+      "step": "carts has no index on valid_for_end/updated_at/created_at, so each pass is a sequential scan: add an expression index migration (per MIGRATIONS.md) if carts grows beyond live carts, or record the measured size as the reason not to",
+      "done": false
+    },
+    {
+      "step": "Audit rows of pruned carts keep customer_id for the 13 month audit retention: confirm in real-audit-log-retention that they are redacted on a later erasure, and add a test there",
+      "done": false
+    },
+    {
+      "step": "Check that GET/list of a cart whose validFor.endDateTime has passed but is still within the grace is consistent with TMF663 (expired carts not served as active), and document it in the service's ARCHITECTURE.md",
+      "done": false
+    }
+  ]
+}

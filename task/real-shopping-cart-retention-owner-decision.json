@@ -1,0 +1,33 @@
+{
+  "title": "shopping-cart: owner sets the abandoned-cart grace and the ledger retention",
+  "description": "real-shopping-cart-expiry-retention ships a configurable pruner of abandoned carts with a recommended grace of 168h (7 days after the cart was last valid or edited) and an optional ERASURE_LEDGER_RETENTION (unset keeps the erased_customers ledger). Both figures are business and compliance values the repository cannot settle: the cart grace is how long a customer's unfinished basket is kept, the ledger figure is the backup retention plus 30 days (never under 90 days, PERSONAL_DATA.md 4.5 item 4). Once the owner answers, record them in PERSONAL_DATA.md (the carts row), set SHOPPING_CART_ABANDONED_GRACE and ERASURE_LEDGER_RETENTION in releases/charts/shopping-cart/values.yaml env.extra (chart and umbrella bump) and, for the ledger, in the deployment.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/shopping-cart, releases/charts/shopping-cart, docs",
+  "depends_on": [
+    "real-shopping-cart-expiry-retention"
+  ],
+  "checklist": [
+    {
+      "step": "Owner answer recorded as a decision: the abandoned-cart grace and the ledger retention (or confirmation of the 168h recommendation)",
+      "done": false
+    },
+    {
+      "step": "docs/architecture/PERSONAL_DATA.md carts row states the decided values (no longer 'recommendation'); the default in cmd/server/main.go, the chart values comment and services/shopping-cart/docs/ARCHITECTURE.md agree; chart and umbrella bumped per docs/KUBERNETES.md s.6",
+      "done": false
+    },
+    {
+      "step": "ERASURE_LEDGER_RETENTION set in the shopping-cart chart values (and the deployment, via the owner) to the decided figure; checks pass",
+      "done": false
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2027-01-01T16:12:00Z",
+      "raised_by": "task-worker",
+      "question": "How long after a cart was last valid or edited may it be kept before it is deleted (recommended: 7 days), and what is the backup retention of the production Postgres backups, so ERASURE_LEDGER_RETENTION can be set to backup retention + 30 days (never under 90 days)?",
+      "context": "TMF663 (Shopping Cart) sets no retention for a cart and TMF does not settle it; PERSONAL_DATA.md 4.5 item 4 decides only the ledger rule. The pruner ships with 168h as a safe configurable default and the ledger unset (kept, warning logged), which is the safe side for both the customer and accountability. Same open figure as real-gdpr-erasure-ledger-retention-deploy for customer-management."
+    }
+  ],
+  "decisions": []
+}
