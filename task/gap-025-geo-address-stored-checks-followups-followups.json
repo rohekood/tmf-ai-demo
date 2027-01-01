@@ -1,0 +1,30 @@
+{
+  "title": "Follow-ups from gap-025-geo-address-stored-checks-followups review",
+  "description": "Non-blocking findings from the review of PR #1063 (https://github.com/rohekood/tmf-ai-demo/pull/1063) of gap-025-geo-address-stored-checks-followups.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/geo-address",
+  "depends_on": [
+    "gap-025-geo-address-stored-checks-followups"
+  ],
+  "checklist": [
+    {
+      "step": "docs/architecture/PERSONAL_DATA.md (section 3.8 rows of geo-address) understates retention: stored address_validations, service_qualification_checks and items are now pruned too after GEO_ADDRESS_RETENTION_DAYS (from validation_date / effective_date, not last seen), with audit copies redacted by migration 000010. Update the rows (the open task gap-025-geo-address-register-retention-followups-followups edits the same section: do it after or together with it, do not conflict)",
+      "done": false
+    },
+    {
+      "step": "Expired-but-not-yet-pruned records answer 200 on GET by id (validation, check) while the register answers 404 for an expired address; TMF645/TMF673 treat a deleted resource as 404. Reconsider a cheap age filter on the by-id reads only (one row, no effect on list counts; the rejected date filter concerned the list), or record why a 200 for up to one prune interval is accepted. Also a validation's validGeographicAddress href can 404 once its address is pruned: covered by a test or a documented line",
+      "done": false
+    },
+    {
+      "step": "List cost and anonymous callers: ARCHITECTURE.md calls the list an operator listing costing a fraction of a second, but the API is unauthenticated (until gap-025-geo-address-api-auth) and a page of a filter with few matches walks the date index (about 250 ms at 100 000, 1.1 s at 400 000 checks). Any anonymous caller can repeat it. Reword the doc, and before the table is large either depend on the auth task for the list route, bound the scan (for instance a statement_timeout on the list query or an effective_date lower bound), or add a rate limit",
+      "done": false
+    },
+    {
+      "step": "Migration 000010 builds idx_address_validations_validation_date with a plain CREATE INDEX in a file that also redefines the redaction functions: it blocks inserts into address_validations (every unauthenticated POST) for the build, and MIGRATIONS.md s.3 asks for CONCURRENTLY in a file of its own for large tables (the doc's own precedent, order-management 000012, is a plain index). Decide with a measured build time on a table of realistic size, or split the index into its own migration and document in the runbook how to create it CONCURRENTLY beforehand (CREATE INDEX IF NOT EXISTS would then make the file a no-op)",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
