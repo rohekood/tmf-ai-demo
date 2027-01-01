@@ -1,7 +1,7 @@
 {
   "title": "Fix the flaky TestAppointment_NeverLogsTheCallersArea in the bff",
   "description": "CI on PR #1016 (which does not touch the bff) failed once on TestAppointment_NeverLogsTheCallersArea (services/self-service/bff/internal/transport/http/me_appointment_handlers_test.go); a rerun passed. The failing log (run 53068668747, attempt 1) shows the assertion fired on the postcode probe \"99999\" matching a digit run inside the slog JSON 'time' field (\"...49.029999957Z\"), not on any caller data. Same class as the payment-method flake fixed in PR #1020 (random or clock-derived text in the captured log matching the forbidden string). The random correlation_id (uuid) can match in the same way. The fix must keep the privacy assertion as strong: the whole log line, minus only the generated time and correlation_id attributes, is still searched for the caller's area.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/self-service/bff",
   "depends_on": [],
@@ -23,7 +23,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T02:34:53Z",
@@ -37,5 +36,12 @@
     "pr_number": 1027,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1027",
     "pushed_at": "2027-01-01T02:35:08Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T03:13:45Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1027",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Root cause confirmed from run 53068668747 attempt 1 (99999 in the time field). Mutations (postcode logged, city in a nested group) fail the test; -race -count=200 stable; bff tests, coverage 100%, lint, vet, standalone modules, CI summary pass. Two non-blocking items tracked in bff-appointment-area-log-test-flake-followups."
   }
 }
