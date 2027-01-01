@@ -20,6 +20,10 @@
     {
       "step": "customer-management's ERASURE_EXPECTED_SERVICES includes service-ordering",
       "done": false
+    },
+    {
+      "step": "Coordinate env.appEnv with tmf-gitops enable-service-ordering, whose Values step also sets it: the release sets it once (tmf-gitops PR #40 carries the same note)",
+      "done": false
     }
   ],
   "decisions": [],

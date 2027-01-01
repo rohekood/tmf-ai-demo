@@ -19,6 +19,10 @@
     {
       "step": "The umbrella comment for service-ordering lists q.service-ordering.customer.erasure with its .dlx and .dlq among the broker topology",
       "done": false
+    },
+    {
+      "step": "A helm template check (in scripts/check-helm-charts.sh or the chart's render tests) proves ERASURE_REF_KEY appears from the secret and SERVICE_ORDERING_ERASURE_QUEUE only when set",
+      "done": false
     }
   ],
   "decisions": [],
