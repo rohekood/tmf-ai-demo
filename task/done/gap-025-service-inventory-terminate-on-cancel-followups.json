@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-service-inventory-terminate-on-cancel review",
   "description": "Non-blocking findings from the review of PR #783 (https://github.com/rohekood/tmf-ai-demo/pull/783), parent task gap-025-service-inventory-terminate-on-cancel.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/service-inventory",
   "depends_on": [
@@ -52,11 +52,28 @@
       "rationale": "Deterministic: verified it fails when the lock statement is replaced by a no-op (writers never wait). Both orders of arrival covered."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-service-inventory-terminate-on-cancel-followups",
     "pr_number": 1026,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1026",
     "pushed_at": "2027-01-01T02:29:34Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T03:11:37Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1026",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Gitops tick is a 'folded' move, but the checklist step text still reads 'Fold into gap-025-service-inventory-chart' and the carrying task raise-gitops-service-inventory-chart-items is open; reword the step as MOVED to that task (tracked in follow-ups)",
+        "file": "task/gap-025-service-inventory-terminate-on-cancel-followups.json",
+        "line": 0
+      },
+      {
+        "summary": "Keep-forever retention of cancelled_product_orders/terminated_service_items vs open real-data-retention-policy prune sweep: record the exemption there (tracked in follow-ups)",
+        "file": "task/real-data-retention-policy.json",
+        "line": 0
+      }
+    ],
+    "notes": "Tests (service-inventory per package, -race, 100% gate), golangci-lint, vet, standalone modules, order-management contract tests pass; lock test passes 5/5 and fails when the advisory lock is a no-op; merge-tree clean against origin/main and the #1016 branch; keep-forever tables hold only order/service-item ids plus timestamps (PERSONAL_DATA.md s.3 says no customer id), no GDPR conflict; CI all green. No visible surface, no smoke run."
   }
 }
