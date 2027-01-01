@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-customer-created-exchange-mismatch",
   "description": "Hand-offs from gap-025-customer-created-exchange-mismatch. The fix is an exchange-to-exchange binding customer.events -> tmf.events (evt.customer.#) in scripts/rabbitmq/definitions.json. tmf-gitops is on hold (owner decision of 2026-12-24), so the topology change is recorded here, ready for when gitops resumes, instead of on the tmf-gitops board.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "tmf-gitops (separate repository), scripts/rabbitmq",
   "depends_on": [
@@ -42,11 +42,17 @@
       "rationale": "It asks to confirm against the applied production user, which needs cluster access and is not gitops manifest content. scripts/rabbitmq-setup-prod.sh sets configure \"\", write \".*\", read \".*\", which on its face suffices for the exchange-to-exchange binding. Gitops is no longer on hold, so the 'once gitops resumes' wording is stale; the follow-up carries the item verbatim and adds a separate item for that correction."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-customer-created-exchange-mismatch-followups",
     "pr_number": 1220,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1220",
     "pushed_at": "2027-01-01T21:29:40Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:30:28Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1220",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only; CI not awaited. Items verbatim vs origin/main (only MOVED prefix, done flags). Item 1 met on tmf-gitops main: 881c994 (PR #29) Binding customer-events-to-tmf-events, exchange dest, evt.customer.#. Script gap confirmed: reverse pass (check-rabbitmq-gitops-sync.sh ~l.93) only handles destination_type queue; test has no exchange case; tracked as a separate correction item in the follow-up. Moved items carried verbatim and unticked; decisions append-only; only this task's files changed."
   }
 }
