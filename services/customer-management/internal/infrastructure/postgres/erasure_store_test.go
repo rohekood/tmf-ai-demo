@@ -226,6 +226,31 @@ func TestErasureStore_ConfirmationsCompleteADeletedRequest(t *testing.T) {
 	assert.Empty(t, got.MissingServices())
 }
 
+func TestErasureStore_NothingFoundDoesNotReplaceAnInformativeOutcome(t *testing.T) {
+	_, tm, store := erasureEnv(t)
+	ctx := context.Background()
+	at := time.Now().UTC()
+	conf := func(outcome string) domain.ErasureConfirmation {
+		return domain.ErasureConfirmation{Outcome: outcome, ErasedAt: at, ReceivedAt: at}
+	}
+	inTx(t, tm, func(ctx context.Context) {
+		_, _, err := store.RecordIntent(ctx, intent("r1", "ref-1"))
+		require.NoError(t, err)
+		for _, step := range []struct{ service, outcome string }{
+			{"a", "retained"}, {"a", "nothing_found"}, // the redelivery keeps retained
+			{"b", "nothing_found"}, {"b", "erased"}, // an informative outcome replaces nothing_found
+			{"b", "nothing_found"},
+		} {
+			_, _, err := store.AddConfirmation(ctx, "ref-1", step.service, conf(step.outcome))
+			require.NoError(t, err)
+		}
+	})
+	got, err := store.Get(ctx, "r1")
+	require.NoError(t, err)
+	assert.Equal(t, "retained", got.Confirmations["a"].Outcome)
+	assert.Equal(t, "erased", got.Confirmations["b"].Outcome)
+}
+
 func TestErasureStore_VoidRestoreAndCounts(t *testing.T) {
 	_, tm, store := erasureEnv(t)
 	ctx := context.Background()

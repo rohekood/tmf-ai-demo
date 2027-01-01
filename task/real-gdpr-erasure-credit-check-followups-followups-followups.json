@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-gdpr-erasure-credit-check-followups-followups review",
   "description": "Non-blocking findings from the review of PR 1097 (task real-gdpr-erasure-credit-check-followups-followups).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/credit-check",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "customer-management AddConfirmation overwrites Confirmations[service] on every delivery, so a redelivery that reports nothing_found replaces a stored retained/erased outcome; completion is unaffected. Decide whether the ledger should keep the first non-nothing_found outcome (the wording fixes are done in PR 1097, not here)",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T16:06:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The completion ledger keeps the first informative outcome: AddConfirmation no longer lets a nothing_found confirmation replace a stored retained or erased one of the same service. A later retained or erased still replaces it (a retention that ended can turn into erased). Implemented in services/customer-management erasure_store.go (an edit outside credit-check, needed because the ledger lives there); docs/interfaces/customer-erasure.json updated.",
+      "rationale": "A redelivery finds nothing left to change and reports nothing_found by design (PERSONAL_DATA.md 4.10), so overwriting loses the audit-relevant outcome of the delivery that did the work. TMF has no say in internal erasure confirmations. Rejected: leaving the overwrite and documenting it (loses information for no gain); never replacing once set (would freeze retained after the retention ends)."
     }
   ]
 }
