@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T10:28:55Z",
@@ -25,5 +25,11 @@
       "decision": "The case is Test22 in the tests/e2e suite (host processes over testcontainers), not a docker-compose.yml change; the compose file and scripts/ci-* are untouched apart from two tests/e2e input lines in scripts/ci-module-inputs.txt (product-inventory, recommendation), which scripts/check-e2e-module-inputs.sh requires once they are built by the suite.",
       "rationale": "The e2e harness already seeds the catalog and customer databases and runs the services as processes with the shared test issuer, whose /token endpoint serves the client-credentials grant; a compose case would need a dev-auth token issuer and a seeded stack. The negative control uses a token-endpoint stub that returns a tampered token (401 at Product Inventory) rather than an unset token env, because the service refuses to start without a credential, so the unset-env variant proves nothing about the call; no auth is weakened."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/recommendation-holdings-token-e2e",
+    "pr_number": 1066,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1066",
+    "pushed_at": "2027-01-01T10:29:16Z"
+  }
 }
