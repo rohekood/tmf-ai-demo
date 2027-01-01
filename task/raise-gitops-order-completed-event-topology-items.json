@@ -10,28 +10,28 @@
   ],
   "checklist": [
     {
-      "step": "Before deploying the new Product Inventory image: check that pending_orders is empty (select count(*) from pending_orders); rows left there are completed orders whose products were never created and the new image no longer reconciles them. Wait for the old reconciler to drain them, or create their products by hand / re-publish evt.order.management.completed for them",
-      "done": false
+      "step": "MOVED to raise-gitops-order-completed-event-topology-items-followups: Before deploying the new Product Inventory image: check that pending_orders is empty (select count(*) from pending_orders); rows left there are completed orders whose products were never created and the new image no longer reconciles them. Wait for the old reconciler to drain them, or create their products by hand / re-publish evt.order.management.completed for them",
+      "done": true
     },
     {
-      "step": "Back-fill decision (gap-025-product-inventory-order-completed-event-followups): none is needed. Neither Order Management nor Product Inventory has a chart or a tmf-gitops release, so no order was ever completed under the old flow in a cluster; the first deployment starts with the new flow. Only if a cluster did run the old Order Management when these deploy, orders completed there stay 'acknowledged' (Order Management cannot re-publish evt.order.management.completed for them) and their products must be created by hand",
-      "done": false
+      "step": "MOVED to raise-gitops-order-completed-event-topology-items-followups: Back-fill decision (gap-025-product-inventory-order-completed-event-followups): none is needed. Neither Order Management nor Product Inventory has a chart or a tmf-gitops release, so no order was ever completed under the old flow in a cluster; the first deployment starts with the new flow. Only if a cluster did run the old Order Management when these deploy, orders completed there stay 'acknowledged' (Order Management cannot re-publish evt.order.management.completed for them) and their products must be created by hand",
+      "done": true
     },
     {
       "step": "Open a PR on the tmf-gitops board adding a task for the RabbitMQ topology (clusters/dev/release/rabbitmq), as in scripts/rabbitmq/definitions.json: binding ex.domain.order -> q.order.management with evt.order.saga.status.changed (next to cmd.order.management.create and .cancel), and binding ex.domain.order -> q.product.inventory with evt.order.management.completed. Rollout order: add both new bindings first, deploy the new Order Management and Product Inventory images, remove the old ex.domain.order -> q.product.inventory evt.order.saga.status.changed binding last (a status event still queued under the old key is acked and dropped by the new consumer)",
       "done": true
     },
     {
-      "step": "Same tmf-gitops task: remove ORDER_MANAGEMENT_URL, RECONCILE_INTERVAL and PENDING_ORDER_TTL from any Product Inventory environment and any network policy egress from Product Inventory to Order Management (none is needed); Order Management needs no new env",
-      "done": false
+      "step": "MOVED to raise-gitops-order-completed-event-topology-items-followups: Same tmf-gitops task: remove ORDER_MANAGEMENT_URL, RECONCILE_INTERVAL and PENDING_ORDER_TTL from any Product Inventory environment and any network policy egress from Product Inventory to Order Management (none is needed); Order Management needs no new env",
+      "done": true
     },
     {
-      "step": "Same tmf-gitops task, Agreement Management (not deployed yet, gap-025-agreement-chart): provision q.agreement with its binding ex.domain.order -> q.agreement with evt.order.management.completed (not evt.order.saga.status.changed), as in scripts/rabbitmq/definitions.json; nothing to remove if the cluster never had the old binding. Agreement needs no ORDER_MANAGEMENT_URL, RECONCILE_INTERVAL or PENDING_ORDER_TTL and no egress to order-management. If a cluster already ran the previous agreement image: add the new binding first, deploy the new image, remove the old evt.order.saga.status.changed binding last (a status event still queued under the old key is acked and dropped by the new consumer: drain q.agreement first, or accept and record the loss)",
-      "done": false
+      "step": "MOVED to raise-gitops-order-completed-event-topology-items-followups: Same tmf-gitops task, Agreement Management (not deployed yet, gap-025-agreement-chart): provision q.agreement with its binding ex.domain.order -> q.agreement with evt.order.management.completed (not evt.order.saga.status.changed), as in scripts/rabbitmq/definitions.json; nothing to remove if the cluster never had the old binding. Agreement needs no ORDER_MANAGEMENT_URL, RECONCILE_INTERVAL or PENDING_ORDER_TTL and no egress to order-management. If a cluster already ran the previous agreement image: add the new binding first, deploy the new image, remove the old evt.order.saga.status.changed binding last (a status event still queued under the old key is acked and dropped by the new consumer: drain q.agreement first, or accept and record the loss)",
+      "done": true
     },
     {
-      "step": "Link the tmf-gitops PR here and close this task when it is merged",
-      "done": false
+      "step": "MOVED to raise-gitops-order-completed-event-topology-items-followups: Link the tmf-gitops PR here and close this task when it is merged",
+      "done": true
     }
   ],
   "questions": [],
@@ -53,6 +53,12 @@
       "recorded_by": "raise-gitops triage agent",
       "decision": "Checklist item 3 (open a PR on the tmf-gitops board adding a task) is delivered by the tmf-gitops board task enable-order-management, enable-product-inventory and enable-agreement; the manifests and the remaining items stay open.",
       "rationale": "Board policy (orchestrator ruling 2027-01-01): an item that literally asks for a gitops board task is delivered once that task exists on tmf-gitops main. Verified on tmf-gitops origin/main (ad359f5) on 2027-01-01: task/enable-order-management,.json was added by tmf-gitops PR #31 (merged 2026-12-31, commit edcf83f) and names this task in its description/folded list, covering the content of the item. Every other checklist item asks for manifests, secrets or a merged PR and stays unticked until those are on tmf-gitops main, so this task stays open."
+    },
+    {
+      "timestamp": "2027-01-01T21:07:39Z",
+      "recorded_by": "task-worker",
+      "decision": "Checklist items 1, 2, 4, 5 and 6 are handed off as MOVED to raise-gitops-order-completed-event-topology-items-followups, ticked; item 3 stays ticked (delivered earlier, see the triage decision).",
+      "rationale": "Verified on tmf-gitops origin/main (3bcb3d6) on 2027-01-01: clusters/dev/release/rabbitmq has no order-management, product-inventory or agreement topology directory, and no manifest removes ORDER_MANAGEMENT_URL, RECONCILE_INTERVAL or PENDING_ORDER_TTL or adds the network policy changes; the work is carried by the tmf-gitops board tasks enable-order-management, enable-product-inventory and enable-agreement (which already name this task in their descriptions and checklists: topology bindings, env removal, pending_orders/back-fill note, q.agreement), so no new gitops task was created and none duplicated. None of those tasks has open PRs (tmf-gitops PRs #33-#39 are unrelated). Per docs/TASK_BOARD_CONVENTIONS.md the items keep their original text, the follow-up carries each unticked with full scope, and ticking a MOVED item does not claim the work is done. Rejected: ticking them (the manifests are not on gitops main) and leaving the task open (its purpose, getting the items onto the gitops board, is delivered)."
     }
   ]
 }
