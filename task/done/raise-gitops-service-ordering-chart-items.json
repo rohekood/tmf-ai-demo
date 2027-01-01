@@ -68,5 +68,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Board-only. Items 2-5 verbatim with MOVED prefix, ticked, follow-up carries them verbatim unticked plus separate correction items; decisions append-only; claims verified on tmf-gitops origin/main 72f9ab4 (enable-service-ordering: service-ordering-secrets, tmf.yaml policy, five queues incl. assurance); ERASURE_REF_KEY required by services/service-ordering/cmd/server/main.go. One non-blocking follow-up added (erasure-env task only on PR #1185 branch). validate-task-board clean."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:29:58Z",
+    "verdict": "merge",
+    "notes": "Items 2-5 verbatim vs origin/main with only the MOVED prefix; follow-up carries them verbatim and unticked plus 4 separate correction items; decisions append-only (first two unchanged); hand-off ticks follow board practice pending owner-board-moved-item-tick-policy. Checked on tmf-gitops origin/main (b8cd851): only task/enable-service-ordering.json exists (no manifests), and it names service-ordering-secrets, tmf.yaml and assurance; ERASURE_REF_KEY required in services/service-ordering/cmd/server/main.go:198; q.service.ordering.assurance in scripts/rabbitmq/definitions.json. Diff is only this task's files; validate-task-board clean (1199 files)."
   }
 }
