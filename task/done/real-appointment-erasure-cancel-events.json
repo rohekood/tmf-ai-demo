@@ -1,7 +1,7 @@
 {
   "title": "Decide whether an appointment erase relays anonymised cancel events",
   "description": "Split from real-gdpr-erasure-appointment-followups. The evt.appointment.cancelled and evt.workorder.cancelled events of a live visit cancelled by a customer erase are never written (Scheduling.CancelForErasure records no outbox row, so no row naming the customer can be relayed before the erase transaction scrubs the rest). No service consumes them today (the BFF reads the REST API; order management consumes only evt.workorder.completed). TMF646 notifies AppointmentStateChangeEvent for every state change, so a future subscriber would expect the cancellation; this task applies when such a consumer appears.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/appointment",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T06:58:44Z",
@@ -27,5 +26,12 @@
     "pr_number": 1046,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1046",
     "pushed_at": "2027-01-01T06:59:38Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T07:30:36Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1046",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests by package with -race, coverage gate 100%, golangci-lint, go vet, standalone modules, board validation and CI summary all pass. Mutations (scrub exclusion removed, technicianId set from customer id, plain Cancel wired to anonymised) each fail a test. Two non-blocking findings tracked in real-appointment-erasure-cancel-events-followups (PERSONAL_DATA.md 3.6 now false; pseudonymous-linkage wording)."
   }
 }
