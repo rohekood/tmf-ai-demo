@@ -9,7 +9,7 @@
   ],
   "checklist": [
     {
-      "step": "Open a PR on the tmf-gitops board adding a task for: networkPolicy.enabled plus egress.rabbitmq/postgres/redis ipBlocks (192.168.10.254/32 for RabbitMQ and Redis, Postgres host from the per-service secrets) in clusters/dev/release/apps/tmf-platform.yaml",
+      "step": "MOVED to raise-gitops-netpol-enablement-items-followups: Open a PR on the tmf-gitops board adding a task for: networkPolicy.enabled plus egress.rabbitmq/postgres/redis ipBlocks (192.168.10.254/32 for RabbitMQ and Redis, Postgres host from the per-service secrets) in clusters/dev/release/apps/tmf-platform.yaml",
       "done": true
     },
     {
@@ -25,11 +25,11 @@
       "done": true
     },
     {
-      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "step": "MOVED to raise-gitops-netpol-enablement-items-followups: Link the tmf-gitops PR here and close this task when it is merged",
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T21:06:00Z",
@@ -66,6 +66,18 @@
       "recorded_by": "task-worker",
       "decision": "Item 5 ticked: the tmf-gitops work is linked and merged.",
       "rationale": "The gitops task for this item is dev-network-policies, PR https://github.com/rohekood/tmf-gitops/pull/23 (merged 2026-12-31T13:03:27Z), with open follow-ups in dev-network-policies-followups (PR #36) and monitoring-stack-prometheus-operator. The remaining scope of items 2-4 moves to raise-gitops-netpol-enablement-items-followups; this task only raises items, so closing it is right."
+    },
+    {
+      "timestamp": "2027-01-01T21:08:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 (gitops task for networkPolicy.enabled plus egress ipBlocks) handed off as MOVED to raise-gitops-netpol-enablement-items-followups, unticked there, original text kept; the earlier decision that ticked it is superseded by this entry.",
+      "rationale": "Review round 1: the deliverable (a tmf-gitops board PR for chart networkPolicy.enabled) is not in this change and will not be made as worded. The tmf-gitops dev-network-policies decision (PR #23, merged 2026-12-31) keeps the charts' networkPolicy off and enforces namespace-wide policies (clusters/dev/release/infra/network-policies/tmf.yaml); a chart policy would select the same pods and duplicate it. Per docs/TASK_BOARD_CONVENTIONS.md no item is ticked without its deliverable, so it is handed off like items 2-4 (same MOVED tick practice as #1169-#1171). The follow-up item closes either by an owner decision to keep chart policies off or by enabling them. Rejected: raising a gitops task anyway (duplicates the namespace policy, wrong ingress peer); dropping the item."
+    },
+    {
+      "timestamp": "2027-01-01T21:08:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 5 (link the tmf-gitops PR and close when merged) handed off as MOVED to raise-gitops-netpol-enablement-items-followups, unticked there, original text kept; the earlier decision that ticked it is superseded.",
+      "rationale": "It depends on item 1, whose gitops PR does not exist: PR #23 is the pre-existing namespace-policy work, not a PR raised for item 1, so its wording is not met independently. Rejected: keeping it ticked on the strength of PR #23."
     }
   ],
   "questions": [],
