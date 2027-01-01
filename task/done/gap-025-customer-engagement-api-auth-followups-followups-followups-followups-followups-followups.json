@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-customer-engagement-api-auth-followups-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of gap-025-customer-engagement-api-auth-followups-followups-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1037), about ExpirePoints robustness and the section 8.1 runbook test.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/customer-engagement",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T08:42:00Z",
@@ -35,5 +34,12 @@
     "pr_number": 1057,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1057",
     "pushed_at": "2027-01-01T08:50:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T08:47:49Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1057",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests (-race, all packages), coverage gate 100%, golangci-lint 0 issues, go vet, modules-standalone pass. Skip list SQL is parameterised (gorm expands id NOT IN ?), guarded for an empty list, id is a non-null PK, at most 50 ids. Expire is one transaction under the account lock, so a failing lot leaves no partial state and a concurrent sweep sees remaining 0. Mutations: doc PRIMARY KEY, CHECK (pts>0), l.type=accrual removed all caught; Go mutations (return at first error, drop skip list, raise bound) caught; replacing (taken==0 && failedHere==0) with taken==0 survives (follow-up). Follow-ups tracked in gap-025-customer-engagement-api-auth-followups-followups-followups-followups-followups-followups-followups."
   }
 }
