@@ -1,0 +1,46 @@
+{
+  "title": "Follow-ups from gap-025-credit-referral-review-sla-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-025-credit-referral-review-sla-followups-followups-followups-followups (PR #1056, https://github.com/rohekood/tmf-ai-demo/pull/1056).",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "services/pocv",
+  "depends_on": [
+    "gap-025-credit-referral-review-sla-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "cleanupSQLFromNotes in services/pocv/internal/infrastructure/postgres/migrate_test.go cuts the section at any line starting with '#', so a deeper sub-heading (####) inside the cleanup section before its sql block would cut the block off (fails loudly, but wrongly). Cut only at headings of level 3 or higher (## or ### or #), or add a test that pins the chosen behaviour for a sub-heading.",
+      "done": true
+    },
+    {
+      "step": "TestCleanupSQLFromNotes has no case with a sub-heading inside the section, and none for a heading as the very first line after the section title; add them alongside the heading-level fix.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T10:43:04Z",
+      "recorded_by": "task-worker",
+      "decision": "cleanupSQLFromNotes reads the section's heading level from the document and ends the section at the next heading of the same or higher level, ignoring lines inside fenced blocks.",
+      "rationale": "Hardcoding level 3 would break if the notes heading is re-levelled; cutting at any '#' was the bug. Rejected: pinning 'level >= 3' (still cuts at a '#' inside the sql block)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-credit-referral-review-sla-followups-followups-followups-followups-followups",
+    "pr_number": 1067,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1067",
+    "pushed_at": "2027-01-01T10:43:21Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T11:27:37Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1067",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Test-only change. pocv tests by package pass (-race -p 1), coverage gate 100%, golangci-lint/go vet/gofmt/check-modules-standalone clean. Mutations (any heading ends section, fence tracking dropped, '#' inside sql block, same-level not ending, '#nospace') each fail targeted cases. Real RELEASE_NOTES.md test passes. CI: all green except Scripts, which fails only on the wfm.md citation (services/appointment scheduling.go:290), not this PR. Non-blocking hardening tracked in gap-025-credit-referral-review-sla-followups-followups-followups-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T11:40:31Z",
+    "verdict": "merge",
+    "notes": "Re-ran pocv tests by package (-race -p 1, all ok), coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone clean. Skimmed diff (test helper only). Mutations: fence tracking dropped fails 'other fence skipped'; closing-fence HasPrefix survives (only matters for a fence opener nested inside the sql block, not a real form). Trimmed the follow-up task to a single item pinning the helper's supported subset, dropping CommonMark hypotheticals for a repo-owned file that fails loudly."
+  }
+}

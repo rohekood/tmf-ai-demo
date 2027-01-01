@@ -749,25 +749,53 @@ func releaseNoteSQL(t *testing.T) string {
 	return stmt
 }
 
+// headingLevel returns the markdown heading level of line (its leading '#' count), or 0
+// when the line is not a heading.
+func headingLevel(line string) int {
+	n := len(line) - len(strings.TrimLeft(line, "#"))
+	if n == 0 || n == len(line) || line[n] != ' ' {
+		return 0
+	}
+	return n
+}
+
 // cleanupSQLFromNotes extracts the first ```sql block of the "Re-running the cleanup"
-// section, bounded by the next heading so a later section's block is never picked.
+// section. The section ends at the next heading of the same or a higher level than its own
+// (read from the document), so a deeper sub-heading does not cut it; lines inside a fenced
+// block are never headings, so a '#' line in the sql block does not cut it either.
 func cleanupSQLFromNotes(doc string) (string, error) {
-	_, section, ok := strings.Cut(doc, "### Re-running the cleanup")
-	if !ok {
+	lines := strings.Split(doc, "\n")
+	start, level := -1, 0
+	for i, l := range lines {
+		if lv := headingLevel(l); lv > 0 && strings.HasSuffix(l, " Re-running the cleanup") {
+			start, level = i, lv
+			break
+		}
+	}
+	if start < 0 {
 		return "", errors.New("release notes lack the 'Re-running the cleanup' section")
 	}
-	if i := strings.Index(section, "\n#"); i >= 0 {
-		section = section[:i]
+	inFence, inSQL := false, false
+	var stmt []string
+	for _, l := range lines[start+1:] {
+		switch {
+		case inSQL && l == "```":
+			return strings.Join(stmt, "\n") + "\n", nil
+		case inSQL:
+			stmt = append(stmt, l)
+		case inFence:
+			inFence = !strings.HasPrefix(l, "```")
+		case strings.HasPrefix(l, "```"):
+			inSQL = l == "```sql"
+			inFence = !inSQL
+		case headingLevel(l) > 0 && headingLevel(l) <= level:
+			return "", errors.New("the 'Re-running the cleanup' section lacks the sql block")
+		}
 	}
-	_, block, ok := strings.Cut(section, "```sql\n")
-	if !ok {
-		return "", errors.New("the 'Re-running the cleanup' section lacks the sql block")
-	}
-	stmt, _, ok := strings.Cut(block, "```")
-	if !ok {
+	if inSQL {
 		return "", errors.New("unterminated sql block")
 	}
-	return stmt, nil
+	return "", errors.New("the 'Re-running the cleanup' section lacks the sql block")
 }
 
 // TestCleanupSQLFromNotes pins the section bound: a sql block in a later section must
@@ -781,6 +809,13 @@ func TestCleanupSQLFromNotes(t *testing.T) {
 		{"own block", head + "```sql\nSELECT 1;\n```\n\n### Next\n\n```sql\nSELECT 2;\n```\n", "SELECT 1;\n", ""},
 		{"later section block ignored", head + "no block\n\n### Next\n\n```sql\nSELECT 2;\n```\n", "", "lacks the sql block"},
 		{"no section", "## X\n```sql\nSELECT 2;\n```\n", "", "lack the 'Re-running"},
+		{"deeper sub-heading before block", head + "#### Detail\n\n```sql\nSELECT 1;\n```\n", "SELECT 1;\n", ""},
+		{"heading first line after title", "## X\n\n### Re-running the cleanup\n#### Detail\n```sql\nSELECT 1;\n```\n", "SELECT 1;\n", ""},
+		{"hash line inside block", head + "```sql\n# not a heading\nSELECT 1;\n```\n", "# not a heading\nSELECT 1;\n", ""},
+		{"same-level heading ends section", head + "### Next\n```sql\nSELECT 2;\n```\n", "", "lacks the sql block"},
+		{"higher-level heading ends section", head + "## Next\n```sql\nSELECT 2;\n```\n", "", "lacks the sql block"},
+		{"other fence skipped", head + "```text\n### fake\n```\n```sql\nSELECT 1;\n```\n", "SELECT 1;\n", ""},
+		{"not a heading", head + "#nospace\n```sql\nSELECT 1;\n```\n", "SELECT 1;\n", ""},
 		{"unterminated", head + "```sql\nSELECT 1;\n", "", "unterminated"},
 	}
 	for _, c := range cases {
