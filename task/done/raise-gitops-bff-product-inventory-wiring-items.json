@@ -52,5 +52,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Board-only PR; CI not awaited by instruction. Items 2-4 verbatim with MOVED prefix; follow-up carries them verbatim unticked plus two separate correction items. Decision claims verified on tmf-gitops origin/main b8cd851 (no bff product-inventory values, bff-secrets, tmf.yaml, no product-inventory rabbitmq dir, enable-product-inventory from PR #31 commit edcf83f). Item 1 tick matches the recorded 12:38:08Z decision. Decision timestamps 21:30:00Z replaced by the real commit time 21:30:11Z. Non-blocking finding tracked in the follow-up task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:32:58Z",
+    "verdict": "merge",
+    "notes": "Items 2-4 verbatim vs origin/main with only the MOVED prefix; item 1 tick matches the 12:38:08Z decision (enable-product-inventory on tmf-gitops main b8cd851). Follow-up carries items 2-4 verbatim and unticked plus three separate correction items. Decisions append-only (first entry unchanged). Spot-checked on tmf-gitops main: no bff.env.productInventory in tmf-platform.yaml, bff-secrets is the dev Secret, tmf.yaml exists; bff scope product:read:any at main.go:70. Diff holds only this task's files; validate-task-board passes. Board policy: ticked MOVED items are a hand-off, not delivery."
   }
 }
