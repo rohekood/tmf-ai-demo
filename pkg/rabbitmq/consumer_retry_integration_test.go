@@ -74,7 +74,7 @@ func TestConsumer_SuccessAcksAndLeavesDLQEmpty(t *testing.T) {
 	publishRaw(t, ch, ex, "evt.ok", amqp.Publishing{Body: []byte(`1`)})
 	next(t, got)
 
-	require.NoError(t, c.Close()) // anything unacked would be requeued
+	require.NoError(t, c.Close()) // waits for the running handler's ack; anything unacked would be requeued
 	assert.Equal(t, 0, readyMessages(t, ch, q))
 	assertDLQEmpty(t, ch, q)
 }
@@ -177,7 +177,9 @@ func TestConsumer_CloseDuringBackoffRequeuesInsteadOfDeadLettering(t *testing.T)
 	publishRaw(t, ch, ex, "evt.slow", amqp.Publishing{Body: []byte(`1`)})
 	require.Eventually(t, func() bool { return calls.count() == 1 }, waitFor, 10*time.Millisecond)
 
+	start := time.Now()
 	require.NoError(t, c.Close())
+	assert.Less(t, time.Since(start), 2*time.Second, "Close aborts the backoff instead of waiting out the grace")
 	require.Eventually(t, func() bool { return readyMessages(t, ch, q) == 1 }, waitFor, 20*time.Millisecond,
 		"an in-flight retry must be redelivered after shutdown, not lost")
 	assertDLQEmpty(t, ch, q)

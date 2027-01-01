@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from pkg-rabbitmq-orphan-ack-test-flake review",
   "description": "Non-blocking findings from the review of PR #1042 (https://github.com/rohekood/tmf-ai-demo/pull/1042), parent task pkg-rabbitmq-orphan-ack-test-flake.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -10,11 +10,26 @@
   "checklist": [
     {
       "step": "Decide whether rabbitConsumer.Close should wait (bounded, e.g. a short grace period) for the in-flight process() call to finish its ack instead of closing the channel immediately: today a handler that has succeeded but whose ack frame is not yet sent is redelivered on every graceful shutdown/deploy (one message per consumer). Record a decision; the contract is at-least-once with idempotent handlers (docs/KUBERNETES.md), so redelivery is correct, but it costs a duplicate run per consumer per deploy. If implemented, Retry must still abort via c.done and the wait must be bounded",
-      "done": false
+      "done": true
     },
     {
       "step": "Check whether the same Close-vs-in-flight-ack race makes other pkg/rabbitmq or service tests flaky (grep tests that call Close and then assert readyMessages/queue depth); the task referenced bff-rabbitmq-debug-consumer-test-race, which is not on the board under that id",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T07:55:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Implemented a bounded graceful drain in rabbitConsumer.Close: stop dispatching (done closed under flightMu), abort retry backoff via c.done as before, wait up to WithShutdownGrace (default 5s) for the single running handler to settle, then close the channel. WithShutdownGrace(0) keeps the old immediate close; negative values are ignored.",
+      "rationale": "The dispatch loop handles deliveries serially, so at most one handler is in flight and one wait covers it. 5s is well under the 30s Kubernetes default terminationGracePeriod and is spent only while a handler is running, so idle consumers still close instantly; handlers are further bounded by WithMessageTimeout. Rejected: explicit basic.cancel first (needs a consumer tag, and the loop already stops starting handlers, channel close requeues buffered deliveries anyway); a WaitGroup (Add racing Wait); draining buffered deliveries too (unbounded, contradicts the no-double-processing guard). Service callers (customer-management, mock-billing) call Close in shutdown paths and ignore its latency; none relies on an instant return."
+    },
+    {
+      "timestamp": "2027-01-01T07:55:01Z",
+      "recorded_by": "task-worker",
+      "decision": "Only TestConsumer_SuccessAcksAndLeavesDLQEmpty in pkg/rabbitmq was exposed to the Close-vs-ack race; the drain makes it deterministic, so the assertion stays direct. No service test closes a real consumer and then asserts queue depth (services poll DLQ depth with Eventually, or close only raw test channels), so no service follow-up is needed.",
+      "rationale": "grep of readyMessages/QueueDeclarePassive/.Messages in pkg and services: other pkg assertions either poll with Eventually, follow a settle sleep, or do not Close first. Weakening the assertion to Eventually would hide a regression of the drain."
     }
   ]
 }
