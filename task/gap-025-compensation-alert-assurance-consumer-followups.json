@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-025-compensation-alert-assurance-consumer review",
+  "description": "Non-blocking findings from the review of PR #1090 (task gap-025-compensation-alert-assurance-consumer).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/assurance",
+  "depends_on": [
+    "gap-025-compensation-alert-assurance-consumer"
+  ],
+  "checklist": [
+    {
+      "step": "Conform gap-025-compensation-alert-gitops-topology to the raise-gitops-* convention (see task/raise-gitops-assurance-chart-items.json): area 'tmf-gitops (separate repository)', a description saying the task tracks getting the items onto the tmf-gitops board (not working in tmf-gitops directly), and depend on raise-gitops-assurance-chart-items / enable-assurance so the queue is declared together with assurance's other topology",
+      "done": false
+    },
+    {
+      "step": "Record in the gitops topology task that raise-gitops-assurance-chart-items (another task's checklist, not edited here) does not yet list q.assurance.service.alert, its dlq, dlx and binding, and that the tmf-gitops enable-assurance task must declare them",
+      "done": false
+    }
+  ]
+}

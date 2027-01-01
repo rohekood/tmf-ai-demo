@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2027-01-01T12:58:13Z",
@@ -53,5 +53,18 @@
     "pr_number": 1090,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1090",
     "pushed_at": "2027-01-01T12:58:58Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T13:11:04Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1090",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Migration 000008 (up and down) drops and re-adds the trouble_tickets CHECK constraint, DDL that needs ACCESS EXCLUSIVE, without SET LOCAL lock_timeout = '5s'. docs/architecture/MIGRATIONS.md s.3 (Locks) and s.5 item 5 require it in migrations written from now on. Add it as the first statement of both files.",
+        "file": "services/assurance/internal/adapter/repository/migrations/000008_ticket_source_compensation_alert.up.sql",
+        "line": 3
+      }
+    ],
+    "notes": "Everything else passes: assurance tests by package (-race), coverage 100%, golangci-lint, go vet, gofmt, check-modules-standalone, check-external-doc-citations (253), check-rabbitmq-gitops-sync against tmf-gitops; mutation (idempotency source key made unique per delivery) fails TestCompensationAlert_Request and TestEvents_JeopardyAlert. Deployment safety: assurance is not deployed in tmf-gitops (no assurance in clusters/, enable-assurance task is open, umbrella assurance.enabled false), so the new queue cannot break dev. Non-blocking findings are in gap-025-compensation-alert-assurance-consumer-followups."
   }
 }
