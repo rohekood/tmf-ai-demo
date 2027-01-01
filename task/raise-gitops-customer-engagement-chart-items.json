@@ -60,5 +60,11 @@
       "rationale": "Checked tmf-gitops origin/main (11f95f6) and open PRs on 2027-01-01: task/enable-customer-engagement.json (depends on enable-billing-invoicing) already folds this task and lists the database, Secret, RabbitMQ topology (five order + one billing + two dead-letter bindings), Auth0, values, network policy and mock-channel items. A duplicate gitops task would conflict with it; rejected. None of those manifests is on gitops main: clusters/dev/release/rabbitmq has no customer-engagement directory, clusters/dev/images has no customer-engagement, tmf-platform.yaml has no customer-engagement block and tmf.yaml does not list it, so ticking them as done would be false; they are MOVED per docs/TASK_BOARD_CONVENTIONS.md. Item 8 (Customer Management deployed and answering query.customer.get) is met on tmf-gitops main: clusters/dev/release/apps/tmf-platform.yaml sets customer-management.enabled=true (image customer-management-v0.6.9, Secret customer-management-secrets) and clusters/dev/release/rabbitmq/customer-management/bindings.yaml has Binding customer-rpc-get (customer.events -> customer_rpc_queue, routing key query.customer.get; last changed in ad359f5, tmf-gitops PR #32); the handler is services/customer-management/internal/transport/rabbitmq/listener.go. No new tmf-ai-demo gap task: the chart, Secret-name and role wording gaps are already tracked by gap-025-customer-engagement-chart-followups (it says the role is missing from db-init.sql, and the PASSIVE_DECLARE hint), and the corrections are carried as separate items in the follow-up."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/raise-gitops-customer-engagement-chart-items",
+    "pr_number": 1207,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1207",
+    "pushed_at": "2027-01-01T21:26:00Z"
+  }
 }
