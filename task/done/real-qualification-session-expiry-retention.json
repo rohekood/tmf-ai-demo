@@ -66,5 +66,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "CI at head 32c249c1 green, incl. Go (services/qualification) (race tests with TestSessionPruner_*, expired-session tests, 100% coverage gate), Go modules standalone. Local container tests could not run (kernel key quota full); locally passed: lint, vet, gofmt, check-modules-standalone, check-external-doc-citations, non-DB unit tests, migration 9-11 round trip. merge-tree clean against origin/main and PR #1076's branch. The two mutations (skip redaction; prune without grace) were assessed by reading only, not run: the redaction test asserts no street/customer/plain id remains in audit rows, and the grace tests keep an expired-inside-grace row that must survive. Clock: columns are TIMESTAMP, now() AT TIME ZONE 'UTC' is correct and shared by Get, FindExpired and pruner. Migration 000011 has lock_timeout in up and down, additive, older image unaffected. 24h grace is a configurable service default (TMF679/TMF645 set no post-validity lifecycle). Non-blocking findings in real-qualification-session-expiry-retention-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T15:06:24Z",
+    "verdict": "merge",
+    "notes": "Tests and coverage rest on CI at 32c249c1 (Go (services/qualification) green); no DB tests run locally (kernel key quota full). 341c39a9 differs from 32c249c1 by task JSON only (git diff --stat). Read the diff: now() AT TIME ZONE 'UTC' matches TIMESTAMP columns and is shared by Get, FindExpired and the pruner; migration 000011 is function-only with lock_timeout in up and down; pruner deletes in batches, one transaction per batch, with delete and audit.redact_sessions atomic (rollback test). By reading: skipping the redaction is caught by the audit redaction test and the rollback test; pruning without grace is caught by the in-grace rows that must survive and the boundary test. golangci-lint: 0 issues. validate-task-board: clean."
   }
 }
