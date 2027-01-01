@@ -37,5 +37,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "CI green at 02e6b41a incl. Go (services/party-management) race tests and 100% coverage gate. Multi-replica sweep test mirrors handlers sweep (IsErased then ErasePerson in one tx, 6 goroutines) and asserts 1 erase, N-1 skips, 1 outbox confirmation, 1 ledger row. Migration 000021 changes are comments only (lock_timeout unchanged, no SQL behaviour change); compatibility and not-LOSSY statements are accurate (down drops triggers only). No chart, consumer or PERSONAL_DATA.md change; no other task checklist edited. No visible surface. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T17:48:55Z",
+    "verdict": "merge",
+    "notes": "Read full diff; golangci-lint on services/party-management: 0 issues; validate-task-board clean; diff 02e6b41a..HEAD is task JSON only; no other task file edited. MultiReplicaSweep test: advisory lock in IsErased/ErasePerson serialises replicas; removing the IsErased check makes skipped stay 0 so the N-1 skip assertion fails (mutation by reading). Migration 000021 changes are comments only; ARCHITECTURE.md compatibility/not-LOSSY paragraph accurate. Tests not re-run locally (host container quota); CI green at 02e6b41a is the record."
   }
 }
