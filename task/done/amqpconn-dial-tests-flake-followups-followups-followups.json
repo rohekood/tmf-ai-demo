@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Rework verified: task/amqp-broker-readiness-rollout.json identical to origin/main; decision is local and worded as this task's own; original item restored verbatim as MOVED and carried unticked in amqp-broker-readiness-rollout-helper-proposal; validate-task-board clean. JSON-only PR, no visible surface. Non-blocking: first decision was reworded in place in round 1 (disclosed in a later decision; never on main); MOVED item ticked per current practice pending owner-board-moved-item-tick-policy; decision text says the rollout names qualification cmd/server as reference but its stated reference is amqpconn_test.go (cmd/server is cited as an example copy). Tracked in followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T17:51:48Z",
+    "verdict": "merge",
+    "notes": "JSON-only PR. Checked: task/amqp-broker-readiness-rollout.json identical to origin/main (no diff from merge base); original checklist item text exact under MOVED prefix and carried unticked in amqp-broker-readiness-rollout-helper-proposal; origin/main version of this task had no decisions so append-only holds (in-PR reword never reached main); MOVED tick follows current practice, policy open in owner-board-moved-item-tick-policy, non-blocking; followups file exists; validate-task-board clean (1148 files). No code, so no coverage/smoke run."
   }
 }
