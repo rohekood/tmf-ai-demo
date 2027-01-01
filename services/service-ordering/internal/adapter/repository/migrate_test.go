@@ -2,6 +2,8 @@ package repository_test
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/golang-migrate/migrate/v4/source"
@@ -49,4 +51,15 @@ func TestMigrate_Failures(t *testing.T) {
 		require.NoError(t, openDB(t, url).Exec("CREATE TABLE outbox_events (id int)").Error)
 		assert.ErrorContains(t, repository.Migrate(url), "failed to run migrations")
 	})
+}
+
+// MIGRATIONS.md s.3: DDL that locks sets lock_timeout so a migration fails fast instead of
+// stalling every replica's startup. 000009 adds foreign keys to service_orders and
+// activation_requests (and its down file drops them).
+func TestMigration000009_SetsALockTimeout(t *testing.T) {
+	for _, f := range []string{"000009_activation_compensations.up.sql", "000009_activation_compensations.down.sql"} {
+		b, err := os.ReadFile(filepath.Join("migrations", f))
+		require.NoError(t, err)
+		assert.Contains(t, string(b), "SET LOCAL lock_timeout = '5s';", f)
+	}
 }

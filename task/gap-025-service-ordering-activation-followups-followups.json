@@ -15,9 +15,21 @@
     {
       "step": "A compensation result is recognised only by the :undo suffix of an externalId no activation row matches (domain.IsCompensation), so a foreign id that happens to end in :undo is logged as a compensation and a compensation that Service Activation never answers is invisible. Consider carrying a marker Service Activation echoes, or storing a small compensation row, so it can be correlated and its absence detected",
       "done": true
+    },
+    {
+      "step": "Review round 1 (blocking): declare evt.service.order.jeopardy.alert.created in docs/interfaces/service-ordering.json (payload serviceOrderJeopardyAlert, ex.domain.service, non-mandatory, at-least-once, idempotent on its id) and pin it in TestContractDocumentsTheCommandEventAndRoutes [done: removing the declaration makes that test fail with 'evt.service.order.jeopardy.alert.created']",
+      "done": true
+    },
+    {
+      "step": "Migration 000009 up and down set SET LOCAL lock_timeout = '5s' (MIGRATIONS.md s.3), pinned by TestMigration000009_SetsALockTimeout [done: repository tests pass]",
+      "done": true
+    },
+    {
+      "step": "Real-Postgres test TestFindCompensation_ForUpdateWaitsForTheTransactionHoldingTheRow pins the compensation row lock with bounded waits [done: removing the FOR UPDATE clause in FindCompensation makes it fail ('the second forUpdate read did not wait'); reverted]",
+      "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T04:08:27Z",
@@ -36,6 +48,12 @@
       "recorded_by": "task-worker",
       "decision": "The Assurance queue, binding and consumer for the alert are MOVED to the new task gap-025-compensation-alert-assurance-consumer.",
       "rationale": "They need scripts/rabbitmq/definitions.json and Assurance, shared areas off-limits for this task. Until then the broker drops the unbound event (not mandatory, like the state event) and the Error log and the row are the operator's view."
+    },
+    {
+      "timestamp": "2027-01-01T04:27:31Z",
+      "recorded_by": "task-worker",
+      "decision": "The lock_timeout and the row-lock test from the review's non-blocking follow-ups were done in this PR and removed from the follow-up task; 000007 and 000008 were left as they are.",
+      "rationale": "The owner asked for the bar of MIGRATIONS.md on this PR; editing already-released migrations 000007/000008 is out of this task's scope (they are applied, a checksum-free golang-migrate would accept it but it is not needed for the new table)."
     }
   ],
   "git": {

@@ -165,3 +165,58 @@ func TestCompensations_WritesNeedATransactionAndReportFailures(t *testing.T) {
 		assert.ErrorIs(t, err, boom)
 	})
 }
+
+// The row lock is what makes a redelivered result, the retry and a second replica take turns on one
+// compensation: while a transaction holds it with forUpdate, another forUpdate read waits for the
+// commit, and a plain read does not wait.
+func TestFindCompensation_ForUpdateWaitsForTheTransactionHoldingTheRow(t *testing.T) {
+	f := newFixture(t)
+	_, c := storedCompensation(t, f)
+
+	locked := make(chan struct{})
+	release := make(chan struct{})
+	firstDone := make(chan error, 1)
+	go func() {
+		firstDone <- f.run(func(ctx context.Context) error {
+			if _, err := f.repo.FindCompensation(ctx, c.ExternalID, true); err != nil {
+				return err
+			}
+			close(locked)
+			<-release
+			return nil
+		})
+	}()
+	select {
+	case <-locked:
+	case err := <-firstDone:
+		t.Fatalf("the first transaction ended before it held the row: %v", err)
+	case <-time.After(30 * time.Second):
+		t.Fatal("the first transaction did not lock the row")
+	}
+
+	_, err := f.repo.FindCompensation(context.Background(), c.ExternalID, false)
+	require.NoError(t, err, "a plain read does not wait for the lock")
+
+	secondDone := make(chan error, 1)
+	go func() {
+		secondDone <- f.run(func(ctx context.Context) error {
+			_, err := f.repo.FindCompensation(ctx, c.ExternalID, true)
+			return err
+		})
+	}()
+	select {
+	case err := <-secondDone:
+		close(release)
+		t.Fatalf("the second forUpdate read did not wait for the first transaction (err %v)", err)
+	case <-time.After(time.Second):
+	}
+
+	close(release)
+	require.NoError(t, <-firstDone)
+	select {
+	case err := <-secondDone:
+		require.NoError(t, err)
+	case <-time.After(30 * time.Second):
+		t.Fatal("the second transaction did not get the row after the first committed")
+	}
+}

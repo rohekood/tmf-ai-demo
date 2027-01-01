@@ -1,3 +1,4 @@
+SET LOCAL lock_timeout = '5s';
 -- The compensating deactivations this service queued for activations that completed after their
 -- service order gave up on them (docs: services/service-ordering/docs/ARCHITECTURE.md, "Completion").
 -- One row per deactivation, keyed by the externalId this service issued for it, so only an id found
