@@ -54,5 +54,11 @@
       "rationale": "docs/KUBERNETES.md s.6 (minor for new values and templates). PR 1147 also bumps the umbrella to 0.57.0: whichever merges second rebases onto the next minor. Also removed the stale 'maybe a CronJob' comments from the chart values."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-invoicing-periodic-run",
+    "pr_number": 1248,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1248",
+    "pushed_at": "2027-01-01T23:08:13Z"
+  }
 }
