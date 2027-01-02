@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from shopping-cart-prune-test-ledger-race review",
   "description": "Non-blocking findings from the review of shopping-cart-prune-test-ledger-race (PR #1326).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/shopping-cart",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T07:13:29Z",
@@ -27,5 +26,12 @@
     "pr_number": 1352,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1352",
     "pushed_at": "2027-01-02T07:13:51Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T07:16:24Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1352",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Test-only. insertWhenMigrated retries any error for 30s and fails with require.NoError(lastErr, 'the <table> insert kept failing for 30s'), so a permanent error (bad column) fails in bounded time naming the real SQL error. Item wording allows keep-and-report-last-error. Decision to retry on any error is justified (42703 during start-up). 3x -race -count=1 runs pass, coverage gate 100%, golangci-lint 0 issues, gofmt/vet clean. No visible surface. Minor: the 30s deadline and 100ms sleep are hard-coded in the helper (acceptable)."
   }
 }
