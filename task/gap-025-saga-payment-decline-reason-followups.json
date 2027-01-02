@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-saga-payment-decline-reason review",
   "description": "Non-blocking findings from the review of PR #745 (https://github.com/rohekood/tmf-ai-demo/pull/745), parent task gap-025-saga-payment-decline-reason.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/pocv, services/self-service",
   "depends_on": [
@@ -50,8 +50,15 @@
   "review": {
     "reviewed_at": "2027-01-02T01:37:15Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1287",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Code and tests accepted: 10-code allow-list matches billing.json (8 declined reasons + PaymentMethodMissing/Invalid); BFF and pocv domain tests pass with -race; coverage gate 100% for bff and pocv; lint clean; mutation (skip history scrub) killed. The task cannot close yet: the MOVED item is unticked and validate_tasks.py rejects a closed task with an unchecked item. Closing waits on owner-board-moved-item-tick-policy (or delivery of owner-order-status-decline-wording). Non-blocking findings are in gap-025-saga-payment-decline-reason-followups-followups."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "json.Marshal(saga) error branch is never executed (coverage profile shows 0 hits for lines 52-54), so the '100%' in the review is a rounded figure, not real. With main's own gap (me_recommendation_handlers.go:126) the services/self-service/bff module total is 99.9% and 'COVERAGE_MODULES=services/self-service/bff scripts/coverage-gate.sh go' fails on the rebased branch. Remove the unreachable branch (e.g. marshal a map of valid RawMessage cannot fail; return the marshal result or restructure) or cover it, so saga_decline_reason.go is 100.0% function by function.",
+        "file": "services/self-service/bff/internal/transport/http/saga_decline_reason.go",
+        "line": 52
+      }
+    ],
+    "notes": "Code and tests accepted: 10-code allow-list matches billing.json (8 declined reasons + PaymentMethodMissing/Invalid); BFF and pocv domain tests pass with -race; coverage gate 100% for bff and pocv; lint clean; mutation (skip history scrub) killed. The task cannot close yet: the MOVED item is unticked and validate_tasks.py rejects a closed task with an unchecked item. Closing waits on owner-board-moved-item-tick-policy (or delivery of owner-order-status-decline-wording). Non-blocking findings are in gap-025-saga-payment-decline-reason-followups-followups. PR-decision override 2027-01-02: after rebasing onto origin/main the bff coverage gate fails at 99.9% (saga_decline_reason.go:52 error branch uncovered; the earlier 100% was rounding). The MOVED item stays ticked under the owner's 2027-01-02 policy; only the coverage gap needs fixing."
+  },
+  "stage": "needs_work"
 }
