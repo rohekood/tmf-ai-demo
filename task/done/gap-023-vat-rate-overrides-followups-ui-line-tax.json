@@ -1,7 +1,7 @@
 {
   "title": "Show the per-line VAT rate in the self-service cart (follow-up of gap-023-vat-rate-overrides-followups)",
   "description": "Split from gap-023-vat-rate-overrides-followups item 2. The cart already carries each line's VAT rate (items[].itemPrice[recurring].taxRate, and oneTime.taxRate for a fee) and Pricing answers mixed-rate carts (a reduced and a standard offering), but the self-service cart shows only the effective total rate (cartTotals.tsx TaxBreakdown). Show the line's rate where a line's price is displayed, and keep the total's rate as the informational effective one (taxAmount authoritative). Deferred from the parent because services/self-service was being changed by another worker when it was done.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/self-service",
   "depends_on": [
@@ -36,11 +36,17 @@
       "rationale": "TMF622/TMF678 carry tax per price line (itemPrice/orderTotalPrice taxRate), so the line rate is the source of truth for a mixed-rate cart. Rejected: computing a rate from net/tax amounts (would invent rounding artefacts) and showing 0% for unknown (misleading). Rates are displayed exactly as the API returns them."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-023-vat-rate-overrides-followups-ui-line-tax",
     "pr_number": 1304,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1304",
     "pushed_at": "2027-01-02T04:15:49Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T04:23:55Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1304",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "ui coverage gate 100%, eslint, tsc -b, lint:classes, test:stories (136) pass; smoke cart.png shows 'incl. 20% VAT' / 'incl. 9% VAT' per line with the total Tax (20%) kept. Smoke still reports 16 problems, all unmocked GET /api/me/recommendations (501): pre-existing (RecommendationsSection in CartPage and no mock in smoke/run.mjs at main b8d2dd73, from #1244), tracked in follow-ups. Non-blocking: one-time fee rate not shown per line / one-time-only lines show no rate."
   }
 }
