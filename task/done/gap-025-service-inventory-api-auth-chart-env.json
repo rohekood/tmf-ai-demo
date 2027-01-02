@@ -1,7 +1,7 @@
 {
   "title": "Chart and gitops env for the authenticated Service Inventory API",
   "description": "gap-025-service-inventory-api-auth makes Service Inventory refuse requests without a bearer token and start only with AUTH_ISSUER_URL and AUTH_AUDIENCE (docs/architecture/API_AUTH.md). The Helm chart (gap-025-service-inventory-chart) was not touched by that task. Wire the two settings so a deployment of the service starts; no service calls the API, so there is no client credential to add.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "releases/charts, tmf-gitops (separate repository)",
   "depends_on": [
@@ -43,11 +43,17 @@
       "rationale": "Run on current main (2d4cccbd) with no chart changes."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-service-inventory-api-auth-chart-env",
     "pr_number": 1293,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1293",
     "pushed_at": "2027-01-02T02:06:50Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T02:07:24Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1293",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only PR. Verified independently: values.yaml:84-85 and deployment.yaml:53-60 wire AUTH_ISSUER_URL/AUTH_AUDIENCE; the guard is in releases/charts/tmf-platform/templates/guards.yaml:147-151 (not the service-inventory chart). helm template of the umbrella (deps built, scratch copy) with service-inventory.enabled=true and no values fails with the guard message; with both set it renders both env vars; issuer-only is refused. Gitops item exists in done/raise-gitops-service-inventory-chart-items.json (MOVED) and its follow-up task is open and contains authIssuerUrl. Decisions are append-only; no other task changed; board validator clean."
   }
 }
