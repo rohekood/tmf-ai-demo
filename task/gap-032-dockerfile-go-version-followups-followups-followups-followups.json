@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T08:45:00Z",
@@ -37,5 +37,11 @@
       "decision": "Leave the first checklist item (run check-dependabot-coverage.sh as a CI step) unticked in this PR.",
       "rationale": "It needs edits to .github/workflows/ci.yml and/or scripts/, which are off limits for this task. It needs a separate task that may touch ci.yml; the corrected-decision reconciliation goes with it."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-032-dockerfile-go-version-followups-followups-followups-followups",
+    "pr_number": 1376,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1376",
+    "pushed_at": "2027-01-02T08:45:11Z"
+  }
 }
