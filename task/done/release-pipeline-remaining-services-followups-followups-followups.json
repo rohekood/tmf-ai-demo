@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from release-pipeline-remaining-services-followups-followups review",
   "description": "Non-blocking findings from the review of PR #1323 (https://github.com/rohekood/tmf-ai-demo/pull/1323), task release-pipeline-remaining-services-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": ".github/workflows, docs",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T08:45:00Z",
@@ -27,5 +26,18 @@
     "pr_number": 1375,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1375",
     "pushed_at": "2027-01-02T08:45:07Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T08:45:54Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1375",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Moved note says 'the untagged-service steps above do not apply' but the 'To cut the first release' steps are now below it",
+        "file": "docs/RELEASING.md",
+        "line": 94
+      }
+    ],
+    "notes": "Docs-only. 31 workflow files carry pkg/** (counted). mock-providers-ci.yml defines mock-gis-pr/mock-gis/mock-billing-pr/mock-billing; two run per event, matching the text. No other doc cites the old location; section 5 ends cleanly. docs/RELEASING.md is not in scripts/ci-module-inputs.txt (only docs/interfaces/, testdata/ and three specific docs), so it does not trigger all-module CI. Board validator passes. CI checks were still pending at review time (Analyze, Detect changes); no code changed."
   }
 }
