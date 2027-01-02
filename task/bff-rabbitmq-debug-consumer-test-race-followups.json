@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T23:49:20Z",
@@ -35,5 +35,11 @@
       "decision": "Item 3 was delivered as a context note appended to the description of the open task bff-payment-method-refusal-echo-test-flake-followups-followups, not its checklist.",
       "rationale": "The named task bff-payment-method-refusal-echo-test-flake-followups is already closed in done/ and its PR merged; its open successor carries the exchange-hygiene work. Rejected editing the closed task or the successor's checklist (another task's checklist). The 'each passes alone at -count=2' claim comes from the review finding; not re-run here."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/bff-rabbitmq-debug-consumer-test-race-followups",
+    "pr_number": 1263,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1263",
+    "pushed_at": "2027-01-02T00:01:02Z"
+  }
 }
