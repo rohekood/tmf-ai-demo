@@ -39,5 +39,10 @@
       }
     ],
     "notes": "Docs-only. 31 workflow files carry pkg/** (counted). mock-providers-ci.yml defines mock-gis-pr/mock-gis/mock-billing-pr/mock-billing; two run per event, matching the text. No other doc cites the old location; section 5 ends cleanly. docs/RELEASING.md is not in scripts/ci-module-inputs.txt (only docs/interfaces/, testdata/ and three specific docs), so it does not trigger all-module CI. Board validator passes. CI checks were still pending at review time (Analyze, Detect changes); no code changed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T08:46:36Z",
+    "verdict": "merge",
+    "notes": "Docs-only. Read diff of docs/RELEASING.md (mock-providers note moved into first-release section; pkg/** paragraph mentions mock-providers-ci two jobs). Counted 31 workflows with a pkg/** filter; mock-providers-ci.yml has mock-gis/mock-billing plus -pr variants gated by event_name, matching the text. Follow-up task ...-followups-followups-followups-followups.json has the above->below and rewrap item. Board validator: no violations. Branch not behind origin/main. No code, so no coverage rerun."
   }
 }
