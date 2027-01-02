@@ -108,7 +108,7 @@ type Activation interface {
 	ListActivations(ctx context.Context, f domain.Filter, offset, limit int) ([]domain.Activation, int, error)
 	// Deactivate handles the command to take down an activated service: it takes the configuration of
 	// the activation back from the network and records and announces the result, once per external
-	// id (a redelivery returns the stored deactivation).
+	// id (a redelivery returns the stored deactivation and announces its result again).
 	Deactivate(ctx context.Context, r domain.DeactivationRequest) (domain.Deactivation, error)
 }
 

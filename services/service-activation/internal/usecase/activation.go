@@ -208,7 +208,9 @@ func (s *Service) ListActivations(ctx context.Context, f domain.Filter, offset, 
 // Deactivate handles the command to take one RFS item down, the end of a terminated product:
 //
 //  1. It stores the deactivation as requested, once per external id; a redelivery after the result
-//     was recorded returns it unchanged and announces nothing again.
+//     was recorded returns it unchanged and announces it again (the same event, queued anew), so a
+//     caller whose copy of the result event was lost and that sends the command again recovers it.
+//     The network is not asked again.
 //  2. It finds the activation whose configuration is to go. One that does not exist, or whose
 //     configuration was not applied and kept (it did not complete), leaves nothing to take back:
 //     that is a failed result, so the service order is not completed on a service that may still run.
@@ -232,7 +234,10 @@ func (s *Service) Deactivate(ctx context.Context, r domain.DeactivationRequest) 
 		return domain.Deactivation{}, err
 	}
 	if d.Final() {
-		slog.InfoContext(ctx, "deactivation already has its result", "deactivationId", d.ID, "externalId", d.ExternalID, "state", d.State)
+		slog.InfoContext(ctx, "deactivation already has its result, announcing it again", "deactivationId", d.ID, "externalId", d.ExternalID, "state", d.State)
+		if err := s.tm.Run(ctx, func(ctx context.Context) error { return s.pub.PublishDeactivationResult(ctx, d) }); err != nil {
+			return domain.Deactivation{}, err
+		}
 		return d, nil
 	}
 

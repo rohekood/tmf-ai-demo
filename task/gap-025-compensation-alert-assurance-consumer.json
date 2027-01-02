@@ -20,5 +20,13 @@
       "step": "Update services/service-ordering/docs/ARCHITECTURE.md ('What is not done here') to say the alert is consumed",
       "done": false
     }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T02:41:46Z",
+      "recorded_by": "task-worker",
+      "decision": "Scope note for this task from the review follow-up gap-025-service-ordering-activation-followups-followups-followups (its checklist is unchanged). (1) Broker parts to name and deliver: the consumer queue, its q.<name>.dlx dead-letter exchange and q.<name>.dlq queue, the binding of evt.service.order.jeopardy.alert.created on ex.domain.service in scripts/rabbitmq/definitions.json, Assurance's topology test pinning them, and the mirror of the queues in tmf-gitops / the chart (tmf-gitops PRs are merged by the owner; scripts/check-rabbitmq-gitops-sync.sh checks the mirror). The consumer stays gated off by default until the gitops queue exists (RABBITMQ_PASSIVE_DECLARE=true). (2) Update docs/interfaces/assurance.json with the consumed event (queue, binding, idempotent key serviceOrderJeopardyAlert.id). (3) The alert payload is already renamed: the description's alertType/serviceOrderId are now jeopardyType and serviceOrder {id, @referredType}; the shape is in docs/interfaces/service-ordering.json and service-ordering ARCHITECTURE.md s.9. (4) The alert carries no href: Assurance resolves the order by serviceOrder.id (decision recorded on the follow-up task).",
+      "rationale": "The review asked that the moved task name the broker parts explicitly and update the consumed-event interface doc. Another task's checklist must not be edited, so the scope is recorded here as an append-only decision that the implementer of this task reads with the checklist."
+    }
   ]
 }
