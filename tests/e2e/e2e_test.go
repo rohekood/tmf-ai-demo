@@ -112,6 +112,7 @@ func (s *E2ESuite) SetupSuite() {
 	s.buildService("order-management", "../../services/order-management/cmd/server", "../../services/order-management")
 	s.buildService("resource-allocation", "../../services/resource-allocation/cmd/server", "")
 	s.buildService("product-inventory", "../../services/product-inventory/cmd/server", "../../services/product-inventory")
+	s.buildService("service-ordering", "../../services/service-ordering/cmd/server", "../../services/service-ordering")
 	s.buildService("recommendation", "../../services/recommendation/cmd/server", "")
 	s.buildService("mock-gis", "../../services/qualification/cmd/mock-gis", "")
 	s.buildService("mock-billing", "../../services/pocv/cmd/mock-billing", "")
@@ -219,7 +220,7 @@ func (s *E2ESuite) setupDatabases() {
 	s.Require().NoError(err)
 	defer func() { _ = conn.Close(s.ctx) }()
 
-	dbs := []string{"cart", "pocv", "party", "customer", "catalog", "qualification", "pricing", "ordermgmt", "resourcealloc", "productinv"}
+	dbs := []string{"cart", "pocv", "party", "customer", "catalog", "qualification", "pricing", "ordermgmt", "resourcealloc", "productinv", "serviceordering"}
 	for _, dbName := range dbs {
 		_, _ = conn.Exec(s.ctx, fmt.Sprintf("CREATE DATABASE %s;", dbName))
 	}
@@ -277,7 +278,7 @@ func (s *E2ESuite) startService(name, dbName, waitForLog string, extraEnv ...str
 	// Every service answers its probes on its own port: they all run on this host, and their
 	// defaults (8080, 8081) would collide.
 	cmd.Env = append(cmd.Env, fmt.Sprintf("HTTP_PORT=%s", s.freePort()))
-	if name == "order-management" || name == "resource-allocation" || name == "product-inventory" {
+	if name == "order-management" || name == "resource-allocation" || name == "product-inventory" || name == "service-ordering" {
 		cmd.Env = append(cmd.Env, "AUTH_ISSUER_URL="+s.issuer.URL, "AUTH_AUDIENCE="+apiauthtest.Audience)
 	}
 	cmd.Env = append(cmd.Env, extraEnv...)
@@ -2675,4 +2676,213 @@ func (s *E2ESuite) seedRecommendationCustomer() string {
 	id := s.seedPartyCustomer(uuid.New().String(), "Active")
 	s.seedCustomer(id, "Standard")
 	return id
+}
+
+// startFulfilment starts Order Management (its HTTP API on the returned port) and Service Ordering
+// for one test and returns the stop function. Order Decomposition and Service Activation are not
+// started: the test plays the decomposition's cmd.service.order.create itself (decision on
+// gap-025-product-order-cancel-e2e: the real one needs the service catalog and its replica, none of
+// which the cancel path reads), and with no activation the service order stays inProgress once its
+// resources are allocated, which is the state a cancel can still reach.
+func (s *E2ESuite) startFulfilment() (orderPort string, stop func()) {
+	orderPort = s.freePort()
+	s.startService("order-management", "ordermgmt", "Order Management Service Started", "HTTP_PORT="+orderPort)
+	s.startService("service-ordering", "serviceordering", "Service Ordering Service Started")
+	return orderPort, func() {
+		s.stopService("service-ordering")
+		s.stopService("order-management")
+	}
+}
+
+// completedProductOrder runs a checkout through the saga until Order Management holds the order
+// `completed` and returns its id.
+func (s *E2ESuite) completedProductOrder(ch *amqp.Channel) string {
+	_ = ch.ExchangeDeclare("catalog_events", "topic", true, false, false, false, nil)
+	offeringID := uuid.New().String()
+	s.publish(ch, "catalog_events", "evt.catalog.offering.created",
+		fmt.Sprintf(`{"productOffering": {"id": "%s", "name": "Cheap", "lifecycleStatus": "Active", "productOfferingPrice": [{"id": "p1", "priceType": "recurring", "price": {"unit": "EUR", "value": 10}}]}}`, offeringID))
+	s.awaitCartPrice(offeringID)
+	cartID := uuid.New().String()
+	cartUpdated := s.bindQueue(ch, "ex.domain.commerce", "evt.cart.session.updated")
+	s.publish(ch, "ex.domain.commerce", "cmd.cart.item.add",
+		fmt.Sprintf(`{"cartId": "%s", "offeringId": "%s", "quantity": 1}`, cartID, offeringID))
+	s.next(cartUpdated, "evt.cart.session.updated")
+	s.publishAsUser(ch, "ex.domain.order", "cmd.order.checkout.submit", s.checkoutBody(cartID), "auth0|e2e-user")
+
+	var orderID string
+	s.Require().Eventually(func() bool {
+		var status string
+		status, orderID = s.sagaForCart(cartID)
+		return status == "COMPLETED" && orderID != ""
+	}, 60*time.Second, 500*time.Millisecond, "the checkout saga must end COMPLETED with an order")
+	orderDB := s.dbConn("ordermgmt")
+	defer func() { _ = orderDB.Close(s.ctx) }()
+	s.Require().Eventually(func() bool {
+		var state string
+		return orderDB.QueryRow(s.ctx, "SELECT state FROM product_orders WHERE id = $1", orderID).Scan(&state) == nil && state == "completed"
+	}, 30*time.Second, 250*time.Millisecond, "Order Management must complete the order")
+	return orderID
+}
+
+// decompose plays Order Decomposition for orderID: the cmd.service.order.create it publishes for a
+// fibre access order (one RFS_GPON item, which takes a port, a VLAN id and an ONT).
+func (s *E2ESuite) decompose(ch *amqp.Channel, orderID string) {
+	_ = ch.ExchangeDeclare("ex.domain.service", "topic", true, false, false, false, nil)
+	s.publish(ch, "ex.domain.service", "cmd.service.order.create", fmt.Sprintf(
+		`{"externalId": "%[1]s", "orderId": "%[1]s", "sagaId": "%[2]s", "customerId": "auth0|e2e-user", "serviceOrderItem": [`+
+			`{"id": "1.1", "action": "add", "productOrderItemId": "1", "service": {"serviceSpecification": {"id": "RFS_GPON", "@referredType": "ResourceFacingServiceSpecification"}}}]}`,
+		orderID, uuid.NewString()))
+}
+
+// cancelProductOrder posts the TMF622 CancelProductOrder of orderID with the operator's scope and
+// returns the status and the body.
+func (s *E2ESuite) cancelProductOrder(orderPort, orderID string) (int, map[string]any) {
+	raw, err := json.Marshal(map[string]any{"productOrder": map[string]any{"id": orderID}, "cancellationReason": "e2e"})
+	s.Require().NoError(err)
+	req, err := http.NewRequest(http.MethodPost, "http://127.0.0.1:"+orderPort+"/tmf-api/productOrderingManagement/v4/cancelProductOrder", bytes.NewReader(raw))
+	s.Require().NoError(err)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+s.issuer.Token(apiauthtest.Claims{Sub: "e2e-operator", Scopes: []string{"order:cancel:any", "order:read:any"}}))
+	resp, err := http.DefaultClient.Do(req)
+	s.Require().NoError(err)
+	defer func() { _ = resp.Body.Close() }()
+	var out map[string]any
+	s.Require().NoError(json.NewDecoder(resp.Body).Decode(&out))
+	return resp.StatusCode, out
+}
+
+// getProductOrderState reads the order's state through the API (an operator token).
+func (s *E2ESuite) getProductOrderState(orderPort, orderID string) string {
+	req, err := http.NewRequest(http.MethodGet, "http://127.0.0.1:"+orderPort+"/tmf-api/productOrderingManagement/v4/productOrder/"+orderID, nil)
+	s.Require().NoError(err)
+	req.Header.Set("Authorization", "Bearer "+s.issuer.Token(apiauthtest.Claims{Sub: "e2e-operator", Scopes: []string{"order:read:any"}}))
+	resp, err := http.DefaultClient.Do(req)
+	s.Require().NoError(err)
+	defer func() { _ = resp.Body.Close() }()
+	s.Require().Equal(http.StatusOK, resp.StatusCode)
+	var out struct {
+		State string `json:"state"`
+	}
+	s.Require().NoError(json.NewDecoder(resp.Body).Decode(&out))
+	return out.State
+}
+
+// serviceOrderState returns the state and id of the service order of a product order ("" if none).
+func (s *E2ESuite) serviceOrderState(orderID string) (state, id string) {
+	db := s.dbConn("serviceordering")
+	defer func() { _ = db.Close(s.ctx) }()
+	if err := db.QueryRow(s.ctx, "SELECT state, id::text FROM service_orders WHERE external_id = $1", orderID).Scan(&state, &id); err != nil {
+		return "", ""
+	}
+	return state, id
+}
+
+// heldPoolItems counts the pool resources held by the resource orders of a service order (their
+// external ids are "<service order id>:<item id>").
+func (s *E2ESuite) heldPoolItems(serviceOrderID string) int {
+	db := s.dbConn("resourcealloc")
+	defer func() { _ = db.Close(s.ctx) }()
+	var n int
+	s.Require().NoError(db.QueryRow(s.ctx, `
+		SELECT count(*) FROM pool_items p
+		JOIN resource_order_items i ON i.id = p.allocated_item_id
+		JOIN resource_orders o ON o.id = i.resource_order_id
+		WHERE o.external_id LIKE $1 AND o.state = 'completed'`, serviceOrderID+":%").Scan(&n))
+	return n
+}
+
+// resourceOrdersOf counts the resource orders (any state) of a service order.
+func (s *E2ESuite) resourceOrdersOf(serviceOrderID string) int {
+	db := s.dbConn("resourcealloc")
+	defer func() { _ = db.Close(s.ctx) }()
+	var n int
+	s.Require().NoError(db.QueryRow(s.ctx, "SELECT count(*) FROM resource_orders WHERE external_id LIKE $1", serviceOrderID+":%").Scan(&n))
+	return n
+}
+
+// Test23: a customer-visible cancel of a completed product order (TMF622 cancelProductOrder)
+// reaches the service order through evt.order.management.cancelled: the service order, in
+// progress with its port, VLAN id and ONT allocated, ends cancelled and the three go back to the
+// pools.
+func (s *E2ESuite) Test23_CancelProductOrder_CancelsTheServiceOrderAndReleasesItsPoolResources() {
+	orderPort, stop := s.startFulfilment()
+	defer stop()
+	conn, err := amqp.Dial(s.rabbitURL)
+	s.Require().NoError(err)
+	defer func() { _ = conn.Close() }()
+	ch, err := conn.Channel()
+	s.Require().NoError(err)
+	defer func() { _ = ch.Close() }()
+
+	orderID := s.completedProductOrder(ch)
+	s.decompose(ch, orderID)
+
+	var serviceOrderID string
+	s.Require().Eventually(func() bool {
+		var state string
+		state, serviceOrderID = s.serviceOrderState(orderID)
+		return state == "inProgress" && s.heldPoolItems(serviceOrderID) == 3
+	}, 60*time.Second, 500*time.Millisecond, "the service order must be in progress holding a port, a VLAN id and an ONT")
+
+	status, answer := s.cancelProductOrder(orderPort, orderID)
+	s.Require().Equal(http.StatusCreated, status, "%v", answer)
+	s.Equal("done", answer["state"])
+	s.Equal("cancelled", s.getProductOrderState(orderPort, orderID))
+
+	s.Require().Eventually(func() bool {
+		state, _ := s.serviceOrderState(orderID)
+		return state == "cancelled" && s.heldPoolItems(serviceOrderID) == 0
+	}, 60*time.Second, 500*time.Millisecond, "the service order must end cancelled and its pool resources be released")
+}
+
+// Test24: a cancel that is quicker than the decomposition is not lost: Service Ordering records it,
+// and the service order the decomposition commands afterwards is stored cancelled with nothing
+// requested from Resource Allocation.
+func (s *E2ESuite) Test24_CancelProductOrderBeforeTheServiceOrderExists_TheLaterCreateIsStoredCancelled() {
+	orderPort, stop := s.startFulfilment()
+	defer stop()
+	conn, err := amqp.Dial(s.rabbitURL)
+	s.Require().NoError(err)
+	defer func() { _ = conn.Close() }()
+	ch, err := conn.Channel()
+	s.Require().NoError(err)
+	defer func() { _ = ch.Close() }()
+	_ = ch.ExchangeDeclare("ex.domain.resource", "topic", true, false, false, false, nil)
+	resourceCmds := s.bindQueue(ch, "ex.domain.resource", "cmd.resource.order.create")
+
+	orderID := s.completedProductOrder(ch)
+	status, answer := s.cancelProductOrder(orderPort, orderID)
+	s.Require().Equal(http.StatusCreated, status, "%v", answer)
+	s.Equal("cancelled", s.getProductOrderState(orderPort, orderID))
+
+	// Service Ordering found no service order and recorded the cancel.
+	db := s.dbConn("serviceordering")
+	defer func() { _ = db.Close(s.ctx) }()
+	s.Require().Eventually(func() bool {
+		var n int
+		return db.QueryRow(s.ctx, "SELECT count(*) FROM cancelled_product_orders WHERE external_id = $1", orderID).Scan(&n) == nil && n == 1
+	}, 60*time.Second, 250*time.Millisecond, "Service Ordering must record the cancel that found no service order")
+
+	// The decomposition's command arrives late: the order is stored cancelled and nothing is allocated.
+	s.decompose(ch, orderID)
+	var serviceOrderID string
+	s.Require().Eventually(func() bool {
+		var state string
+		state, serviceOrderID = s.serviceOrderState(orderID)
+		return state == "cancelled"
+	}, 60*time.Second, 250*time.Millisecond, "the late create must be stored cancelled")
+	var requests int
+	s.Require().NoError(db.QueryRow(s.ctx, "SELECT count(*) FROM resource_requests WHERE service_order_id = $1", serviceOrderID).Scan(&requests))
+	s.Zero(requests, "no resource order is requested for a cancelled order")
+	s.Zero(s.resourceOrdersOf(serviceOrderID), "Resource Allocation holds no order of it")
+	s.Zero(s.heldPoolItems(serviceOrderID))
+	for {
+		select {
+		case d := <-resourceCmds:
+			s.NotContains(string(d.Body), serviceOrderID, "no cmd.resource.order.create may be sent for it")
+			continue
+		case <-time.After(2 * time.Second):
+		}
+		break
+	}
 }
