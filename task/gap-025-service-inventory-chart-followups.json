@@ -32,5 +32,11 @@
       "rationale": "The change is a comment-only re-wrap in values.yaml, so a patch step per docs/KUBERNETES.md section 6; 0.67.1 as directed by the orchestrator. Rejected: a minor bump (no new values or templates). PR #1289 also edits the umbrella Chart.yaml and guards.yaml; this PR does not touch guards.yaml and the Chart.yaml version line is the only umbrella edit, so the later merger rebases."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-service-inventory-chart-followups",
+    "pr_number": 1292,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1292",
+    "pushed_at": "2027-01-02T02:04:37Z"
+  }
 }
