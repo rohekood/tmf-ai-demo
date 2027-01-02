@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T02:41:46Z",
@@ -57,5 +57,11 @@
       "decision": "Overlap with open PRs: #1269 edits services/service-ordering/docs/ARCHITECTURE.md (and docs/interfaces/service-ordering.json, handler, publisher tests, usecase, migrations 000012, charts, ...); #1290 edits services/service-ordering/docs/ARCHITECTURE.md, docs/interfaces/service-ordering.json and handler files. This task touches only ARCHITECTURE.md in services/service-ordering (two short edits: the retry row and the href decision sentence) plus one new test file, jeopardy_contract_test.go, in the publisher package. docs/interfaces/service-ordering.json is not edited.",
       "rationale": "The ARCHITECTURE.md edits are unavoidable (they correct a statement that the fix makes false and record the href decision) and are two isolated lines in the compensation section, away from the installation and auth sections the other PRs add, so a textual conflict is unlikely; whoever merges later rebases. The Go and doc-code changes were placed in service-activation and a new file to keep out of the other PRs' files."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-service-ordering-activation-followups-followups-followups",
+    "pr_number": 1298,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1298",
+    "pushed_at": "2027-01-02T02:46:29Z"
+  }
 }
