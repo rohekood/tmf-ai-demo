@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"tmf/pkg/rabbitmq"
 	"tmf/services/self-service/bff/internal/auth"
 )
 
@@ -33,6 +34,35 @@ const (
 type MeHandler struct {
 	rpcClient RPCClient
 	customers *callerCustomerCache // the status-poll owner check (resolveCallerCustomerIDCached)
+	identity  IdentitySync         // nil: the customer id is not written to the identity provider
+}
+
+// IdentitySync writes the customer id of a user to the identity provider's app_metadata
+// (docs/interfaces/external/identity-provider.md 2.2). It must return at once and never fail the
+// caller: retries and logging are its own.
+type IdentitySync interface {
+	CustomerProvisioned(userID, customerID string)
+}
+
+// SetIdentitySync turns the write of app_metadata.customer_id after provisioning on; nil keeps it off.
+func (h *MeHandler) SetIdentitySync(s IdentitySync) { h.identity = s }
+
+// syncIdentity hands the provisioned customer to the identity sync (after the reply is decided; it
+// does not block). A token without a subject or a customer reply without an id is skipped: a guess
+// is worse than no claim.
+func (h *MeHandler) syncIdentity(r *http.Request, customer json.RawMessage) {
+	if h.identity == nil {
+		return
+	}
+	sub, _ := r.Context().Value(rabbitmq.ContextKeyUser).(string)
+	var c struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(customer, &c); err != nil || c.ID == "" || sub == "" {
+		slog.Warn("provision: customer id not written to the identity provider: no customer id or no token subject")
+		return
+	}
+	h.identity.CustomerProvisioned(sub, c.ID)
 }
 
 // NewMeHandler creates a MeHandler.
@@ -187,6 +217,7 @@ func (h *MeHandler) Provision(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	h.syncIdentity(r, customer)
 	writeJSON(w, http.StatusCreated, meResolveResponse{Status: provisionStatusReady, PartyID: partyID, Customer: customer})
 }
 

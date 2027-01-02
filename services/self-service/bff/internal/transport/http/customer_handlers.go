@@ -56,6 +56,9 @@ func NewHandler(client RPCClient, hub *Hub) *Handler {
 	}
 }
 
+// SetIdentitySync turns the write of app_metadata.customer_id after POST /api/me/provision on.
+func (h *Handler) SetIdentitySync(s IdentitySync) { h.meHandler.SetIdentitySync(s) }
+
 // EnableCreditPrecheck turns the credit pre-check of the checkout on or off (off by default).
 func (h *Handler) EnableCreditPrecheck(on bool) { h.orderHandler.EnableCreditPrecheck(on) }
 

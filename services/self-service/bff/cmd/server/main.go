@@ -19,6 +19,7 @@ import (
 	"tmf/services/self-service/bff/internal/auth"
 	"tmf/services/self-service/bff/internal/config"
 	"tmf/services/self-service/bff/internal/events"
+	"tmf/services/self-service/bff/internal/identity"
 	"tmf/services/self-service/bff/internal/logx"
 	httpTransport "tmf/services/self-service/bff/internal/transport/http"
 	"tmf/services/self-service/bff/internal/transport/rabbitmq"
@@ -76,6 +77,19 @@ const productInventoryScope = "product:read:any"
 const appointmentScope = "appointment:read:any appointment:create:any appointment:update:any"
 
 const eventsMessageTimeout = 30 * time.Second
+
+// customerEventsExchange is the exchange evt.customer.deleted is published on.
+const customerEventsExchange = "customer.events"
+
+// newIdentityProvider builds the identity provider port adapter the configuration names. The mock is
+// a test double (config.Validate already refused it in production unless allowed).
+func newIdentityProvider(cfg *config.Config) identity.Provider {
+	if cfg.Identity.Provider == config.IdentityProviderMock {
+		slog.Warn("the identity provider is the mock: app_metadata.customer_id goes nowhere real")
+		return identity.NewMock()
+	}
+	return identity.NewAuth0(cfg.Auth0Domain, cfg.Identity.ClientID, cfg.Identity.ClientSecret)
+}
 
 // eventsConnectionName is the connection_name the broker UI shows for the events
 // consumer's connection; the RPC client's is tmf-bff-rpc (see the rabbitmq package).
@@ -278,6 +292,28 @@ func run() error {
 		Audience: cfg.Auth0Audience, Scope: appointmentScope,
 	})
 	handler.EnableRecommendation(cfg.RecommendationURL)
+
+	// Identity provider sync (off unless IDENTITY_PROVIDER is set): write app_metadata.customer_id
+	// after provisioning, and clear it on erasure when IDENTITY_ERASURE_QUEUE names the queue (off by
+	// default: the broker declares queues passively, so the queue is provisioned first).
+	var erasureLost <-chan *amqp.Error
+	if cfg.Identity.Enabled() {
+		identitySync := identity.NewSyncer(newIdentityProvider(cfg))
+		defer identitySync.Close()
+		handler.SetIdentitySync(identitySync)
+		if cfg.Identity.ErasureQueue != "" {
+			erasureConsumer, lost, err := newConsumerFunc(cfg.RabbitMQURL, customerEventsExchange, cfg.Identity.ErasureQueue)
+			if err != nil {
+				return fmt.Errorf("failed to create erasure consumer %s: %w", cfg.Identity.ErasureQueue, err)
+			}
+			defer func() { _ = erasureConsumer.Close() }()
+			if err := identitySync.Bind(erasureConsumer); err != nil {
+				return fmt.Errorf("failed to subscribe %s: %w", cfg.Identity.ErasureQueue, err)
+			}
+			erasureLost = lost
+		}
+		slog.Info("identity provider sync", "provider", cfg.Identity.Provider, "erasure_queue", cfg.Identity.ErasureQueue)
+	}
 	handler.RegisterRoutes(mux)
 
 	// 9. Construct Middleware Chain
@@ -347,6 +383,8 @@ func run() error {
 	case <-ctx.Done():
 	case e := <-eventLost:
 		brokerLost = brokerLoss("events consumer", e)
+	case e := <-erasureLost:
+		brokerLost = brokerLoss("identity erasure consumer", e)
 	case err := <-debugLost:
 		brokerLost = err
 	}
