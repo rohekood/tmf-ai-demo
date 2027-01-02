@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-qualification-session-expiry-retention-followups review",
   "description": "Non-blocking findings from the review of real-qualification-session-expiry-retention-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1338).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/qualification",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T07:28:30Z",
@@ -31,5 +30,12 @@
     "pr_number": 1357,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1357",
     "pushed_at": "2027-01-02T07:28:50Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T07:40:33Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1357",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Item 1: TestSessionRepository now uses shared startPG; setupDB and the POSTGRES_URL env use removed, no other users in the postgres package. Item 2 ('consider whether it can share one per-package container') is a consider-item; the decision is recorded and verified: cmd/server newDB already boots one Postgres per package via pgOnce with a database per test. Qualification go test -race -p 1 all green, coverage gate 100%, golangci-lint 0 issues, go vet and gofmt clean."
   }
 }
