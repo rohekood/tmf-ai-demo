@@ -66,8 +66,9 @@ readinessProbe:
 # (cmd.service.order.create from ex.domain.service), q.service.ordering.resource
 # (evt.resource.order.completed and .failed from ex.domain.resource), q.service.ordering.activation
 # (evt.service.activation.completed, .failed and evt.service.deactivation.completed, .failed from
-# ex.domain.service) and q.service.ordering.cancel (evt.order.management.cancelled from
-# ex.domain.order), each with a dead-letter exchange and queue, and publishes its outbox
+# ex.domain.service), q.service.ordering.cancel (evt.order.management.cancelled from
+# ex.domain.order) and q.service.ordering.assurance (evt.troubleticket.resolved from
+# ex.domain.assurance; the resolved fallout ticket of a failed service order retries it), each with a dead-letter exchange and queue, and publishes its outbox
 # (evt.service.order.state.changed, cmd.resource.order.create, cmd.service.activation.create).
 # The broker topology is provisioned externally (GitOps): set RABBITMQ_PASSIVE_DECLARE=true under
 # env.extra there (read by the shared consumer), so the consumers only check that their queues exist.

@@ -1,0 +1,46 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-audit-redact-index-service-inventory review",
+  "description": "Non-blocking findings from the review of real-gdpr-erasure-audit-redact-index-service-inventory (PR #1317).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/service-inventory",
+  "depends_on": [
+    "real-gdpr-erasure-audit-redact-index-service-inventory"
+  ],
+  "checklist": [
+    {
+      "step": "Align the stale comment on lockTimeout in services/service-inventory/internal/adapter/repository/erase_test.go ('the first statement of every new migration') with docs/architecture/MIGRATIONS.md s.3, which exempts function-plus-GRANT files and CONCURRENTLY files from lock_timeout; decide whether the function-only files 000006 and 000010 keep the harmless prefix (applied 000006 cannot change) and say so in the comment and in the 000010 decision",
+      "done": true
+    },
+    {
+      "step": "PR #1317 review: CI jobs for the PR were still pending when the review was recorded; confirm the Go (service-inventory) job is green before merging [evidence: PR #1317 merged 2027-01-02T06:14:58Z as caa495b3 from head 149d5685; `gh pr checks 1317` shows Go (services/service-inventory) pass 1m43s (run 53253417920, job 164920520391), Go (pkg) pass, Go modules build standalone pass, CI summary pass, CodeQL pass. main has no separate push run for caa495b3.]",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T06:23:39Z",
+      "recorded_by": "task-worker",
+      "decision": "Function-only migration files 000006 and 000010 keep the SET LOCAL lock_timeout prefix even though docs/architecture/MIGRATIONS.md s.3 exempts files that only run CREATE OR REPLACE FUNCTION plus GRANT; the lockTimeout comment in erase_test.go now says so.",
+      "rationale": "The prefix is harmless on a catalog-only file, and 000006 is already applied so it cannot be edited; 000010 stays consistent with it and with the kit-equality tests. Rejected stripping the prefix from 000010 (would diverge from 000006's rendering and the tests for no lock benefit) and editing 000006 (applied migrations are immutable). Did not edit MIGRATIONS.md (read-only for this task). No migration added."
+    }
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-audit-redact-index-service-inventory-followups",
+    "pr_number": 1342,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1342",
+    "pushed_at": "2027-01-02T06:23:57Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T06:26:04Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1342",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Comment-only code change matches MIGRATIONS.md s.3/s.5 item 5 and the 000006/000010 files (both start with SET LOCAL lock_timeout; 000007-9 are single-statement CONCURRENTLY files). Decision sound: applied 000006 is immutable. #1317 merged; Go (services/service-inventory) passed in its CI. Coverage gate 100% local, golangci-lint 0 issues, gofmt clean, board validator clean."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T06:26:40Z",
+    "verdict": "merge",
+    "notes": "Rebased onto origin/main. Skimmed diff (comment-only in erase_test.go plus task JSON). Comment checked against MIGRATIONS.md s.3 and s.5 item 5 and service-inventory migrations 000006-000010 (000006/000010 function-only with prefix, 000007-9 single-statement CONCURRENTLY). CI tick evidence matches gh pr checks 1317 (Go service-inventory pass, run 53253417920). golangci-lint 0 issues, go vet clean, board validator clean."
+  }
+}

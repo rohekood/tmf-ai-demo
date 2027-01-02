@@ -1,0 +1,59 @@
+{
+  "title": "Follow-ups from gap-025-rating-quote-order-tax-rate-followups review",
+  "description": "Non-blocking findings from the review of PR #1370 (https://github.com/rohekood/tmf-ai-demo/pull/1370), parent task gap-025-rating-quote-order-tax-rate-followups.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/rating",
+  "depends_on": [
+    "gap-025-rating-quote-order-tax-rate-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Cross-check the operator's body against the stored order: POST orderRating trusts orderId, customerId and every price (unitPrice, quantity) in the body, so an order:rate holder can mint charges for any customer and amount. Read the order from Order Management (TMF622 GET productOrder/{id}) and refuse a customerId or price that differs, or accept only orderId + taxRates and take the items from the stored order",
+      "done": true
+    },
+    {
+      "step": "Grant the order:rate scope to operators in the token issuer as its own checklist item (today only mentioned inside the description and a combined item of gap-025-rating-order-tax-rate-from-pricing); until it is granted the endpoint answers 403 to everyone, so the parent item is built but not usable in deployment",
+      "done": false
+    },
+    {
+      "step": "services/rating/docs/ARCHITECTURE.md states 'The order:rate scope is granted to operators in the token issuer' as fact, but the task decision says it is not yet: reword to 'must be granted' until the grant is done",
+      "done": true
+    },
+    {
+      "step": "Document in services/rating/docs/ARCHITECTURE.md that POST /tmf-api/rating/v1/orderRating is a custom operator endpoint outside the TM Forum API set (no TMF operation rates an order by hand), so its path is not a TMF conformity claim",
+      "done": true
+    },
+    {
+      "step": "Add a services/rating/cmd/server integration test for orderRating against a real database like usage_test.go: the audit user is the operator's subject in the audit row, and the operator call racing the consumer for one order stores each charge once (today only fake-repository tests cover the endpoint; the DB-level ON CONFLICT race is covered by TestCreateCharges_ConcurrentRedeliveriesInsertOnce)",
+      "done": false
+    },
+    {
+      "step": "Wire Rating's new Order Management client (gap-025-rating-quote-order-tax-rate-followups review round 1): chart values and env ORDER_MANAGEMENT_URL, ORDER_MANAGEMENT_CLIENT_ID, ORDER_MANAGEMENT_CLIENT_SECRET (a Secret through enercon SOPS gitops, never kubectl), a Rating machine client in the token issuer granted order:read:any, and the umbrella chart bump per docs/KUBERNETES.md s.6; until then POST orderRating answers 501 (no URL) and the endpoint is off",
+      "done": false
+    },
+    {
+      "step": "services/rating/internal/adapter/orders/client.go takes the first relatedParty with role customer and ignores any further one: an order with several customer parties should be refused (ErrInvalidRating or unavailable) rather than rated for an arbitrary one; add a test",
+      "done": true
+    },
+    {
+      "step": "services/rating/docs/ARCHITECTURE.md DLQ runbook (section 5, step 2): say also that a 409 (the order has charges already) means the message can be purged, and that a 501 means ORDER_MANAGEMENT_URL is not set, so the endpoint is off and the message must stay; the runbook now names only 201 and 200 as purge points",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T08:24:44Z",
+      "recorded_by": "task-worker",
+      "decision": "Body cross-check done by taking nothing from the body: POST orderRating accepts exactly {orderId, taxRates} (DisallowUnknownFields, so customerId, items, quantities and prices are a 400) and Rating reads the order from Order Management, TMF622 GET productOrder/{id}, with its own client-credentials token (scope order:read:any, the same as Billing's orderclient and the BFF). The customer is the order's relatedParty role customer, the items its productOrderItem. Orders that are not completed (409), unknown (404) or already have charges (409 via Repository.OrderRated) are refused. The client is off (endpoint answers 501) unless ORDER_MANAGEMENT_URL is set.",
+      "rationale": "TMF622 ProductOrder is the system of record of an order's parties and item prices, and the task's read of the order is the trusted source the reviewer asked for; Order Management already serves it (order:read:any, docs/interfaces/order-management.json), so no change to services/order-management. Rejected: Rating storing the dead-lettered event (a second copy that can drift, plus a table and migration); refusing a body that differs from the stored order (keeps caller input in the path for no gain); a default URL (an unset endpoint must refuse, not guess). Chart and gitops wiring and the issuer grant are the new checklist item of this task."
+    },
+    {
+      "timestamp": "2027-01-02T08:24:44Z",
+      "recorded_by": "task-worker",
+      "decision": "services/rating/docs/ARCHITECTURE.md now says the order:rate scope must be granted to operators in the token issuer, and that until the grant the endpoint answers 403 to every token; it names this task as the tracker of the grant. The grant item below stays open.",
+      "rationale": "The earlier text stated as fact something the parent task's own decision says is not done; the grant is configuration outside this PR (scripts/, charts and the issuer are out of scope)."
+    }
+  ]
+}

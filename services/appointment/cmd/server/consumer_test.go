@@ -171,6 +171,7 @@ func TestRun_ResumesConsumingAfterBrokerConnectionLoss(t *testing.T) {
 	require.NoError(t, err)
 	url, err := rmq.AmqpURL(ctx)
 	require.NoError(t, err)
+	require.NoError(t, awaitBroker(url, brokerReadyTimeout), "rabbitmq container started but the broker is not ready")
 
 	oldDelay, oldURL := rabbitRetryDelay, brokerURL
 	rabbitRetryDelay, brokerURL = 750*time.Millisecond, url

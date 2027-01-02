@@ -215,10 +215,19 @@ func TestHasAccrual(t *testing.T) {
 type slowCustomers struct {
 	partyType string
 	lookups   atomic.Int32
+	perCall   sync.Map // call id (callKey in the context) -> *atomic.Int32
 }
 
-func (c *slowCustomers) PartyType(context.Context, string) (string, error) {
+type callKeyType struct{}
+
+var callKey callKeyType
+
+func (c *slowCustomers) PartyType(ctx context.Context, _ string) (string, error) {
 	c.lookups.Add(1)
+	if id, ok := ctx.Value(callKey).(int); ok {
+		n, _ := c.perCall.LoadOrStore(id, new(atomic.Int32))
+		n.(*atomic.Int32).Add(1)
+	}
 	time.Sleep(150 * time.Millisecond)
 	return c.partyType, nil
 }
@@ -237,12 +246,12 @@ func TestReplay_ConcurrentReplaysCreditOnce(t *testing.T) {
 	var credited, noop, inProgress atomic.Int32
 	var wg sync.WaitGroup
 	start := make(chan struct{})
-	for range workers {
+	for i := range workers {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			<-start
-			res, err := svc.ReplayCompleted(context.Background(), d.OrderID)
+			res, err := svc.ReplayCompleted(context.WithValue(context.Background(), callKey, i), d.OrderID)
 			switch {
 			case err == nil && res.Credited:
 				credited.Add(1)
@@ -262,8 +271,16 @@ func TestReplay_ConcurrentReplaysCreditOnce(t *testing.T) {
 	assert.EqualValues(t, workers, credited.Load()+noop.Load()+inProgress.Load())
 	// The lookup runs before the lock (so the row lock never waits on Customer Management): every
 	// replay that read the open row before the winner committed has looked the customer up.
-	assert.GreaterOrEqual(t, cs.lookups.Load(), int32(1))
-	assert.LessOrEqual(t, cs.lookups.Load(), int32(workers))
+	assert.GreaterOrEqual(t, cs.lookups.Load(), int32(1), "the winner looked the customer up")
+	// No call looked the customer up twice: the lookup done before the lock is not redone under it
+	// (the customer did not change), so each replay costs Customer Management at most one call.
+	var total int32
+	cs.perCall.Range(func(id, n any) bool {
+		assert.LessOrEqual(t, n.(*atomic.Int32).Load(), int32(1), "call %v looked up more than once", id)
+		total += n.(*atomic.Int32).Load()
+		return true
+	})
+	assert.Equal(t, cs.lookups.Load(), total, "every lookup is attributed to a call")
 	accounts, err := repo.ListAccounts(context.Background(), "c1")
 	require.NoError(t, err)
 	require.Len(t, accounts, 1)

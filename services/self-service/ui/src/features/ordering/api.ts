@@ -74,6 +74,7 @@ export const normalizeCart = (raw: CartWire): Cart => {
                 price: finite(priced?.amount) ?? 0,
                 currency: priced?.currency ?? currency,
                 oneTime: oneTimeOf(item.itemPrice, currency),
+                taxRate: finite(item.itemPrice?.find((p) => p.priceType === 'recurring')?.taxRate),
             };
         }),
     };

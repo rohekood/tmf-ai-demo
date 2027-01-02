@@ -115,7 +115,7 @@ func TestSchema_AuditsWrites(t *testing.T) {
 func TestMigrations_RoundTrip(t *testing.T) {
 	db, m := freshDB(t, "migration_roundtrip")
 	require.NoError(t, m.Up())
-	require.NoError(t, m.Steps(-12))
+	require.NoError(t, m.Steps(-16))
 	var exists bool
 	for _, table := range []string{"credit_history", "credit_exemptions"} {
 		require.NoError(t, db.Raw(`SELECT to_regclass(?) IS NOT NULL`, table).Scan(&exists).Error)

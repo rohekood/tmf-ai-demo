@@ -64,6 +64,12 @@
       "recorded_by": "task-worker",
       "decision": "The gitops topology lists the current definitions.json (q.customer.engagement with five bindings, q.customer.engagement.bills bound to ex.domain.billing, both dead-letter chains), not the three-binding list in this task's original description.",
       "rationale": "The description predates the held, cancelled and reviewed bindings and the bills queue (ARCHITECTURE.md s.8 says so); check-rabbitmq-gitops-sync.sh compares against definitions.json."
+    },
+    {
+      "timestamp": "2027-01-02T00:59:04Z",
+      "recorded_by": "task-worker",
+      "decision": "Clarification (from gap-025-customer-engagement-chart-followups, checklist untouched): the 'six bindings' in the gitops item are counted as five order bindings (ex.domain.order -> q.customer.engagement: created, completed, held, cancelled, reviewed) plus one billing binding (ex.domain.billing -> q.customer.engagement.bills: evt.bill.issued), and the two dead-letter bindings (q.customer.engagement.dlx -> q.customer.engagement.dlq and q.customer.engagement.bills.dlx -> q.customer.engagement.bills.dlq) are counted separately: eight bindings in total in scripts/rabbitmq/definitions.json.",
+      "rationale": "The phrase 'six bindings' read ambiguously next to the dead-letter bindings. Counts verified against scripts/rabbitmq/definitions.json (lines 2965-3021): 5 + 1 + 2. Recorded as an append-only decision instead of rewording the closed checklist item."
     }
   ],
   "git": {

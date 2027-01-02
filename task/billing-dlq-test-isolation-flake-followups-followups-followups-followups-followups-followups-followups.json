@@ -1,0 +1,13 @@
+{
+  "title": "Follow-ups from billing-dlq-test-isolation-flake-followups-followups-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #1382 (task billing-dlq-test-isolation-flake-followups-followups-followups-followups-followups-followups).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/billing-invoicing",
+  "depends_on": ["billing-dlq-test-isolation-flake-followups-followups-followups-followups-followups-followups"],
+  "checklist": [
+    {"step": "Owner: /etc/environment in the running devcontainer sets TESTCONTAINERS_RYUK_DISABLED=true and TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/run/podman/podman.sock, contradicting .devcontainer/devcontainer.json (false, host socket path). The new billing-invoicing TestMain guard fails there until it is fixed (rebuild the devcontainer from the current devcontainer.json). Until then run the gate with TESTCONTAINERS_RYUK_DISABLED=false TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/run/user/1000/podman/podman.sock (outside the repo, not changed by the reviewer)", "done": false},
+    {"step": "requireRyukEnabled reads only the environment variable; testcontainers-go also honours ryuk.disabled in ~/.testcontainers.properties, which the guard does not see. Either read that too or note the gap in the guard comment", "done": false},
+    {"step": "The TestMain exit-1 branch itself is not exercised by a test (only requireRyukEnabled is); consider a subprocess test, or accept and record the decision", "done": false}
+  ]
+}
