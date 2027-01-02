@@ -1,7 +1,7 @@
 {
   "title": "Wire the BFF chart to Recommendation (RECOMMENDATION_URL, egress, product-inventory-style peer flag)",
   "description": "gap-025-recommendation-chart ships releases/charts/recommendation with no in-cluster caller (networkPolicy.ingress is `from` only), because the BFF does not call the service yet (gap-025-recommendation-bff-integration). When that integration lands, the BFF chart needs the matching wiring, like the bff to product-inventory wiring (#855): the Recommendation URL value (and any credential the integration adds), opt-in egress to the recommendation pods, a networkPolicy.ingress.bffPods flag on the recommendation chart, and umbrella guards that make the two policies and the enabled flags agree. The recommendation API has no authentication until gap-025-recommendation-api-auth lands, so check whether a token is then needed.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "releases/charts",
   "depends_on": [
@@ -11,19 +11,19 @@
   "checklist": [
     {
       "step": "releases/charts/bff: env.recommendation (url, external for the umbrella guard) and egress to the recommendation pods, only when the url is set, with chart version bump; env.extra duplicate guard like PRODUCT_INVENTORY_*",
-      "done": false
+      "done": true
     },
     {
       "step": "releases/charts/recommendation: networkPolicy.ingress.bffPods (opt-in, release-scoped selector), chart version bump",
-      "done": false
+      "done": true
     },
     {
       "step": "tmf-platform umbrella: guards (url requires recommendation.enabled unless external; bffPods needs bff enabled with the url; the url with the recommendation policy on needs bffPods or ingress.from), scripts/check-helm-charts.sh cases, docs/KUBERNETES.md, umbrella and releases READMEs, minor version bump and Chart.lock; the gitops items in a raise-gitops task (this board must not edit tmf-gitops)",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes (helm lint --strict, scripts/check-helm-charts.sh, shellcheck); default render equals main except version labels",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
@@ -33,6 +33,19 @@
       "recorded_by": "task-worker",
       "decision": "Created by gap-025-recommendation-chart as the follow-up for the BFF peer wiring.",
       "rationale": "The chart can only name real in-repo callers; the BFF is not one yet, and another task's checklist (gap-025-recommendation-bff-integration) must not be edited."
+    },
+    {
+      "timestamp": "2027-01-02T02:06:51Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 1 and 2 and the chart, guard and README parts of item 3 were already delivered on main by #1244 (commit acd75a44); this task makes no chart change and no version bump (umbrella stays 0.58.0, bff 0.11.0, recommendation 0.2.0). It adds the missing coverage and the missing doc row.",
+      "rationale": "Verified on main: releases/charts/bff/values.yaml env.recommendation (url, external) and networkPolicy.egress.recommendation; bff/templates/deployment.yaml RECOMMENDATION_URL and the env.extra duplicate guard; bff/templates/networkpolicy.yaml egress only when the url is set; recommendation/templates/networkpolicy.yaml and values.yaml networkPolicy.ingress.bffPods with a release-scoped selector; tmf-platform/templates/guards.yaml lines 201-223 (url needs recommendation.enabled unless external, bffPods needs bff enabled with the url, the url with the policy on needs bffPods or ingress.from); umbrella and releases READMEs already describe it. What was missing and is added: scripts/check-helm-charts.sh cases for all of it (mutation-checked: removing the bffPods guard, renaming the bff egress selector and changing the recommendation bffPods instance label each make the script fail) and the bff row of docs/KUBERNETES.md. Bumping a chart for a scripts and docs-only change would be wrong (KUBERNETES.md section 6 bumps on changes under the chart). Rejected: the 0.66.0 umbrella bump, since no chart file changes."
+    },
+    {
+      "timestamp": "2027-01-02T02:06:51Z",
+      "recorded_by": "task-worker",
+      "decision": "No token for the bff-to-recommendation call: the recommendation API has no authentication yet (gap-025-recommendation-api-auth is not landed), so no client id or secret is wired.",
+      "rationale": "Matches the bff values.yaml comment from #1244. When that task lands, it adds the credential wiring. The gitops side (RECOMMENDATION_URL in the bff values, recommendation.networkPolicy.ingress.bffPods in the cluster values) is cluster-side: reported as a follow-up for the orchestrator, tmf-gitops is not edited here."
     }
-  ]
+  ],
+  "stage": "implementing"
 }

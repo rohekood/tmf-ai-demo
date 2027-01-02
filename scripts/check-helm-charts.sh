@@ -286,6 +286,27 @@ for c in */; do
       # A policy with no recommendation in the release does not matter.
       helm template r tmf-platform --set product-inventory.enabled=true --set product-inventory.env.authIssuerUrl=https://t.example/ --set product-inventory.env.authAudience=aud $rec_np >/dev/null 2>&1 || fail "tmf-platform blocks a product-inventory policy with no recommendation"
     }
+    # bff -> recommendation: the url needs the recommendation Service (or external=true), the recommendation policy must admit the bff (bffPods, or ingress.from), and bffPods needs the bff url.
+    B_REC="--set bff.env.recommendation.url=http://r-recommendation:8080"
+    REC_NP="--set recommendation.networkPolicy.enabled=true"
+    REC_BFF="--set recommendation.networkPolicy.ingress.bffPods=true"
+    # shellcheck disable=SC2086
+    {
+      helm template r tmf-platform $B_REC >/dev/null 2>&1 && fail "tmf-platform renders the bff recommendation url with recommendation disabled"
+      helm template r tmf-platform $B_REC --set bff.env.recommendation.external=true >"$tmp/umb.bffrec.ext.yaml" || fail "tmf-platform refuses the bff recommendation url with external=true"
+      grep -q 'name: RECOMMENDATION_URL$' "$tmp/umb.bffrec.ext.yaml" || fail "tmf-platform external bff recommendation url: no RECOMMENDATION_URL"
+      helm template r tmf-platform $B_REC --set bff.enabled=false >/dev/null 2>&1 || fail "tmf-platform refuses the bff recommendation url with the bff disabled"
+      helm template r tmf-platform $rec_on $rec_cred $rec_pi $B_REC >"$tmp/umb.bffrec.yaml" || fail "tmf-platform refuses the bff recommendation url with recommendation on"
+      grep -q 'name: RECOMMENDATION_URL$' "$tmp/umb.bffrec.yaml" || fail "tmf-platform bff recommendation wired: no RECOMMENDATION_URL"
+      helm template r tmf-platform $rec_on $rec_cred $rec_pi $B_REC $REC_NP >/dev/null 2>&1 && fail "tmf-platform renders a recommendation policy that denies the bff"
+      helm template r tmf-platform $rec_on $rec_cred $rec_pi $B_REC $REC_NP $REC_BFF >"$tmp/umb.bffrec.np.yaml" || fail "tmf-platform refuses the recommendation policy with bffPods and the bff wired"
+      grep -q 'app.kubernetes.io/name: bff$' "$tmp/umb.bffrec.np.yaml" || fail "tmf-platform bff recommendation wired: the recommendation policy does not admit the bff"
+      grep -q 'app.kubernetes.io/name: recommendation$' "$tmp/umb.bffrec.np.yaml" || fail "tmf-platform bff recommendation wired: no recommendation pods selected"
+      helm template r tmf-platform $rec_on $rec_cred $rec_pi $B_REC $REC_NP --set 'recommendation.networkPolicy.ingress.from[0].podSelector.matchLabels.app=ops' >/dev/null 2>&1 || fail "tmf-platform refuses the bff recommendation url admitted through ingress.from"
+      helm template r tmf-platform $rec_on $rec_cred $rec_pi $B_REC >/dev/null 2>&1 || fail "tmf-platform refuses the bff recommendation url with the recommendation policy off"
+      helm template r tmf-platform $rec_on $rec_cred $rec_pi $REC_NP $REC_BFF >/dev/null 2>&1 && fail "tmf-platform renders recommendation bffPods without the bff url"
+      helm template r tmf-platform $rec_on $rec_cred $rec_pi $REC_NP $REC_BFF $B_REC --set bff.enabled=false >/dev/null 2>&1 && fail "tmf-platform renders recommendation bffPods with the bff disabled"
+    }
     # resource-allocation: off by default; enabling it needs the auth settings (its API validates bearer tokens).
     grep -q '^  name: .*-resource-allocation$' "$tmp/tmf-platform.default.yaml" && fail "tmf-platform renders resource-allocation by default"
     helm template r tmf-platform --set resource-allocation.enabled=true >/dev/null 2>&1 && fail "tmf-platform renders resource-allocation without settings"
@@ -807,6 +828,13 @@ for c in */; do
       grep -q '^  ingress:' "$tmp/recommendation.all.yaml" && fail "recommendation networkPolicy admits ingress by default"
       helm template r recommendation --set networkPolicy.enabled=true --set 'networkPolicy.ingress.from[0].podSelector.matchLabels.app=ops' >"$tmp/rec.from.yaml" || fail "recommendation networkPolicy.ingress.from does not render"
       grep -q '^  ingress:' "$tmp/rec.from.yaml" || fail "recommendation networkPolicy.ingress.from renders no ingress rule"
+      # bffPods: opt-in, selects the bff pods of the release only, on service.port.
+      helm template r recommendation --set networkPolicy.enabled=true --set networkPolicy.ingress.bffPods=true >"$tmp/rec.bff.yaml" || fail "recommendation networkPolicy.ingress.bffPods does not render"
+      grep -q '^  ingress:' "$tmp/rec.bff.yaml" || fail "recommendation bffPods renders no ingress rule"
+      grep -q 'app.kubernetes.io/name: bff$' "$tmp/rec.bff.yaml" || fail "recommendation bffPods does not select the bff pods"
+      grep -q 'app.kubernetes.io/instance: r$' < <(grep -A2 'app.kubernetes.io/name: bff$' "$tmp/rec.bff.yaml") || fail "recommendation bffPods selector is not scoped to the release (app.kubernetes.io/instance)"
+      grep -q 'port: 8080$' < <(grep -A8 '^  ingress:' "$tmp/rec.bff.yaml") || fail "recommendation bffPods opens no service.port"
+      grep -q 'app.kubernetes.io/name: bff$' "$tmp/rec.from.yaml" && fail "recommendation admits the bff without bffPods"
       for v in DB_URL DB_MAX_OPEN_CONNS ERASURE_REF_KEY APP_ENV AUTH_ISSUER_URL CUSTOMER_ID_CLAIM_KEY PRODUCT_INVENTORY_URL AUTH_TOKEN_URL AUTH_AUDIENCE PRODUCT_INVENTORY_CLIENT_ID; do
         grep -q "name: $v\$" "$tmp/recommendation.default.yaml" && fail "recommendation default renders $v"
       done
@@ -1067,6 +1095,19 @@ for c in */; do
       grep -q 'app.kubernetes.io/name: product-inventory$' "$tmp/bff.np.yaml" && fail "bff networkPolicy has egress to product-inventory without a url"
       helm template r bff --set networkPolicy.enabled=true --set env.productInventory.url=http://pi:8080 --set env.productInventory.clientId=bff >"$tmp/bff.pi.np.yaml" || fail "bff networkPolicy with product inventory does not render"
       grep -q 'app.kubernetes.io/name: product-inventory$' "$tmp/bff.pi.np.yaml" || fail "bff networkPolicy lacks egress to the product-inventory pods"
+      # Recommendation: off by default; no credential (its API has none yet); the egress follows the url; env.extra must not duplicate it.
+      grep -q 'name: RECOMMENDATION_' "$tmp/bff.default.yaml" && fail "bff default renders RECOMMENDATION_*"
+      helm template r bff --set env.recommendation.url=http://rec:8080 >"$tmp/bff.rec.yaml" || fail "bff recommendation url does not render"
+      [ "$(env_value "$tmp/bff.rec.yaml" RECOMMENDATION_URL)" = http://rec:8080 ] || fail "bff env.recommendation.url not rendered as RECOMMENDATION_URL"
+      grep -q 'name: RECOMMENDATION_CLIENT' "$tmp/bff.rec.yaml" && fail "bff renders a RECOMMENDATION_CLIENT_* credential"
+      helm template r bff --set env.recommendation.url=http://rec:8080 --set 'env.extra[0].name=RECOMMENDATION_URL' --set 'env.extra[0].value=http://x' >/dev/null 2>&1 && fail "bff renders env.extra RECOMMENDATION_* next to env.recommendation.url"
+      helm template r bff --set 'env.extra[0].name=RECOMMENDATION_URL' --set 'env.extra[0].value=http://x' >/dev/null 2>&1 || fail "bff refuses env.extra RECOMMENDATION_* without env.recommendation.url"
+      grep -q 'app.kubernetes.io/name: recommendation$' "$tmp/bff.np.yaml" && fail "bff networkPolicy has egress to recommendation without a url"
+      helm template r bff --set networkPolicy.enabled=true --set env.recommendation.url=http://rec:8080 >"$tmp/bff.rec.np.yaml" || fail "bff networkPolicy with recommendation does not render"
+      grep -q 'app.kubernetes.io/name: recommendation$' "$tmp/bff.rec.np.yaml" || fail "bff networkPolicy lacks egress to the recommendation pods"
+      grep -q 'app.kubernetes.io/instance: r$' < <(grep -A2 'app.kubernetes.io/name: recommendation$' "$tmp/bff.rec.np.yaml") || fail "bff recommendation egress is not scoped to the release (app.kubernetes.io/instance)"
+      helm template r bff --set networkPolicy.enabled=true --set env.recommendation.url=http://rec:9090 --set 'networkPolicy.egress.recommendation.ports={9090}' >"$tmp/bff.rec.np2.yaml" || fail "bff networkPolicy recommendation ports do not render"
+      grep -q 'port: 9090$' "$tmp/bff.rec.np2.yaml" || fail "bff networkPolicy.egress.recommendation.ports not used"
     fi
     missing=$(containers_missing_resources "$tmp/$c.default.yaml") || fail "$c: could not parse the rendered YAML (needs python3 with PyYAML)"
     [ -z "$missing" ] || fail "$c: $missing"
