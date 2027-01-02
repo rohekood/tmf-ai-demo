@@ -1,0 +1,22 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-service-ordering-followups review",
+  "description": "Non-blocking findings from the review of PR #1368 (https://github.com/rohekood/tmf-ai-demo/pull/1368), task real-gdpr-erasure-service-ordering-followups.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/service-ordering",
+  "depends_on": [
+    "real-gdpr-erasure-service-ordering-followups"
+  ],
+  "checklist": [
+    {
+      "step": "docker-compose.yml: set SERVICE_ORDERING_ERASURE_QUEUE=q.service-ordering.customer.erasure on the service-ordering service (the queue is provisioned by scripts/rabbitmq/definitions.json) and fix its comment, which still says the service has an erasure consumer; since PR #1368 compose no longer consumes evt.customer.deleted for service-ordering, so a local erase leaves service orders and their audit rows untouched (ERASURE_EXPECTED_SERVICES defaults to account-payment, so the confirmation is not blocked). Decide the same for the other services gated off by default and add a compose test or check that every erasing service has its queue set",
+      "done": false
+    },
+    {
+      "step": "Measure the erase scan cost with real data (the decision cites the kit's audit measurement and explicitly did not measure the storedFormsSQL scan of service_orders or the unindexed outbox payload match): one timing of Erase for a customer with many orders and a service_orders table of realistic size, recorded in services/service-ordering/docs/ARCHITECTURE.md section 10",
+      "done": false
+    }
+  ],
+  "decisions": [],
+  "questions": []
+}

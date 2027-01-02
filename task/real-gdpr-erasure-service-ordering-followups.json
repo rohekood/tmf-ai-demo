@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2027-01-02T08:00:19Z",
@@ -57,5 +57,18 @@
     "pr_number": 1368,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1368",
     "pushed_at": "2027-01-02T08:01:44Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T08:11:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1368",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Checklist item 2 (tmf-gitops enable-service-ordering sets ERASURE_REF_KEY/APP_ENV) is left unticked and not handed off, so the task cannot close (Closed = every item done). The work was handed to the new task service-ordering-enable-erasure-gitops-items but without the mandatory handoff form: prefix the item 'MOVED to service-ordering-enable-erasure-gitops-items: ' (keep the text, tick it as raise-gitops-order-completed-event-topology-items does) and the existing decision already names the receiving task. Creating the new task is a legitimate handoff; only the MOVED marker and tick are missing.",
+        "file": "task/real-gdpr-erasure-service-ordering-followups.json",
+        "line": 14
+      }
+    ],
+    "notes": "Code is correct: go test -race -p 1 ./... in service-ordering passes, coverage gate 100%, golangci-lint 0 issues, gofmt/vet clean, board validator clean. Off-by-default matches item 1 ('SERVICE_ORDERING_ERASURE_QUEUE unset = off, as order-decomposition does'); service-ordering is not deployed in tmf-gitops (only task/enable-service-ordering.json exists), so no cluster regression. Non-canonical matching: pre-step keyed on a hexUUID-checked canonical id passed as $1 (parameterised, no injection), exact normalised equality (no false matches, another customer's uuid tested), one scan of service_orders per uuid erase (bounded). Non-blocking follow-ups recorded in real-gdpr-erasure-service-ordering-followups-followups. CI was still pending at review time."
   }
 }
