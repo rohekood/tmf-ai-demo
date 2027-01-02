@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T08:03:36Z",
@@ -21,5 +21,11 @@
       "decision": "On a signed-in call whose customer lookup fails (RPC error, ambiguous match) the qualification check is answered with that error and nothing is published; a signed-in caller with no customer yet, and anonymous callers, proceed with no customerId.",
       "rationale": "Follows resolveCallerCustomerID as other BFF handlers do (fail closed, never guess). Rejected: falling back to an anonymous check on lookup failure, which would silently change pricing eligibility."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-product-inventory-order-completed-event-followups-followups-followups",
+    "pr_number": 1369,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1369",
+    "pushed_at": "2027-01-02T08:03:56Z"
+  }
 }
