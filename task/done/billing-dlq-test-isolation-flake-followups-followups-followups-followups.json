@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Deadline context reaches Run (pull/create/wait); cancel after success is safe in testcontainers v0.45.0 (no log consumers, reaper conn uses ctx only for dial, Terminate takes its own ctx). Mutation WithDeadline->WithCancel fails TestStartContainerEnforcesDeadline only (10.01s, 'An error is expected but got nil'). Full package race run ok, coverage gate 100%, golangci-lint 0 issues, gofmt/vet clean. CI was still pending at review time. 2 non-blocking follow-ups recorded."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T06:22:59Z",
+    "verdict": "merge",
+    "notes": "Rebased onto origin/main. Re-ran go test -race -p 1 -count=1 ./cmd/server/ (ok), coverage gate 100%, golangci-lint 0 issues, gofmt clean, board validator clean. Mutation (WithDeadline -> WithCancel) makes TestStartContainerEnforcesDeadline fail. Diff skimmed; follow-up task has two well-formed items."
   }
 }
