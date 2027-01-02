@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-gdpr-erasure-audit-redact-index-quote review",
   "description": "Non-blocking findings from the review of PR #1315 (https://github.com/rohekood/tmf-ai-demo/pull/1315) for task real-gdpr-erasure-audit-redact-index-quote.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/quote",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "Record a decision (on a task, append-only) that the quote indexed lookup reuses the service's AuditRedactConfig with PseudonymiseActor true (as 000008), so the user_name index is created and the files equal the kit rendering; the PR's task recorded none, although TestMigrations000009To000012AreTheKitsIndexedLookup sets it silently",
-      "done": false
+      "done": true
     }
-  ]
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T06:40:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Quote's indexed audit-redaction lookup reuses the service's AuditRedactConfig (auditRedactConfig() in services/quote/internal/adapter/repository/erase_test.go) with PseudonymiseActor true, the same setting migration 000008 was rendered with. Migrations 000009 to 000012 in services/quote/internal/infrastructure/postgres/migrations add the original_data and new_data customer_id indexes and the user_name index (000011 audit_redact_user_name), then re-render audit.redact_subject with IndexedLookup (000012), whose body still pseudonymises user_name = p_subject. TestMigrations000009To000012AreTheKitsIndexedLookup sets cfg.PseudonymiseActor = true and requires 3 index migrations and files byte-equal to the kit rendering; a comment there now states the choice.",
+      "rationale": "Verified against the files: 000008 and 000012 both say PseudonymiseActor is on and redact on user_name = p_subject, so the user_name index is needed (PseudonymiseActor false would render only two indexes and a function that ignores user_name, diverging from 000008 and regressing the actor pseudonymisation). Rejected: rendering without PseudonymiseActor (changes behaviour, contradicts 000008 and GDPR audit-user task) and adding a migration (files already match the kit)."
+    }
+  ],
+  "stage": "in_review"
 }
