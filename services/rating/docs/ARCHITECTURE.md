@@ -191,25 +191,44 @@ row; the order consumer's writes keep their own audit user (`system.rating`), th
   `POST /tmf-api/rating/v1/orderRating` (next item).
 * **Orders without a VAT rate: the operator endpoint (`gap-025-rating-quote-order-tax-rate-followups`).**
   `POST /tmf-api/rating/v1/orderRating`, scope `order:rate` (an operator's; no customer token carries it, `403`
-  otherwise). The body is the payload of the dead-lettered `evt.order.management.completed` (`orderId`,
-  `customerId`, `items`; other fields are ignored) plus `taxRates`, an object from item key (the item's `id`, or
-  `#<position>` for an item without one) to the rate, a fraction from 0 to 1, for that item's **recurring** price.
-  Rating fills the entry and rates the order exactly as the consumer does (same charges, same
-  `evt.billing.charge.created` through the outbox, same account lookup), attributed in the audit trail to the
-  operator's token subject. `201` with the charges it stored; `200` with `[]` when the order is rated already (it
-  is idempotent per order, item and type, so repeating the call or racing the consumer charges nothing twice);
-  `400` for rates that do not fit (an item key that matches no item, an item without a recurring price, a rate
-  outside 0 to 1, a recurring entry that carries a rate already, no `customerId`: the rate of an order is never
-  overridden); `422` when the order still cannot be rated.
-  Decision: the rate is the **operator's reading of the catalog tax category of the offering** (Pricing's rate
-  table), supplied explicitly; Rating never guesses it and never defaults to 0%. Rejected: a one-off backfill of
+  otherwise). The body is `orderId` and `taxRates` and **nothing else**: an object from item key (the item's `id`,
+  or `#<position>` for an item without one) to the rate, a fraction from 0 to 1, for that item's **recurring**
+  price. A body with any other member (`customerId`, `items`, a quantity, a price) is a `400`, so the caller can
+  never name a customer or an amount. Rating reads the order itself from Order Management, TMF622
+  `GET productOrder/{id}`, with its own client-credentials token (scope `order:read:any`): the customer is the
+  order's `relatedParty` with role `customer` and the items are its `productOrderItem`, the same items
+  `evt.order.management.completed` carries. It fills the recurring entries that carry no rate and rates the order
+  exactly as the consumer does (same charges, same `evt.billing.charge.created` through the outbox, same account
+  lookup), attributed in the audit trail to the operator's token subject.
+  Answers: `201` with the charges it stored; `200` with `[]` when a racing consumer stored them first (storing is
+  idempotent per order, item and type, so nothing is charged twice); `400` for a body that is not exactly
+  `{orderId, taxRates}` or rates that do not fit (an item key that matches no item, an item without a recurring
+  price, a rate outside 0 to 1, a recurring entry that carries a rate already: the rate of an order is never
+  overridden; an `orderId` that is no UUID; an order without a customer); `404` for an unknown order; `409` for an
+  order that is not `completed` (only a completed order is rated, as only its completed event triggers the
+  consumer) or that has charges already (an order is rated once); `422` when the order still cannot be rated;
+  `501` when Order Management is not configured; `502` when it cannot be read.
+  Configuration: `ORDER_MANAGEMENT_URL` switches the endpoint on; without it the endpoint answers `501` and nothing
+  else changes (the order charges and usage do not need it). With it `AUTH_TOKEN_URL`, `AUTH_AUDIENCE` and
+  `ORDER_MANAGEMENT_CLIENT_ID` (with `ORDER_MANAGEMENT_CLIENT_SECRET`) are required, like `PRICING_URL`. The chart
+  values, the client and the `order:read:any` grant are not wired yet (follow-up
+  `gap-025-rating-quote-order-tax-rate-followups-followups`).
+  Decision: the order, and with it the customer and every price, comes from the **stored order** and not from the
+  request, so an `order:rate` holder can only rate what the customer was really sold (TMF622 `ProductOrder` is the
+  system of record of an order's parties and item prices). Rejected: accepting the dead-lettered event as the body
+  (it lets an operator invent a customer or an amount, and turns a billable charge into caller input); Rating
+  storing the dead-lettered event itself (a second copy of the order that can drift from Order Management, and a
+  new table and migration in a service whose consumer dead-letters before it stores anything).
+  The rate is the **operator's reading of the catalog tax category of the offering** (Pricing's rate table),
+  supplied explicitly; Rating never guesses it and never defaults to 0%. Rejected: a one-off backfill of
   the quote items (the price the customer accepted is not re-derived afterwards: TMF648 quote and TMF622 order
   item prices carry `taxRate` with the price, and a stored quote is not rewritten); a Pricing lookup by offering
   (Pricing has no such endpoint, and VAT is due at the rate in force when the supply is billed, so a current catalog
   reading by the operator is as right as one Pricing would give). Follow-up
   `gap-025-rating-order-tax-rate-from-pricing` makes Rating ask Pricing for the offering's rate so the operator need
-  not supply it. The `order:rate` scope is granted to operators in the token issuer (Auth0, like `usage:write`);
-  no migration and no new consumer.
+  not supply it. The `order:rate` scope is enforced in Rating only and **must be granted** to operators in the
+  token issuer (Auth0, like `usage:write`): until it is, the endpoint answers `403` to every token
+  (`gap-025-rating-quote-order-tax-rate-followups-followups` tracks the grant). No migration and no new consumer.
 * **Carts priced before** the cart migration 000006 have an unknown (NULL) rate on their items
   until repriced (any cart change reprices): the cart omits `taxRate` from their recurring entry
   (a real 0% rate is emitted as 0 and rated), so an order of such a cart is dead-lettered rather

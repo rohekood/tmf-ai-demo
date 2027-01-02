@@ -30,6 +30,15 @@ var (
 	// ErrInvalidRating: an operator's request to rate an order by hand names rates that do not fit
 	// the order (a 400 whose message says what).
 	ErrInvalidRating = errors.New("invalid order rating request")
+	// ErrOrderNotCompleted: the stored order is not in state completed (a 409): only a completed
+	// order is rated, as only evt.order.management.completed triggers the consumer.
+	ErrOrderNotCompleted = errors.New("the order is not completed")
+	// ErrOrderRated: the order has charges already (a 409): an order is rated once.
+	ErrOrderRated = errors.New("the order is rated already")
+	// ErrOrdersDisabled: Rating has no Order Management to read the order from (a 501).
+	ErrOrdersDisabled = errors.New("rating an order by hand is not configured")
+	// ErrOrdersUnavailable: Order Management could not give the order (a 502).
+	ErrOrdersUnavailable = errors.New("order unavailable")
 	// ErrNoAccount: Account Payment has no billing account of the customer.
 	ErrNoAccount = errors.New("no billing account")
 	// ErrAccountUnavailable: Account Payment could not say which account the customer has.

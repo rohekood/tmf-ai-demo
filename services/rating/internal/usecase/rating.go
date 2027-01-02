@@ -26,7 +26,10 @@ type Service struct {
 	// accounts resolves a customer's TMF666 billing account; nil when Account Payment is not
 	// configured (charges then name the customer id, as before).
 	accounts ports.AccountResolver
-	now      func() time.Time
+	// orders reads the stored order a hand rating names; nil when Order Management is not
+	// configured (rating by hand is then refused with domain.ErrOrdersDisabled).
+	orders ports.OrderSource
+	now    func() time.Time
 }
 
 // Option configures New.
@@ -35,6 +38,10 @@ type Option func(*Service)
 // WithAccounts makes charges name the customer's TMF666 billing account (its id and href) on the
 // read API and in evt.billing.charge.created.
 func WithAccounts(a ports.AccountResolver) Option { return func(s *Service) { s.accounts = a } }
+
+// WithOrders lets an operator rate a completed order by hand: its customer, items and prices are
+// read from the order stored in Order Management, never taken from the request.
+func WithOrders(o ports.OrderSource) Option { return func(s *Service) { s.orders = o } }
 
 // New returns the service over its repository, transaction manager and event publisher. pricer
 // prices usage and may be nil: usage rating is then refused with domain.ErrUsageDisabled.
@@ -86,17 +93,32 @@ func (s *Service) RateOrder(ctx context.Context, e domain.OrderEvent) error {
 	return err
 }
 
-// RateOrderWithTaxRates rates an order whose recurring entries carry no VAT rate, with the rates
-// the operator named (domain.WithTaxRates). The order is the dead-lettered event's payload. It
-// stores and announces exactly as RateOrder does, so it is idempotent too: the same request twice
-// inserts nothing the second time, and an order the consumer rated meanwhile is not charged twice.
-// A body that is not an order is domain.ErrInvalidEvent.
-func (s *Service) RateOrderWithTaxRates(ctx context.Context, e domain.OrderEvent, rates map[string]json.Number) ([]domain.Charge, error) {
-	if err := e.Validate(); err != nil {
+// RateOrderWithTaxRates rates the completed order orderId, whose recurring entries carry no VAT
+// rate, with the rates the operator named (domain.WithTaxRates). The order itself (customer, items,
+// quantities, prices) is the one stored in Order Management (TMF622 productOrder/{id}): the caller
+// supplies nothing but its id and the rates. An order that is not completed or has charges already
+// is refused. It stores and announces as RateOrder does, so it is idempotent too: an order the
+// consumer rates meanwhile is not charged twice.
+func (s *Service) RateOrderWithTaxRates(ctx context.Context, orderID string, rates map[string]json.Number) ([]domain.Charge, error) {
+	if s.orders == nil {
+		return nil, domain.ErrOrdersDisabled
+	}
+	if _, err := uuid.Parse(orderID); err != nil {
+		return nil, fmt.Errorf("%w: orderId is not a UUID", domain.ErrInvalidRating)
+	}
+	rated, err := s.repo.OrderRated(ctx, orderID)
+	if err != nil {
+		return nil, err
+	}
+	if rated {
+		return nil, domain.ErrOrderRated
+	}
+	e, err := s.orders.CompletedOrder(ctx, orderID)
+	if err != nil {
 		return nil, err
 	}
 	if e.CustomerID == "" {
-		return nil, fmt.Errorf("%w: the order has no customerId", domain.ErrInvalidRating)
+		return nil, fmt.Errorf("%w: the order has no customer", domain.ErrInvalidRating)
 	}
 	items, err := domain.WithTaxRates(e.Items, rates)
 	if err != nil {

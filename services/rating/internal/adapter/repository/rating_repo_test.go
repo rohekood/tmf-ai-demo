@@ -201,6 +201,27 @@ func TestListAndGetCharges(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
 
+func TestOrderRated(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	ctx := context.Background()
+	order := uuid.NewString()
+	rated, err := repo.OrderRated(ctx, order)
+	require.NoError(t, err)
+	assert.False(t, rated, "no charge yet")
+
+	require.NoError(t, run(t, db, func(ctx context.Context) error {
+		_, err := repo.CreateCharges(ctx, []domain.Charge{charge(order, "i1", domain.TypeRecurring)})
+		return err
+	}))
+	rated, err = repo.OrderRated(ctx, order)
+	require.NoError(t, err)
+	assert.True(t, rated)
+	rated, err = repo.OrderRated(ctx, uuid.NewString())
+	require.NoError(t, err)
+	assert.False(t, rated, "another order is not rated")
+}
+
 func TestWritesRefuseAContextWithoutATransaction(t *testing.T) {
 	repo := repository.NewRepo(newDB(t))
 	_, err := repo.CreateCharges(context.Background(), []domain.Charge{charge(uuid.NewString(), "i1", domain.TypeRecurring)})
@@ -244,6 +265,8 @@ func TestDatabaseFailuresAreReturned(t *testing.T) {
 		assert.ErrorIs(t, err, boom)
 		_, err = repo.GetCharge(ctx, uuid.NewString())
 		assert.ErrorIs(t, err, boom, "a failure that is not a missing row is not a 404")
+		_, err = repo.OrderRated(ctx, uuid.NewString())
+		assert.ErrorIs(t, err, boom)
 	})
 	t.Run("the page query after the count", func(t *testing.T) {
 		db := newDB(t)

@@ -26,6 +26,12 @@
       "recorded_by": "task-worker",
       "decision": "The order:rate scope is enforced in Rating only; granting it to operators in the token issuer is configuration outside this task (same as usage:write). The endpoint answers 403 to every token until then, so nothing changes for existing callers.",
       "rationale": "scripts/, pkg/ and charts are out of scope for this task; the endpoint is additive and off for everyone without the scope."
+    },
+    {
+      "timestamp": "2027-01-02T08:24:44Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework round 1: the orderRating endpoint takes only orderId and taxRates and reads customer, items and prices from Order Management (TMF622 GET productOrder/{id}); see the decision in gap-025-rating-quote-order-tax-rate-followups-followups. It is off (501) without ORDER_MANAGEMENT_URL; completed orders only; an order with charges is a 409. The architecture doc now says order:rate must be granted.",
+      "rationale": "Review blocking findings: caller-supplied prices let an order:rate holder mint billable charges. TMF622 ProductOrder is the system of record; rejected storing the dead-lettered event (drift, new table and migration)."
     }
   ],
   "git": {
@@ -52,5 +58,5 @@
     ],
     "notes": "Override of the earlier accept. Tests (-race -p 1), golangci-lint and the 'already has a rate' mutation (fails TestWithTaxRates_Refuses) all check out after rebasing onto origin/main, but the endpoint lets an operator invent arbitrary charges, and the doc carries a false claim; both were filed as non-blocking follow-ups but are blocking for a production path that produces billable charges. The other follow-ups (issuer grant item, TMF non-conformity note, DB integration test) stay in the -followups task; when the two blocking items are done, remove them from it."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
