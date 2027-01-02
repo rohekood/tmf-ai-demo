@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-003-shellcheck-scripts-followup-followups review",
   "description": "Non-blocking findings from the review of gap-003-shellcheck-scripts-followup-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1243).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "scripts/README.md",
   "skill": null,
@@ -14,7 +14,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T05:14:16Z",
@@ -28,5 +27,12 @@
     "pr_number": 1321,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1321",
     "pushed_at": "2027-01-02T05:14:30Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T05:15:22Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1321",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs-only. Distro versions verified against packages.debian.org/packages.ubuntu.com; pinned 0.12.0 matches ci.yml SHELLCHECK_IMAGE. Debian 12 correction (0.9.0, not 0.8.0) recorded as decision. check-external-doc-citations passes (248). No visible surface, no smoke run. No non-blocking findings."
   }
 }
