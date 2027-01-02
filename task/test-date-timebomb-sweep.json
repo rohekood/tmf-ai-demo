@@ -43,5 +43,11 @@
       "rationale": "The task forbids editing untagged services."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/test-date-timebomb-sweep",
+    "pr_number": 1307,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1307",
+    "pushed_at": "2027-01-02T04:42:29Z"
+  }
 }
