@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-invoicing-api-auth-followups review",
   "description": "Non-blocking findings from the review of PR #1239 (https://github.com/rohekood/tmf-ai-demo/pull/1239), parent task gap-025-invoicing-api-auth-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/billing-invoicing",
   "depends_on": [
@@ -9,22 +9,42 @@
   ],
   "checklist": [
     {
-      "step": "docs/architecture/PERSONAL_DATA.md s.3.9 says bills.billing_account_id is 'a UUID; no customer column' reached only through Account Payment's account, but Billing, Rating and evt.bill.issued all use billing_account_id = the customer id (and the API now authorises on it). Correct the row and make real-gdpr-erasure-billing-invoicing treat bills/credit_notes by billing_account_id as customer-keyed data",
+      "step": "MOVED to real-gdpr-erasure-billing-invoicing-ledger: docs/architecture/PERSONAL_DATA.md s.3.9 says bills.billing_account_id is 'a UUID; no customer column' reached only through Account Payment's account, but Billing, Rating and evt.bill.issued all use billing_account_id = the customer id (and the API now authorises on it). Correct the row and make real-gdpr-erasure-billing-invoicing treat bills/credit_notes by billing_account_id as customer-keyed data",
       "done": false
     },
     {
-      "step": "The docs/architecture/PERSONAL_DATA.md s.3.9 correction (billing_account_id is the customer id for bills and credit_notes) was already delivered in PR #1239; what remains here is the erasure task's own change (real-gdpr-erasure-billing-invoicing checklist/description and implementation)",
+      "step": "MOVED to real-gdpr-erasure-billing-invoicing-ledger: The docs/architecture/PERSONAL_DATA.md s.3.9 correction (billing_account_id is the customer id for bills and credit_notes) was already delivered in PR #1239; what remains here is the erasure task's own change (real-gdpr-erasure-billing-invoicing checklist/description and implementation)",
       "done": false
     },
     {
-      "step": "real-gdpr-erasure-billing-invoicing's step 'Confirmed that no billing table can reach the person without account-payment's account (bills, bill_lines hold account and order ids only)' and its description ('Bills and bill lines hold no customer column') now contradict PERSONAL_DATA.md 3.9 (billing_account_id is the customer id). Its owner must rewrite that step and description so the task erases or anonymises bills, credit_notes, payment_allocations, order_sagas, terminated_items, bill_collections and bill_dunning by billing_account_id (a follow-up here may not edit that task's checklist; do it as part of that task or by its own task)",
+      "step": "MOVED to real-gdpr-erasure-billing-invoicing-ledger: real-gdpr-erasure-billing-invoicing's step 'Confirmed that no billing table can reach the person without account-payment's account (bills, bill_lines hold account and order ids only)' and its description ('Bills and bill lines hold no customer column') now contradict PERSONAL_DATA.md 3.9 (billing_account_id is the customer id). Its owner must rewrite that step and description so the task erases or anonymises bills, credit_notes, payment_allocations, order_sagas, terminated_items, bill_collections and bill_dunning by billing_account_id (a follow-up here may not edit that task's checklist; do it as part of that task or by its own task)",
       "done": false
     },
     {
       "step": "PERSONAL_DATA.md 3.9 lists the other tables keyed by billing_account_id as payment_allocations, terminated_items, bill_collections and bill_dunning but omits order_sagas (000008_payment_allocation.up.sql:7, billing_account_id at :9, also the customer id); add it",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T00:42:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 4 delivered here: docs/architecture/PERSONAL_DATA.md s.3.9 now lists order_sagas among the tables keyed by billing_account_id (the customer id), with file:line cites.",
+      "rationale": "Verified against services/billing-invoicing/internal/adapter/repository/migrations: order_sagas 000008_payment_allocation.up.sql:7 (billing_account_id :9), payment_allocations :23 (same file), terminated_items 000005:5, bill_collections 000011:21, bill_dunning 000012:15. order_sagas also holds saga_id; the row says so. Rejected: a separate row, since the table is keyed like the others and the erase treats them alike."
+    },
+    {
+      "timestamp": "2027-01-02T00:42:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1's documentation half (correct the bills/credit_notes row: billing_account_id is the customer id) was already delivered by PR #1239 (commit 9f396537; the row at PERSONAL_DATA.md s.3.9 now says 'billing_account_id **is the customer id**' and names the erase). Its other half, making real-gdpr-erasure-billing-invoicing erase by billing_account_id, is not delivered, so items 1-3 are handed off as MOVED, unticked and verbatim, to the new task real-gdpr-erasure-billing-invoicing-ledger.",
+      "rationale": "docs/TASK_BOARD_CONVENTIONS.md 'Handing an item off: MOVED'. real-gdpr-erasure-billing-invoicing is open (task/), and a follow-up may not edit another task's checklist, so its contradicting step ('no billing table can reach the person without account-payment's account') and description ('Bills and bill lines hold no customer column') are left untouched. Rejected: ticking item 1 or 2 on the strength of #1239, since the erasure task's own change is the part that remains; editing that task's JSON, which is forbidden."
+    },
+    {
+      "timestamp": "2027-01-02T00:42:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Created real-gdpr-erasure-billing-invoicing-ledger (depends_on real-gdpr-erasure-billing-invoicing) to carry the erasure of customer-keyed ledger tables and to reconcile the contradicting step/description of real-gdpr-erasure-billing-invoicing.",
+      "rationale": "Item 3 says that task's owner must rewrite its step 'as part of that task or by its own task'. The owner of that task is not this worker; a separate task makes the work visible and keeps the PR from touching a foreign checklist. Whether to anonymise the key or delete rows under the ledger's legal retention is a legal-retention call: the new task records it first from TMF/docs and raises a question only if neither settles it."
+    }
+  ],
+  "stage": "implementing"
 }
