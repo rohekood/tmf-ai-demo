@@ -41,5 +41,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Files 19-24 equal the kit rendering (5 indexes with PseudonymiseActor, matching migration 18); CONCURRENTLY files single-statement, exempt per MIGRATIONS.md s.3; downs only drop indexes / restore 18. Mutation (renamed key in 22 up) fails the kit-equality test. Customer-management race tests, 100% coverage gate, golangci-lint, modules-standalone and doc-citation checks pass. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T05:30:19Z",
+    "verdict": "merge",
+    "notes": "Re-ran customer-management tests (-race -p 1, all ok), coverage gate 100%, golangci-lint 0 issues. Skimmed full diff: migrations 19-24 + kit-equality and same-redaction-before/with-indexes/with-function test, ARCHITECTURE.md note, wiring version 18->24, only this task file edited. Mutation: appended a line to 000024 down -> kit-equality test fails; reverted. Sibling PR #1309 (agreement) has the same shape (index migrations + indexed function, same test pattern)."
   }
 }
