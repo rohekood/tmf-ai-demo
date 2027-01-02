@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from gap-025-appointment-order-integration-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #1268 (task gap-025-appointment-order-integration-followups-followups).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/appointment, services/order-management, services/self-service",
+  "depends_on": [
+    "gap-025-appointment-order-integration-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Extend the installation-reschedule smoke scenario in services/self-service/ui/smoke/run.mjs: assert the City and Postcode fields are absent while rescheduling (and present on the first booking) and that the slots request body is {city:'',postcode:''}",
+      "done": false
+    },
+    {
+      "step": "BFF Slots: skip validating the typed city/postcode (no 400 for over 100 characters) when the order has a live appointment, since the typed area is ignored then; or document why it is still validated",
+      "done": false
+    },
+    {
+      "step": "Add BFF tests for liveAppointment as used by Slots: a live appointment with an empty relatedPlace searches everywhere, and with several non-cancelled appointments in the list the first wins",
+      "done": false
+    }
+  ]
+}
