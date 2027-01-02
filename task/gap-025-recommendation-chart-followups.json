@@ -20,6 +20,12 @@
       "recorded_by": "task-worker",
       "decision": "The new guard refuses bffPods, orderManagementPods and recommendationPods alike when product-inventory is enabled and its networkPolicy is disabled; the umbrella goes 0.57.0 to 0.64.0 (minor) with no Chart.lock change.",
       "rationale": "The task names bffPods and recommendationPods, but orderManagementPods has the identical silent-render defect, so one loop over the three flags keeps them consistent. Rejected: guarding only when product-inventory is disabled too (a disabled service renders nothing, so preset flags there are harmless and refusing would break existing values files). Version: a new refusal changes what the umbrella accepts (docs/KUBERNETES.md section 6, minor); 0.57.1-0.57.5 and 0.58.0-0.63.0 are claimed by open PRs (checked with gh), 0.64.0 is free. No subchart changed, so Chart.lock is untouched."
+    },
+    {
+      "timestamp": "2027-01-02T01:40:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-bumped the umbrella from 0.64.0 to 0.65.0 after rebasing on main (0.58.0).",
+      "rationale": "PR #1288 also claims 0.64.0. Checked every open PR's Chart.yaml version with gh: 0.57.1-0.57.5, 0.59.0-0.64.0 are claimed, 0.65.0 is free. Still a minor bump with no Chart.lock change. The earlier decision is left as written; its version figure is superseded by this one."
     }
   ],
   "stage": "in_review",
