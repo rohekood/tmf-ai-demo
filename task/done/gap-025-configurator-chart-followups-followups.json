@@ -67,5 +67,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1. Item 3 now reads exactly 'MOVED to gap-025-raise-gitops-configurator-wiring-wording: ' plus main's original text, ticked; the target task carries it verbatim, unticked; decisions append-only (4 entries, main had none); chart/doc files unchanged since the first pass (shopping-cart 0.7.1, tmf-platform 0.57.3, Chart.lock); check-helm-charts.sh OK; board validator clean. No Go code changed, so the test/coverage gate is not affected; only CodeQL analyses were pending at review time. Non-blocking findings: none."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T00:05:51Z",
+    "verdict": "merge",
+    "notes": "Re-ran scripts/check-helm-charts.sh (OK) and the board validator (clean). Guard pcAdmitsCart (cartPods or any ingress.from) matches docs/values text; shopping-cart 0.7.1 and tmf-platform 0.57.3 are patches per KUBERNETES.md 6 with Chart.lock at 0.7.1; item 2 evidence holds on main (done task ticked with DONE note); item 3 is MOVED prefix + main original, target carries it verbatim and unticked; decisions append-only (main had none)."
   }
 }
