@@ -1,7 +1,7 @@
 {
   "title": "GDPR erasure: delete the external (S3) attachment objects of an erased party",
   "description": "Priority: P2. party-management erases the rows of an attachment with ref_type S3 (a URL or key) but cannot delete the object in the external bucket, so after a party erasure the object (a scan of a passport, for example) can remain. Today the confirmation evt.privacy.customer.erased carries counts.external_attachments_left and the service logs the references once at erase time, and docs/ERASURE_RUNBOOK.md (party-management section) gives the operator a manual step; this task replaces the manual step. Evidence: services/party-management/internal/infrastructure/postgres/erase.go (noteExternalObjects), docs/architecture/PERSONAL_DATA.md section 3.2. Owner decision 2026-12-28: an erasure sends a delete request to every external provider by default; failures are retried and reported (see real-gdpr-erasure-external-systems, which does not cover attachment storage).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/party-management, docs/interfaces/external",
   "skill": "harness:spec-review",
@@ -11,19 +11,52 @@
   "checklist": [
     {
       "step": "Attachment storage port: a documented contract in docs/interfaces/external for deleting an external attachment object by reference (credentials, bucket, idempotency, what is kept), listed in the README index",
-      "done": false
+      "done": true
     },
     {
       "step": "party-management deletes each external object of an erased party through the port by default (no opt-in flag); a failure is retried with backoff and reported, the erase stays pending in the completion ledger (or another durable record) and raises the 72 hour alert, never silently dropped",
-      "done": false
+      "done": true
     },
     {
       "step": "The confirmation reports deleted and failed external objects (counts.external_attachments_left becomes the number still left), and the references are no longer logged in clear once the deletion is automatic; docs/interfaces/customer-erasure.json and docs/ERASURE_RUNBOOK.md party-management section updated, the manual step removed",
-      "done": false
+      "done": true
     },
     {
       "step": "Tests including the failure and retry paths; 100% coverage kept for services/party-management",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T07:43:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The erase queues each external object in a new table attachment_deletions (migration 000034) and the confirmation is held until the last object is deleted; a worker (database poller, on by default, 20 rows every 30 s) deletes through the new port domain.AttachmentStore. A failed deletion is retried forever with backoff (1 min doubling to 1 h) and is never dropped.",
+      "rationale": "The completion ledger completes on any confirmation, so 'stays pending until deletion succeeds' means no confirmation until then; the queue is the durable record. Rejected: confirming at erase time with a left count (completes the ledger prematurely); keeping the references in the log (runbook trade-off, personal data in logs); giving up after N attempts (would leave personal data behind silently). TMF has no say in GDPR plumbing; this follows the owner policy of 2026-12-28 (delete request at every external provider by default, retries and reporting)."
+    },
+    {
+      "timestamp": "2027-01-02T07:43:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The confirmation that is sent carries only counts.external_attachments_deleted (n) and external_attachments_left (0), not the table counts of the erase transaction; a failure is reported as a warning log (customerRef hash, queue row id, attempts) and as the pending ledger request with its 72 h alert, not as a count in a confirmation.",
+      "rationale": "A confirmation is sent once, after the last deletion, so 'failed' can never be non-zero in it; the ledger ignores counts. Carrying the erase counts would need a copy per queue row. Rejected: a second, early confirmation (completes the ledger)."
+    },
+    {
+      "timestamp": "2027-01-02T07:43:00Z",
+      "recorded_by": "task-worker",
+      "decision": "No real S3 adapter is built. APP_ENV=production selects a store that refuses every deletion (erase stays pending, alert fires) unless PARTY_MANAGEMENT_ATTACHMENT_STORE_ALLOW_MOCK=true; any other APP_ENV selects the mock. The service still starts in production.",
+      "rationale": "Owner policy: real object store mocked behind the interface, no real credentials. Refusing to start (as other services do) would break the Flux-rolled deployment, and a mock that reports success would make the ledger lie about an erasure. No chart change is needed (no new required value), so no chart bump."
+    },
+    {
+      "timestamp": "2027-01-02T07:43:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Migration number 000034: main's latest is 000021 but open PR 1173 holds 000022-000033 for party-management.",
+      "rationale": "Taking 000022 would collide with that PR; per docs/architecture/MIGRATIONS.md s.2 gaps are fine and duplicates are not. The migration is a new table only (the older image keeps working), starts with SET LOCAL lock_timeout, and its down carries a LOSSY marker. If PR 1173 merges first nothing changes; if this one merges first, 1173 must renumber above 000034 or its files would be skipped on databases that ran 34 (s.2). TestMigrations17And19RoundTrip now steps down 34 and migrates to 21 explicitly so it does not depend on the latest number."
+    },
+    {
+      "timestamp": "2027-01-02T07:43:00Z",
+      "recorded_by": "task-worker",
+      "decision": "docs/architecture/PERSONAL_DATA.md section 3.2 (lines about external_attachments_left and the manual step) is left as is; follow-up task real-gdpr-erasure-party-management-s3-attachments-personal-data-doc created for that edit. The root docs/ARCHITECTURE.md is also untouched (another task's area); the 'ARCHITECTURE doc' updated is services/party-management/docs/ARCHITECTURE.md section 8.",
+      "rationale": "The task limits forbid editing PERSONAL_DATA.md; the text there is now stale and the follow-up fixes it."
     }
   ]
 }

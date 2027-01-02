@@ -2,6 +2,7 @@ package config
 
 import (
 	"os"
+	"strings"
 	"time"
 
 	"tmf/pkg/envconfig"
@@ -24,6 +25,11 @@ type Config struct {
 	// OutboxRetention is how long a PUBLISHED outbox row is kept before the pruner deletes it
 	// (PARTY_MANAGEMENT_OUTBOX_RETENTION, a positive Go duration).
 	OutboxRetention time.Duration
+	// AttachmentStoreAllowMock is whether the attachment store port may be the mock
+	// (PARTY_MANAGEMENT_ATTACHMENT_STORE_ALLOW_MOCK=true, or any APP_ENV other than production).
+	// With APP_ENV=production and no opt-in the store refuses every deletion, so an erasure with
+	// external attachment objects stays pending instead of being confirmed on a mock's word.
+	AttachmentStoreAllowMock bool
 }
 
 // Load reads the configuration from the environment. HTTP_PORT is 8080 when unset or empty (an
@@ -45,6 +51,9 @@ func Load() (*Config, error) {
 		HTTPPort:            port,
 		AutoDeclareTopology: getEnv("RABBITMQ_AUTO_DECLARE", "false") == "true",
 		OutboxRetention:     retention,
+
+		AttachmentStoreAllowMock: !strings.EqualFold(strings.TrimSpace(getEnv("APP_ENV", "")), "production") ||
+			getEnv("PARTY_MANAGEMENT_ATTACHMENT_STORE_ALLOW_MOCK", "") == "true",
 	}, nil
 }
 

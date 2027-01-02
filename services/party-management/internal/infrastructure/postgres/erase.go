@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"slices"
 	"time"
 
@@ -141,7 +140,7 @@ func (r *PartyRepository) ErasePerson(ctx context.Context, id string, erasable .
 
 // eraseRows is the body of the erase once the party is known to be erasable or already erased.
 func (r *PartyRepository) eraseRows(tx *gorm.DB, id, ref, tombstone string, res *domain.ErasureResult) error {
-	if err := noteExternalObjects(tx, id, ref, res); err != nil {
+	if err := queueExternalObjects(tx, id, ref, res); err != nil {
 		return err
 	}
 	for _, t := range eraseTables {
@@ -170,30 +169,19 @@ func (r *PartyRepository) eraseRows(tx *gorm.DB, id, ref, tombstone string, res 
 	if err := tx.Exec(erasure.LedgerInsertSQL, ref).Error; err != nil {
 		return err
 	}
+	// The erase of a person whose external objects are not deleted yet is not confirmed: the worker
+	// confirms it with the last deletion, and the completion ledger stays pending until then.
+	pending, err := externalDeletionsPending(tx, ref)
+	if err != nil || pending {
+		return err
+	}
 	return r.confirm(tx, id, *res)
 }
 
 // externalCountKey is the count in the confirmation of the attachment objects held outside this
-// database (ref_type S3, a URL or a key): the erase removes the rows that point to them, not the objects.
+// database (ref_type S3, a URL or a key) that are not deleted yet. The erase queues them for deletion
+// (attachment_deletions.go); the confirmation is sent when none is left, so where it is sent the count is 0.
 const externalCountKey = "external_attachments_left"
-
-// noteExternalObjects, before the rows go, counts the person's attachments that live in an external
-// store and logs their references once, so the operator can delete the objects by hand
-// (docs/ERASURE_RUNBOOK.md, party-management section). The log names the person by the erasure
-// reference (the hash the confirmation carries), never by the id. It is written inside the transaction
-// (a rolled-back erase is retried and logs again) because the rows are gone after the commit.
-func noteExternalObjects(tx *gorm.DB, id, ref string, res *domain.ErasureResult) error {
-	var refs []string
-	if err := tx.Raw(`SELECT ref_id FROM party_attachments WHERE owner_id = ? AND ref_type <> 'Internal' ORDER BY ref_id`, id).Scan(&refs).Error; err != nil {
-		return err
-	}
-	if len(refs) == 0 {
-		return nil
-	}
-	res.Counts[externalCountKey] = int64(len(refs))
-	slog.Warn("erased party left external attachment objects to delete by hand", "customerRef", ref, "objects", refs)
-	return nil
-}
 
 // confirm stores the confirmation of the erase in the outbox, in the erase transaction: the relay
 // publishes it to privacy.events (outbox_worker.go), at least once. It carries no user header.
@@ -205,6 +193,12 @@ func (r *PartyRepository) confirm(tx *gorm.DB, id string, res domain.ErasureResu
 	// Neither can fail: the id was validated before the transaction, the outcome and the time are fixed,
 	// and a struct of strings, a time and a map of counts always marshals.
 	c, _ := erasure.NewConfirmation(r.keys, serviceName, id, outcome, time.Now(), res.Counts)
+	return storeConfirmation(tx, c)
+}
+
+// storeConfirmation puts a confirmation in the outbox, in the caller's transaction.
+func storeConfirmation(tx *gorm.DB, c erasure.Confirmation) error {
+	// Cannot fail: the confirmation was built with a valid reference, outcome and time.
 	payload, _ := c.Payload()
 	return tx.Create(&outboxEventModel{
 		ID: uuid.NewString(), RoutingKey: erasure.ConfirmationRoutingKey, Payload: json.RawMessage(payload),

@@ -12,7 +12,7 @@
       "service": "string (required: the service name, for example quote)",
       "outcome": "string (required: erased | nothing_found | retained)",
       "erasedAt": "string (required: RFC 3339 UTC)",
-      "counts": "object (optional: rows deleted, anonymised or redacted per table; a consumer must tolerate any key. party-management adds external_attachments_left when attachment objects outside its database (ref_type S3, a URL or a key) were not deleted: outcome stays erased, the count above 0 means the erasure is not complete until the operator deletes them, docs/ERASURE_RUNBOOK.md section 8.3)"
+      "counts": "object (optional: rows deleted, anonymised or redacted per table; a consumer must tolerate any key. party-management: for an erase with attachment objects outside its database (ref_type S3, a URL or a key) it queues each object for deletion through the attachment storage port (docs/interfaces/external/attachment-storage.md) and sends NO confirmation until every object is deleted, so the completion ledger stays pending (and the 72 hour alert fires) while a deletion fails; it then sends one confirmation, outcome erased, with external_attachments_deleted (the objects deleted) and external_attachments_left (always 0 in a confirmation that is sent; an erase with objects left has no confirmation yet, the number still left is in the table attachment_deletions and in the warnings of the service log, docs/ERASURE_RUNBOOK.md section 8.3). Only the counts of the objects are reported, the completion confirmation does not repeat the table counts of the erase transaction)"
     }
   }
 }

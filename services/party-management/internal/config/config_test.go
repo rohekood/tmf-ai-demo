@@ -98,3 +98,30 @@ func TestLoadConfig_RejectsInvalidOutboxRetention(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadConfig_AttachmentStoreMockIsAllowedOutsideProductionOnly(t *testing.T) {
+	for _, tc := range []struct {
+		name, appEnv, allow string
+		want                bool
+	}{
+		{"unset", "", "", true},
+		{"development", "development", "", true},
+		{"production refuses", "production", "", false},
+		{"production, mixed case, padded", " Production ", "", false},
+		{"production with opt-in", "production", "true", true},
+		{"production with another value", "production", "yes", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			os.Clearenv()
+			t.Setenv("APP_ENV", tc.appEnv)
+			t.Setenv("PARTY_MANAGEMENT_ATTACHMENT_STORE_ALLOW_MOCK", tc.allow)
+			cfg, err := Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.AttachmentStoreAllowMock != tc.want {
+				t.Errorf("AttachmentStoreAllowMock = %v, want %v", cfg.AttachmentStoreAllowMock, tc.want)
+			}
+		})
+	}
+}

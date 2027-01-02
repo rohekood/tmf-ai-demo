@@ -251,25 +251,41 @@ FROM parties p WHERE p.status = 'Deleted';
 4. Review the list with the owner if a `Deleted` party was kept on purpose (for example under a legal hold): the sweep does
    not know about holds.
 
-### 8.3 Attachments in an external store leave an object behind (manual step)
+### 8.3 Attachments in an external store are deleted by the service (check it, do not delete by hand)
 
-An attachment with `ref_type` `S3` (a URL or a key, no bytes in the database) is only a pointer: the erase removes the row,
-**not the object in the external bucket**. A scan of an identity document can therefore remain at the storage provider.
-The service does not delete it (tracked in task `real-gdpr-erasure-party-management-s3-attachments`), and the erase makes the
-operator's list possible this way, because the rows are gone after the commit:
+An attachment with `ref_type` `S3` (a URL or a key, no bytes in the database) is only a pointer: the object, for example the scan
+of an identity document, lives in an external object store. The erase removes the row and, in the same transaction, queues the
+object in the table `attachment_deletions` (one row per object, keyed by the erasure reference `customer_ref`, the HMAC of the party
+id, never the id). A worker in every party-management replica deletes each queued object through the attachment storage port
+(contract: `docs/interfaces/external/attachment-storage.md`), **by default, with no flag to turn it on**, every 30 seconds:
 
-* The confirmation `evt.privacy.customer.erased` (outcome stays `erased`) carries `counts.external_attachments_left`, the
-  number of such objects. The key is absent when there are none. **A confirmation with this count above 0 is not a complete
-  erasure**: do not tell the data subject it is until the objects are deleted.
-* The references themselves are in the party-management **log**, one warning at erase time, message
-  `erased party left external attachment objects to delete by hand`, fields `customerRef` (the HMAC, never the party id) and
-  `objects` (the list of references, in the `ref_id` form stored). Search the log by `customerRef` (compute it from the party
-  id as in section 1) or by the message.
-* The operator deletes each listed object at the storage provider (with the credentials of that bucket), records the
-  deletion in the data-protection contact's records, and only then answers the data subject.
-* **Trade-off**: the references can embed a file name, so the log line holds personal data until the log is rotated. We chose
-  the log over a table in the database (which would keep the data where the erase just removed it, and would need its own
-  erasure) and over leaving the operator no list at all. Keep the retention of the party-management log **short** (the
-  platform's log retention, at most 30 days, shorter if the log store allows), act on the line within the 72 hour alert window, and
-  do not copy the line into tickets; the line is written inside the erase transaction (a retried erase logs it again, harmless)
-  and a rerun of an already erased party logs nothing, so **keep the first line** until the objects are deleted.
+* A deletion that fails is retried with backoff (1 minute, doubling up to 1 hour) for as long as it fails; it is never dropped.
+  Each failure is a warning in the party-management log (`external attachment object not deleted, will retry`, fields
+  `customerRef`, `deletion`, `attempts`, `retryIn`, `error`; the reference is never logged).
+* **The erase is not confirmed until the last object is deleted.** While an object is left, party-management sends no
+  `evt.privacy.customer.erased` for the person, the completion ledger of customer-management stays pending and the 72 hour
+  alert (`customer_erasures_overdue`) fires. Do not tell the data subject the erasure is complete before the confirmation arrives.
+* The confirmation (outcome `erased`) carries `counts.external_attachments_deleted` (the objects deleted) and
+  `counts.external_attachments_left` (0). Its table counts are not repeated (the erase transaction has no confirmation of its own
+  when objects were queued). After it, the queue rows of the person are gone.
+* A rerun of the erase while objects are pending does not confirm either.
+
+What the operator does when the alert fires for party-management:
+
+1. Find the pending objects (read-only; the references are not shown, only how many and how often they failed):
+
+```sql
+SELECT customer_ref, count(*) AS left, max(attempts) AS attempts, min(next_attempt_at) AS next_try
+FROM attachment_deletions WHERE deleted_at IS NULL GROUP BY customer_ref;
+```
+
+   Compute `customer_ref` from the party id as in section 1 to find one person.
+2. Read the warnings of the log for that `customerRef`. `no external attachment store is configured` means the service runs with
+   `APP_ENV=production` and no real adapter (the mock is refused unless `PARTY_MANAGEMENT_ATTACHMENT_STORE_ALLOW_MOCK=true`,
+   which must not be set in production: the mock deletes nothing): a real adapter has to be deployed, and the worker then
+   deletes the backlog by itself. Any other error is the provider's: fix the credential, the permission or the outage.
+3. Nothing needs to be deleted or confirmed by hand. If the operator deletes an object at the provider on its own, the next
+   attempt finds it gone and succeeds (the deletion is idempotent).
+4. The queue row holds the reference (which can embed a file name, so it is personal data) only until the object is deleted, and is then
+   nulled; the table is not audited and the reference is never logged, unlike the old manual step (a log line that the operator had to
+   copy, removed). A versioned bucket must also lose the old versions (contract section 9).

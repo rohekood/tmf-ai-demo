@@ -19,6 +19,7 @@ import (
 	"tmf/pkg/outbox"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/party-management/internal/config"
+	"tmf/services/party-management/internal/infrastructure/attachmentstore"
 	infraPostgres "tmf/services/party-management/internal/infrastructure/postgres"
 	infraRabbit "tmf/services/party-management/internal/infrastructure/rabbitmq"
 	"tmf/services/party-management/internal/infrastructure/telemetry"
@@ -261,6 +262,9 @@ func run(
 	outboxPublisher := infraPostgres.NewOutboxPublisher(outboxRepo)
 	outboxWorker := infraPostgres.NewOutboxWorker(outboxRepo, publisher)
 
+	attachmentWorker := infraPostgres.NewAttachmentDeletionWorker(
+		infraPostgres.NewAttachmentDeleter(db, attachmentstore.New(cfg.AttachmentStoreAllowMock)))
+
 	handlers := rabbitTransport.NewHandlers(repo, outboxPublisher, publisher, tm)
 
 	// Wire customer checker for pre-deletion validation.
@@ -286,10 +290,14 @@ func run(
 	// after run and would cut the goroutine off), but the wait is bounded: a publish
 	// stalled on a dead broker must not hang the exit. Deferred after connMgr.Close so
 	// the wait happens while the connection is still open.
-	outboxDone, prunerDone := make(chan struct{}), make(chan struct{})
+	outboxDone, prunerDone, attachmentsDone := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(outboxDone)
 		outboxWorker.Start(signalCtx)
+	}()
+	go func() {
+		defer close(attachmentsDone)
+		attachmentWorker.Start(signalCtx)
 	}()
 	go func() {
 		defer close(prunerDone)
@@ -300,6 +308,8 @@ func run(
 		waitDone(outboxDone, outboxStopTimeout, "outbox worker", logger)
 		// The pruner's only blocking call is a statement bound to signalCtx, so it ends at once.
 		<-prunerDone
+		// Its calls to the store are bounded by their own timeout and by signalCtx.
+		<-attachmentsDone
 	}()
 
 	// The parties that earlier releases soft-deleted are erased now (PERSONAL_DATA.md 3.2): no
