@@ -2,7 +2,7 @@
   "title": "Fix the TestRun_PrunesAbandonedCartsAndTheOldLedger race with the startup migration",
   "description": "services/shopping-cart/cmd/server TestRun_PrunesAbandonedCartsAndTheOldLedger fails on origin/main (7c727ca2) with `relation \"erased_customers\" does not exist`, even when run alone. The test retries the cart insert with require.Eventually but inserts the erased_customers ledger rows with a bare require.NoError (cmd/server/main_test.go around line 1440), so it races the service's startup migration (the ledger table is created by a later migration than carts). This likely breaks CI for every shopping-cart PR. Fix by waiting on the real readiness condition (the insert succeeding once the table exists), not a sleep. A follow-up item for the same flake exists in PR #1307's new task test-date-timebomb-untagged-followups (not yet on main); it is deliberately not edited here.",
   "status": "inprogress",
-  "stage": "implementing",
+  "stage": "in_review",
   "milestone": "M5",
   "area": "services/shopping-cart",
   "depends_on": [],
@@ -19,5 +19,11 @@
       "step": "COVERAGE_MODULES=services/shopping-cart scripts/coverage-gate.sh go reaches 100% and golangci-lint is clean for services/shopping-cart.",
       "done": true
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/shopping-cart-prune-test-ledger-race",
+    "pr_number": 1326,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1326",
+    "pushed_at": "2027-01-02T05:27:45Z"
+  }
 }
