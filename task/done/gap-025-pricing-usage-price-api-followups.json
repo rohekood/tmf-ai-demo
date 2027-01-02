@@ -98,6 +98,12 @@
       "recorded_by": "task-worker",
       "decision": "Republish lost update fixed with a new repository method GetForUpdate (SELECT ... FOR UPDATE inside the transaction, ErrNoTransaction outside one) that the use case calls instead of Get; it then stamps lastUpdate, writes with the existing Update and publishes the locked, current row. The redundant item was removed from gap-025-pricing-usage-price-api-followups-followups (created by this PR).",
       "rationale": "The lock closes the window for every column and keeps the published body identical to the stored one, with no change to Update's semantics for other callers. Rejected: updating only last_update, which needs a second write method on the port and leaves the published body (read earlier, unlocked) still able to be stale unless it is re-read after the write anyway, so it is the same read-lock-or-race question with more code. Proof: TestRepublishOfferings_AConcurrentChangeSurvives (real Postgres, a PATCH started right after the republish's read) and TestOfferingRepository_GetForUpdate (a writer waits for the lock); mutation-checked by reverting the use case to Get and by removing the locking clause: both fail."
+    },
+    {
+      "timestamp": "2027-01-02T04:35:33Z",
+      "recorded_by": "task-worker",
+      "decision": "Rebased PR 1299 on origin/main (main umbrella 0.58.1) and kept the umbrella at 0.69.0 (assigned version, so no re-bump); Chart.lock was conflicted, so it was regenerated with helm dependency update rather than hand-merged. Added scripts/republish-offerings.test.sh to the Scripts job's 'Script self-tests' step in .github/workflows/ci.yml, which scripts/ci-summary.test.sh requires for every scripts/*.test.sh.",
+      "rationale": "The CI Scripts job failed with 'wiring: ci.yml does not run republish-offerings.test.sh'. Wiring it into the existing self-test step matches how the other scripts/*.test.sh run; rejected exempting the script in ci-summary.test.sh, which would weaken the wiring check."
     }
   ],
   "git": {
