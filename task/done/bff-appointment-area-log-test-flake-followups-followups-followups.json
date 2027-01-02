@@ -1,0 +1,56 @@
+{
+  "title": "Follow-ups from bff-appointment-area-log-test-flake-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #1232 (task bff-appointment-area-log-test-flake-followups-followups).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/self-service/bff",
+  "depends_on": [
+    "bff-appointment-area-log-test-flake-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "MOVED to bff-rabbitmq-transport-test-intermittent-fail-repro: Review run with -race -count=3 -skip 'EveryInstance|QueueDisappears|PassiveRequires' on ./internal/transport/rabbitmq failed once with no visible test failure line (FAIL, 68s) and passed on immediate re-run (83s). Reproduce, capture the full output and find the cause (container start or a timing flake).",
+      "done": true
+    },
+    {
+      "step": "MOVED to bff-rabbitmq-transport-test-intermittent-fail-repro: Correction to the moved item above: the -skip flags are obsolete after PR #1232; reproduce with go test -race -count=3 ./internal/transport/rabbitmq, output to a file, under host load (load average 80-120 when it failed). The reviewer could not reproduce it in 12 iterations at load ~15.",
+      "done": true
+    },
+    {
+      "step": "The pre-delete in declareEventExchanges (PR #1232) is not proven by a failing test: reverting it still passes at -count=3 because PR #1102 cleanup removes the debug exchanges. Add a test that leaves a non-durable exchange under an EventBindings name and shows declareEventExchanges still succeeds, or drop the guard. [Done: TestDeclareEventExchanges_ReplacesLeftoverNonDurableExchange; with the pre-delete removed it fails with PRECONDITION_FAILED inequivalent arg 'durable'.]",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T05:39:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Keep the pre-delete guard and prove it with a test (subtest around declareEventExchanges after pre-declaring non-durable exchanges); the intermittent item is closed as not reproduced with recorded evidence.",
+      "rationale": "Dropping the guard was rejected: it is what keeps the shared broker order-independent. The flake could not be forced at load ~13, so no code change was invented for it."
+    },
+    {
+      "timestamp": "2027-01-02T05:55:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 1 and 2 (reproduce the intermittent rabbitmq transport FAIL and find its cause) handed off to bff-rabbitmq-transport-test-intermittent-fail-repro verbatim and unticked there; the guard test stays.",
+      "rationale": "Genuine reproduction attempt first: 100 self-started CPU burners (PIDs in scratchpad burner-pids.txt) drove uptime load average to 100.4, 106.2 and 109.5 at the end of three runs of TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal go test -race -p 1 -count=3 ./internal/transport/rabbitmq in services/self-service/bff (24 cores). All three passed (51.2s, 47.4s, 47.1s), full output saved under the per-task scratchpad (attempt1-3.log). No failure, so no cause to fix. Rejected ticking them as not reproduced (the wording demands a cause) and rejected inventing a fix. Burners were killed by recorded PID; none remain. Earlier 'not reproduced at load ~13' evidence is superseded."
+    }
+  ],
+  "git": {
+    "branch": "task/bff-appointment-area-log-test-flake-followups-followups-followups",
+    "pr_number": 1331,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1331",
+    "pushed_at": "2027-01-02T05:42:09Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T05:55:41Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1331",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Rework verified. Three reproduction runs under self-started load (100 burners, load avg 100.4/106.2/109.5) all passed (logs attempt1-3.log present, 47-51s). Items 1 and 2 read exactly 'MOVED to bff-rabbitmq-transport-test-intermittent-fail-repro: <original verbatim>' (compared against the first commit); new task carries both verbatim unticked, is well-formed, has the evidence decision. No other task checklist edited. Guard test TestDeclareEventExchanges_ReplacesLeftoverNonDurableExchange unchanged since the last gate run (mutation verified, coverage 100%, lint clean); only task JSON changed since. Board validator clean. Ticking MOVED items as a hand-off accepted per current practice; owner question on tick semantics is open. Remote CI was still pending at review time."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T05:57:15Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff. Re-ran rabbitmq package -race -p 1 -count=1: ok 29.8s. golangci-lint 0 issues. Own mutation (removed the pre-delete in declareEventExchanges): new test fails with PRECONDITION_FAILED inequivalent arg durable; reverted. MOVED items 1 and 2 are exact prefix plus verbatim original text, new task bff-rabbitmq-transport-test-intermittent-fail-repro well-formed with both items unticked plus evidence decision. Board validator clean. Ticked MOVED hand-off accepted per current practice."
+  }
+}

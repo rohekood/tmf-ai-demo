@@ -74,6 +74,48 @@ func declareEventExchanges(t *testing.T) {
 	})
 }
 
+// A non-durable exchange left under an EventBindings name by another test (as
+// declareDebugExchanges does) must not make declareEventExchanges fail with
+// PRECONDITION_FAILED: this proves its pre-delete. Without the pre-delete the durable
+// declare inside the subtest fails.
+func TestDeclareEventExchanges_ReplacesLeftoverNonDurableExchange(t *testing.T) {
+	ch, err := dialFanout(t).Channel()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range EventBindings {
+		if err := ch.ExchangeDeclare(b.Exchange, "topic", false, false, false, false, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Safety net if the subtest fails before its own cleanup can delete them.
+	t.Cleanup(func() {
+		c, err := amqp.Dial(brokerURL)
+		if err != nil {
+			return
+		}
+		defer func() { _ = c.Close() }()
+		if cc, err := c.Channel(); err == nil {
+			for _, b := range EventBindings {
+				_ = cc.ExchangeDelete(b.Exchange, false, false)
+			}
+		}
+	})
+
+	t.Run("declare", func(t *testing.T) {
+		declareEventExchanges(t)
+		// The exchanges are now durable: re-declaring one non-durable is refused.
+		probe, err := dialFanout(t).Channel()
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = probe.ExchangeDeclare(EventBindings[0].Exchange, "topic", false, false, false, false, nil)
+		if err == nil || !strings.Contains(err.Error(), "PRECONDITION_FAILED") {
+			t.Fatalf("expected the exchange to be durable now, declare non-durable err = %v", err)
+		}
+	})
+}
+
 func queueExists(t *testing.T, name string) bool {
 	t.Helper()
 	ch, err := dialFanout(t).Channel() // a failed passive declare closes the channel, so one per probe

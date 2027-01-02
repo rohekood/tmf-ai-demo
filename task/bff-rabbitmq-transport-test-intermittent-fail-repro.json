@@ -1,0 +1,28 @@
+{
+  "title": "Reproduce the intermittent FAIL of the bff rabbitmq transport tests and find its cause",
+  "description": "Hand-off from bff-appointment-area-log-test-flake-followups-followups-followups (PR #1331). The review run once failed with no visible failure line; a reproduction attempt under load average 100-110 (100 CPU burners, three runs of go test -race -p 1 -count=3 ./internal/transport/rabbitmq, all passed in 47-51s) did not trigger it. Try other angles (memory pressure, container start timeouts, full -count runs of the whole module) and capture the full output when it fails.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/self-service/bff",
+  "depends_on": [
+    "bff-appointment-area-log-test-flake-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Review run with -race -count=3 -skip 'EveryInstance|QueueDisappears|PassiveRequires' on ./internal/transport/rabbitmq failed once with no visible test failure line (FAIL, 68s) and passed on immediate re-run (83s). Reproduce, capture the full output and find the cause (container start or a timing flake).",
+      "done": false
+    },
+    {
+      "step": "Correction to the moved item above: the -skip flags are obsolete after PR #1232; reproduce with go test -race -count=3 ./internal/transport/rabbitmq, output to a file, under host load (load average 80-120 when it failed). The reviewer could not reproduce it in 12 iterations at load ~15.",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T05:55:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Created as the hand-off target for items 1 and 2 of the parent task; items carried verbatim.",
+      "rationale": "Reproduction attempts at load 100.4, 106.2 and 109.5 (100 CPU burners, 24 cores) all passed: go test -race -p 1 -count=3 ./internal/transport/rabbitmq ok in 51.2s, 47.4s, 47.1s. Logs: /tmp/claude-1000/s/137115921679/scratchpad/bff-appointment-area-log-test-flake-followups-followups-followups/attempt1.log to attempt3.log (may be cleared). Plain CPU load alone does not reproduce it."
+    }
+  ]
+}
