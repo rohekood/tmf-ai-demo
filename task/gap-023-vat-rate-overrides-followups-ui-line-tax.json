@@ -9,6 +9,10 @@
   ],
   "checklist": [
     {
+      "step": "Cart, order and quote carry and show the per-line taxRate (or the decision to keep one effective rate is recorded)",
+      "done": false
+    },
+    {
       "step": "The cart line shows its own VAT rate (itemPrice recurring taxRate; nothing when the rate is unknown, never 0%), with tests for a mixed-rate cart and an unknown rate",
       "done": false
     },
@@ -18,5 +22,12 @@
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T00:34:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Carries the parent item 2 verbatim as its first checklist item, unticked; the two following items are the verifiable parts of its cart display.",
+      "rationale": "Review round 1 of the parent PR asked for the hand-off target to carry the original text verbatim."
+    }
+  ]
 }

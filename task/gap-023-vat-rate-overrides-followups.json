@@ -13,7 +13,11 @@
       "done": true
     },
     {
-      "step": "Cart, order and quote carry and show the per-line taxRate (or the decision to keep one effective rate is recorded)",
+      "step": "MOVED to gap-023-vat-rate-overrides-followups-ui-line-tax: Cart, order and quote carry and show the per-line taxRate (or the decision to keep one effective rate is recorded)",
+      "done": true
+    },
+    {
+      "step": "Delivered by this PR: the cart, the order and the quote carry the per-line taxRate, and the quote REST shows it (taxRate absent, never 0, when unknown); the cart-page display is the ui-line-tax task",
       "done": true
     },
     {
@@ -80,9 +84,15 @@
       "recorded_by": "task-worker",
       "decision": "Not run locally: the full-stack compose smoke (docker compose up) and a Flux/Helm check. Pricing, quote and UI tests and the coverage gates were run (see the PR).",
       "rationale": "Host load and the docker limits of this environment; the UI change was smoke-tested in a real browser against the dev server, the Pricing behaviour by testcontainers tests on the real Postgres."
+    },
+    {
+      "timestamp": "2027-01-02T00:34:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Checklist item 2 is a hand-off to gap-023-vat-rate-overrides-followups-ui-line-tax (ticked as MOVED with the original text verbatim), and a separate ticked item records what this PR delivered; the target task now carries the original item verbatim, unticked.",
+      "rationale": "Review round 1: the original item was ticked in full although the cart-page display is undelivered. Rejected: leaving the item ticked with an edited text (the original would be lost) and unticking it (the PR would not be able to close while the UI work is split out on purpose)."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-023-vat-rate-overrides-followups",
     "pr_number": 1272,

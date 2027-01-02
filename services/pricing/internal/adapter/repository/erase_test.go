@@ -549,3 +549,30 @@ func TestOutboxStatusDead_IsTheKitsTerminalStatus(t *testing.T) {
 	assert.Equal(t, erasure.TerminalOutboxStatus, domain.OutboxStatusDead)
 	assert.Equal(t, "pricing", repository.ServiceName)
 }
+
+// The customer's country (the tax region, derived from the postal address) is personal data: after the
+// erase neither the stored country nor any audit image of it is left, and the lookup finds none.
+func TestEraseCustomer_RemovesTheStoredCountryAndItsAuditImages(t *testing.T) {
+	db := setupDB(t)
+	repo := newRepo(t, db)
+	customer := uuid.NewString()
+	other := uuid.NewString()
+	require.NoError(t, repo.UpsertCustomerTier(asCustomer(customer), customer, "Gold", "EE", t1))
+	require.NoError(t, repo.UpsertCustomerTier(asCustomer(other), other, "Silver", "FI", t1))
+	got, err := repo.GetCustomerCountry(context.Background(), customer)
+	require.NoError(t, err)
+	require.Equal(t, "EE", got, "the country is stored before the erase")
+	require.Positive(t, countOf(t, db, `SELECT count(*) FROM audit.logged_actions WHERE table_name = 'customer_tiers' AND new_data->>'country' = 'EE'`))
+
+	require.NoError(t, newEraser(t, db).EraseCustomer(context.Background(), customer))
+
+	got, err = repo.GetCustomerCountry(context.Background(), customer)
+	require.NoError(t, err)
+	assert.Empty(t, got, "no country is answered for the erased customer")
+	assert.Zero(t, countOf(t, db, `SELECT count(*) FROM customer_tiers WHERE id = ? OR (country = 'EE' AND tier = 'Gold' AND id = ?)`, customer, customer))
+	assert.Zero(t, countOf(t, db, `SELECT count(*) FROM audit.logged_actions WHERE table_name = 'customer_tiers' AND new_data->>'country' = 'EE' AND new_data->>'tier' = 'Gold'`),
+		"the audit images of the row no longer carry the country")
+	other2, err := repo.GetCustomerCountry(context.Background(), other)
+	require.NoError(t, err)
+	assert.Equal(t, "FI", other2, "another customer's country is untouched")
+}
