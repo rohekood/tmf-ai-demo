@@ -92,15 +92,16 @@ cannot enable `quote` or `service-catalog` yet.
 
 A change to `pkg/**` matches the path filter of every one of the 31 workflows (all carry a `pkg/**` filter), so
 31 runs start at once; `mock-providers-ci.yml` is one of them and runs two image jobs (`mock-gis` and
-`mock-billing`; on a given event only one of each pair's read-only and write variants runs). The monorepo plugin counts only commits that touch the service directory, so a
-`pkg/`-only change starts 31 runs but releases only self-service (see "What triggers a release"); the others end
+`mock-billing`; on a given event only one of each pair's read-only and write variants runs). The monorepo
+plugin counts only commits that touch the service directory, so a `pkg/`-only change starts 31 runs but
+releases only self-service (see "What triggers a release"); the others end
 without building an image.
 
 `mock-providers` is not a service and has no `services/mock-providers/`. `mock-providers-ci.yml` calls the template
 twice: `mock-gis` (`service_path` `services/qualification/cmd/mock-gis`, built from `services/qualification/Dockerfile`)
 and `mock-billing` (`services/pocv/cmd/mock-billing`, `services/pocv/Dockerfile`), each with `CMD_PATH` pointing at
 the mock binary. Both already have tags (`mock-gis-v1.0.0`, `mock-billing-v1.0.0`), so the untagged-service steps
-above do not apply. Because the monorepo plugin counts only commits under the `service_path` (the `cmd/mock-*/`
+below do not apply. Because the monorepo plugin counts only commits under the `service_path` (the `cmd/mock-*/`
 directory), a change to the Dockerfile, `go.mod`/`go.sum` or `pkg/**` runs the workflow but releases nothing; force a
 patch release with `workflow_dispatch` on `main` (see `releases/README.md`).
 
