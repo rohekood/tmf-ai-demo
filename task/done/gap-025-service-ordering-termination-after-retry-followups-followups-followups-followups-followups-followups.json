@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-service-ordering-termination-after-retry-followups-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR 1381 (https://github.com/rohekood/tmf-ai-demo/pull/1381) of gap-025-service-ordering-termination-after-retry-followups-followups-followups-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/service-ordering",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T10:10:34Z",
@@ -27,5 +26,12 @@
     "pr_number": 1383,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1383",
     "pushed_at": "2027-01-02T10:10:55Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T10:15:58Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1383",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Test-only. lockedKey runs inside tm.Run (commit/rollback releases the xact lock) and filters pg_locks on pg_backend_pid() and the test database. -race -p 1 -count=5 passed; coverage 100%; golangci-lint clean. Mutations: objid+1 in the waiter query timed the gate out (gate not released within 1m0s); removing the lock in LockExternalID fails the concurrent test (in lockedKey, no row)."
   }
 }
