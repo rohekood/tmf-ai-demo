@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T06:09:09Z",
@@ -29,5 +29,11 @@
       "decision": "Dropped the unused `redacted` count in Pruner.pruneOn (ExecContext instead of QueryRowContext+Scan); shared one Postgres container per test package run using a template database per migration version, cloned per test.",
       "rationale": "Asserting the count would need pruneOn to return it, a production API change for a test; the redaction outcome is already asserted row by row. Sharing one container per test group was rejected because tests assert global audit/outbox counts; per-test databases cloned from a migrated template keep isolation while booting one container. The two tests that named `testdb` now use current_database()."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-qualification-session-expiry-retention-followups",
+    "pr_number": 1338,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1338",
+    "pushed_at": "2027-01-02T06:09:31Z"
+  }
 }
