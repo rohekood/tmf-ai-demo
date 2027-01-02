@@ -61,5 +61,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after renumber: no gap (main ends 000011; indexes 000012-000016, function 000017, 000017 down equals 000011 up), files equal the kit rendering, migrate_test steps -17/-15 correct, ARCHITECTURE.md updated, renumber decision appended, #1269 task untouched. Coverage gate 100% for service-ordering (race, -p 1), golangci-lint 0 issues, board validator clean. Mutation (user_name index changed) fails four tests. Non-blocking: none. Note: #1269 must renumber to 000018 on rebase if this merges first. GitHub CI jobs were still pending at review time; local tests ran with containers."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T06:00:08Z",
+    "verdict": "merge",
+    "notes": "Re-ran service-ordering repository tests (-race -p 1, containers) green; golangci-lint 0 issues; no numbering gap vs origin/main (ends 000011, PR adds 000012-000017); migrate_test steps -17/-15 correct. Behavioural mutation of 000017 (user_name tombstone dropped) fails TestTheAuditLookupMigrationsKeepTheEraseResult and TestErase_AnonymisesOrders...; query-null mutation caught by pin test only; reverted. Board validator run."
   }
 }
