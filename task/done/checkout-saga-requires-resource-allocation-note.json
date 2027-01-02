@@ -1,7 +1,7 @@
 {
   "title": "State that the checkout saga needs resource-allocation in the tmf-platform README and values",
   "description": "The step-1 wording of gap-025-checkout-capacity-hold-followups is out of date: it says mock-inventory no longer answers the saga and resource-allocation has no chart. resource-allocation now answers both the saga and the capacity query, and releases/charts/resource-allocation exists. What remains is documentation: say that a deployment running the checkout saga must enable resource-allocation. Split from gap-025-mock-inventory-retired-board-cleanup-followups because releases/charts/tmf-platform is in flight there and the other task's checklist must not be edited by that worker.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "releases/charts/tmf-platform",
   "depends_on": [
@@ -26,11 +26,17 @@
       "rationale": "Only a README line and a values.yaml comment changed, so docs/KUBERNETES.md section 6 makes it a patch; 0.57.1 is claimed by open PRs #1254 and #1258. No subchart changed, so the lock stays as is. Rejected editing the other task's step 1, since worker rules forbid editing another task's checklist. The README has no mock-inventory line any more, so nothing stale remained there."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/checkout-saga-requires-resource-allocation-note",
     "pr_number": 1260,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1260",
     "pushed_at": "2027-01-01T23:57:42Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T00:01:04Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1260",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Note verified: pocv saga sends cmd.inventory.resource.reserve/release answered by resource-allocation; qualification queries query.inventory.resource.capacity (services/qualification/internal/adapter/rpc/inventory_client.go), also answered by resource-allocation. Umbrella 0.57.2 is a patch (docs-only); Chart.lock holds dependency digests only, so it needs no change. scripts/check-helm-charts.sh OK; board validator clean. Item 2: a pointer decision on gap-025-checkout-capacity-hold-followups is the rules-compliant form (decisions are append-only, checklist untouched); accepted as met. No Go code changed, so no Go test/coverage job applies; only CodeQL Analyze jobs were pending at review time."
   }
 }
