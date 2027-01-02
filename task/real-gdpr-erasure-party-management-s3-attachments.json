@@ -26,7 +26,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T07:43:00Z",
@@ -58,5 +58,11 @@
       "decision": "docs/architecture/PERSONAL_DATA.md section 3.2 (lines about external_attachments_left and the manual step) is left as is; follow-up task real-gdpr-erasure-party-management-s3-attachments-personal-data-doc created for that edit. The root docs/ARCHITECTURE.md is also untouched (another task's area); the 'ARCHITECTURE doc' updated is services/party-management/docs/ARCHITECTURE.md section 8.",
       "rationale": "The task limits forbid editing PERSONAL_DATA.md; the text there is now stale and the follow-up fixes it."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-party-management-s3-attachments",
+    "pr_number": 1363,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1363",
+    "pushed_at": "2027-01-02T07:43:42Z"
+  }
 }
