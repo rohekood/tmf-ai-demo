@@ -2,11 +2,12 @@ package domain
 
 import (
 	"encoding/json"
-	"os"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"tmf/pkg/contract"
 )
 
 func TestSagaStatus_IsTerminal(t *testing.T) {
@@ -138,17 +139,14 @@ func TestSagaInstance_MarshalJSON_UnmarshalsBackWithoutTheDerivedField(t *testin
 // The failed-saga fixtures (a rejected review, a declined payment) are shared with the BFF forwarding test and the UI: POCV must produce
 // exactly this body (failureReason included) for the saga it describes.
 func TestSagaInstance_MarshalJSON_MatchesTheFailedSagaContractFixtures(t *testing.T) {
-	for _, name := range []string{"saga-status-failed-rejected.json", "saga-status-failed-payment-declined.json"} {
-		t.Run(name, func(t *testing.T) { checkFailedSagaFixture(t, "../../../../self-service/docs/contracts/"+name) })
+	for _, name := range []string{"reply.pocv.saga.status.failed-rejected.json", "reply.pocv.saga.status.failed-payment-declined.json"} {
+		t.Run(name, func(t *testing.T) { checkFailedSagaFixture(t, "saga/"+name) })
 	}
 }
 
-func checkFailedSagaFixture(t *testing.T, path string) {
+func checkFailedSagaFixture(t *testing.T, name string) {
 	t.Helper()
-	fixture, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	fixture := contract.Fixture(t, name)
 	var saga SagaInstance
 	if err := json.Unmarshal(fixture, &saga); err != nil {
 		t.Fatal(err)
@@ -157,6 +155,7 @@ func checkFailedSagaFixture(t *testing.T, path string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	contract.AssertSameShape(t, name, got)
 	var gotMap, wantMap map[string]any
 	_ = json.Unmarshal(got, &gotMap)
 	_ = json.Unmarshal(fixture, &wantMap)

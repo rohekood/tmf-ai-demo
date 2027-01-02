@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
-	"os"
 	"reflect"
 	"testing"
 	"time"
 
+	"tmf/pkg/contract"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/pocv/internal/core/domain"
 	"tmf/services/pocv/internal/core/ports"
@@ -208,21 +208,18 @@ func TestQueryUnknownSaga_RepliesNotFound(t *testing.T) {
 	}
 }
 
-// completedSagaFixture is the body GET /api/orders/saga/{id} returns for a
+// completedSagaFixture (testdata/contracts/saga, read with pkg/contract) is the body GET /api/orders/saga/{id} returns for a
 // completed saga. The BFF forwards the POCV reply unchanged and the UI types
 // (features/ordering/types.ts) are checked against the same file, so a change
 // to the response must change it here, in the BFF test and in the UI test.
-const completedSagaFixture = "../../../../self-service/docs/contracts/saga-status-completed.json"
+const completedSagaFixture = "saga/reply.pocv.saga.status.completed.json"
 
 // TestSagaStatusContract_CompletedSagaReturnsOrderID drives a saga to COMPLETED
 // through the real handlers (checkout command, payment reply, Order Management
 // reply) and compares the query.pocv.saga.get reply with the shared fixture:
 // it must carry the order id the UI redirects to.
 func TestSagaStatusContract_CompletedSagaReturnsOrderID(t *testing.T) {
-	raw, err := os.ReadFile(completedSagaFixture)
-	if err != nil {
-		t.Fatal(err)
-	}
+	raw := contract.Fixture(t, completedSagaFixture)
 	var want map[string]any
 	if err := json.Unmarshal(raw, &want); err != nil {
 		t.Fatal(err)
@@ -262,6 +259,7 @@ func TestSagaStatusContract_CompletedSagaReturnsOrderID(t *testing.T) {
 		t.Fatal("POCV answered saga not found")
 	}
 	b, _ := json.Marshal(reply)
+	contract.AssertSameShape(t, completedSagaFixture, b)
 	var got map[string]any
 	_ = json.Unmarshal(b, &got)
 	if !reflect.DeepEqual(got, want) {
@@ -275,6 +273,9 @@ func TestSagaStatusContract_RunningSagaHasNoOrderID(t *testing.T) {
 	const sagaID = "5b9f0d0e-6a53-4c8e-9f55-0e0b3a8e7a11"
 	submit(t, uc, "cart-1", sagaID)
 	b, _ := json.Marshal(queryStatus(t, uc, sagaID))
+	// One fixture pins both replies: orderId is the key the running saga leaves out, and the cart
+	// snapshot it carries has the total the fixture's empty-cart payload does not.
+	contract.AssertSameShapeOptional(t, completedSagaFixture, b, "orderId", "payload.totalPriceAmount")
 	var got map[string]any
 	_ = json.Unmarshal(b, &got)
 	if _, ok := got["orderId"]; ok {

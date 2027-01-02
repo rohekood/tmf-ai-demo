@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-043-cross-service-contract-tests review",
   "description": "Non-blocking findings from the review of gap-043-cross-service-contract-tests (PR #813, https://github.com/rohekood/tmf-ai-demo/pull/813).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "pkg, services/self-service/bff, services/pocv, services/shopping-cart, services/product-catalog-management",
   "depends_on": [
@@ -10,15 +10,36 @@
   "checklist": [
     {
       "step": "Pin the saga status reply (POCV -> BFF) in testdata/contracts/saga with the same producer/consumer pair; the checklist promised command/status RPC but the status fixtures still live in services/self-service/docs/contracts and are not run through pkg/contract.",
-      "done": false
+      "done": true
     },
     {
       "step": "AssertSameShape is exact and merges array elements: an empty array in a fixture hides the element shape, and an omitempty field absent from the fixture is reported as unexpected when set. Add a fixture per optional-field variant (or document the rule in CONTRACT_TESTS.md) and consider an optional-key allowance.",
-      "done": false
+      "done": true
     },
     {
       "step": "Document in CONTRACT_TESTS.md that encoding/json matches keys case-insensitively, so a case-only rename (sagaId->sagaID) is only caught by the producer's shape test, not by the consumer's decode.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T04:19:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Moved the three saga status fixtures (git mv) from services/self-service/docs/contracts to testdata/contracts/saga/reply.pocv.saga.status.{completed,failed-rejected,failed-payment-declined}.json and updated every reader (POCV domain and handler tests, BFF test, UI OrderStatusRedirect test, types.ts comment, scripts/ci-module-inputs.txt and the two ci script tests).",
+      "rationale": "One location per contract, and the producer (POCV) and consumer (BFF) tests now load them with pkg/contract and also assert shape. Rejected: copying them (two sources that drift) and leaving them in docs/ (not run through pkg/contract, which is what the item asks). The UI test path changed by one line, and pkg, pocv and the BFF test files are touched although other work is in flight there: the checklist names these areas."
+    },
+    {
+      "timestamp": "2027-01-02T04:19:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Added pkg/contract DiffShapeOptional/AssertSameShapeOptional (listed key paths may be absent or extra) and documented the exact-shape limits (array merging, empty arrays, omitempty, case-insensitive keys) in CONTRACT_TESTS.md, pinned by TestShape_Limits.",
+      "rationale": "Covers both options the item offers (allowance and documentation). The running-saga test uses one completed fixture with orderId and payload.totalPriceAmount optional instead of a fixture per variant. Rejected: wildcard/prefix optional paths (hides drift below a key)."
+    },
+    {
+      "timestamp": "2027-01-02T04:19:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Left the comment in services/order-management/internal/usecase/contract_test.go that still names the old docs/contracts path.",
+      "rationale": "order-management is an untagged service that must not be touched; it is a comment only (the test does not read the file)."
     }
   ]
 }

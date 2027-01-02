@@ -5,17 +5,18 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"reflect"
 	"strings"
 	"testing"
+
+	"tmf/pkg/contract"
 )
 
 // completedSagaFixture is shared with the POCV reply test and the UI test
-// (services/self-service/docs/contracts): POCV produces this body for a COMPLETED
+// (testdata/contracts/saga, read with pkg/contract): POCV produces this body for a COMPLETED
 // saga, the BFF must forward it untouched, and OrderStatusPage reads orderId
 // from it to redirect to the confirmation page.
-const completedSagaFixture = "../../../../docs/contracts/saga-status-completed.json"
+const completedSagaFixture = "saga/reply.pocv.saga.status.completed.json"
 
 func TestOrderHandler_GetSagaStatus_ForwardsOrderIDOfCompletedSaga(t *testing.T) {
 	fixture := ownedBy(t, completedSagaFixture, testCustomer)
@@ -42,6 +43,8 @@ func TestOrderHandler_GetSagaStatus_ForwardsOrderIDOfCompletedSaga(t *testing.T)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200 (%s)", w.Code, w.Body)
 	}
+	// The fixture names no customer in its cart snapshot; ownedBy adds it, as POCV does.
+	contract.AssertSameShapeOptional(t, completedSagaFixture, w.Body.Bytes(), "payload.customerId")
 	var got map[string]any
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
@@ -56,7 +59,7 @@ func TestOrderHandler_GetSagaStatus_ForwardsOrderIDOfCompletedSaga(t *testing.T)
 
 // A FAILED saga's reason (failureReason, from POCV) reaches the UI untouched, next to the history.
 func TestOrderHandler_GetSagaStatus_ForwardsTheFailureReasonOfAFailedSaga(t *testing.T) {
-	fixture := ownedBy(t, "../../../../docs/contracts/saga-status-failed-rejected.json", testCustomer)
+	fixture := ownedBy(t, "saga/reply.pocv.saga.status.failed-rejected.json", testCustomer)
 	client := &MockRPCClient{CallRPCFunc: callerPeers(func(context.Context, string, string, any, map[string]any) ([]byte, error) {
 		return fixture, nil
 	})}
@@ -76,7 +79,7 @@ func TestOrderHandler_GetSagaStatus_ForwardsTheFailureReasonOfAFailedSaga(t *tes
 
 // A declined payment's decline code (declineReason, from POCV) reaches the UI untouched too.
 func TestOrderHandler_GetSagaStatus_ForwardsTheDeclineReasonOfAFailedSaga(t *testing.T) {
-	fixture := ownedBy(t, "../../../../docs/contracts/saga-status-failed-payment-declined.json", testCustomer)
+	fixture := ownedBy(t, "saga/reply.pocv.saga.status.failed-payment-declined.json", testCustomer)
 	client := &MockRPCClient{CallRPCFunc: callerPeers(func(context.Context, string, string, any, map[string]any) ([]byte, error) {
 		return fixture, nil
 	})}
@@ -94,14 +97,11 @@ func TestOrderHandler_GetSagaStatus_ForwardsTheDeclineReasonOfAFailedSaga(t *tes
 	}
 }
 
-// ownedBy reads a saga fixture and names customerID as the customer of its cart snapshot, as POCV's
+// ownedBy reads a saga fixture (by its name under testdata/contracts) and names customerID as the customer of its cart snapshot, as POCV's
 // saga payload does for a real checkout.
-func ownedBy(t *testing.T, path, customerID string) []byte {
+func ownedBy(t *testing.T, fixtureName, customerID string) []byte {
 	t.Helper()
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	raw := contract.Fixture(t, fixtureName)
 	var saga map[string]any
 	if err := json.Unmarshal(raw, &saga); err != nil {
 		t.Fatal(err)
@@ -119,7 +119,7 @@ func ownedBy(t *testing.T, path, customerID string) []byte {
 // another customer, a saga without a customer and a caller with no customer all get 404, the same
 // answer as an unknown saga id, and the saga body is never written.
 func TestOrderHandler_GetSagaStatus_IsReadableOnlyByTheSagasCustomer(t *testing.T) {
-	rejected := "../../../../docs/contracts/saga-status-failed-rejected.json"
+	rejected := "saga/reply.pocv.saga.status.failed-rejected.json"
 	cases := map[string]struct {
 		saga     []byte
 		peers    func(next func(context.Context, string, string, any, map[string]any) ([]byte, error)) func(context.Context, string, string, any, map[string]any) ([]byte, error)

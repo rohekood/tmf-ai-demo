@@ -15,10 +15,7 @@
 # account-payment's customer_contract_test.go scans customer-management's sources for evt.customer.stateChange.
 services/account-payment services/customer-management/
 
-# The saga-status fixtures live in the self-service docs; the BFF (services/self-service/bff), pocv (via the services/ rule below) and
-# order-management tests read them. order-management also reads pocv's ARCHITECTURE.md.
-services/self-service/bff services/self-service/docs/contracts/
-services/order-management services/self-service/docs/contracts/
+# order-management reads pocv's ARCHITECTURE.md. The saga-status fixtures are in testdata/contracts/saga (the "* testdata/" rule below).
 services/order-management services/pocv/docs/ARCHITECTURE.md
 
 # The BFF's TestHelmChartsNeverEnableLocalIssuer walks every file of every chart.
@@ -33,8 +30,6 @@ pkg services/ go-only
 pkg tests/ go-only
 services/pocv services/ go-only
 services/pocv tests/ go-only
-# pocv's saga tests read the self-service contract fixtures (JSON, so not covered by the go-only lines above).
-services/pocv services/self-service/docs/contracts/
 
 # tests/e2e builds and starts these services (buildService in e2e_test.go), so a change to one of them
 # must run the end-to-end suite: a stale e2e assertion otherwise only shows up after the merge.
@@ -62,7 +57,7 @@ pkg/erasure/pgtest services/customer-management/internal/infrastructure/postgres
 * testdata/
 
 # The UI tests read these from outside their own tree.
-# OrderStatusRedirect.contract.test.tsx reads docs/contracts/saga-status-completed.json (via process.cwd()/../docs/contracts).
-ui services/self-service/docs/contracts/
+# OrderStatusRedirect.contract.test.tsx reads testdata/contracts/saga/reply.pocv.saga.status.completed.json.
+ui testdata/contracts/saga/
 # claims.test.ts reads testdata/attachment-url/cases.json.
 ui testdata/attachment-url/cases.json
