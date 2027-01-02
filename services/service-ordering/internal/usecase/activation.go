@@ -12,7 +12,8 @@ import (
 // row lock. The resources are allocated, but the service is not working until it is configured on
 // the network and tested: it records one activation per resource facing item and queues
 // cmd.service.activation.create for each (through the outbox, keyed <service order id>:<item id>).
-// The order stays inProgress; its completion is ApplyActivationResult's.
+// The order stays inProgress; its completion is ApplyActivationResult's (and, for an order that
+// needs an installation visit, RecordInstallation's).
 func (s *Service) startActivation(ctx context.Context, order domain.Order) error {
 	if order.State != domain.StateInProgress {
 		return nil
@@ -56,7 +57,9 @@ func (s *Service) cancelActivations(ctx context.Context, serviceOrderID string) 
 // it, in one transaction under the service order's row lock (so the results of its several
 // activations, a resource answer, the fulfilment timeout and a cancel take turns):
 //
-//   - completed: the activation is completed; when every activation of the order is, the order completes.
+//   - completed: the activation is completed; when every activation of the order is, the order completes,
+//     unless it needs an installation (InstallationRequired) that is not recorded yet: it then waits
+//     for it (installation.go).
 //   - failed: the activation is failed and the order fails with the reason (a failed service order
 //     opens an Assurance ticket and is recorded as fallout by Order Management), which releases its
 //     resources and cancels the other activations.
@@ -125,6 +128,15 @@ func (s *Service) activationCompleted(ctx context.Context, order domain.Order, a
 			return nil
 		}
 		return s.completeTermination(ctx, &order)
+	}
+	if order.InstallationRequired() {
+		recorded, err := s.repo.InstallationRecorded(ctx, order.ProductOrderID())
+		if err != nil {
+			return err
+		}
+		if !recorded {
+			return s.awaitInstallation(ctx, order)
+		}
 	}
 	return s.move(ctx, order, domain.StateCompleted, "")
 }

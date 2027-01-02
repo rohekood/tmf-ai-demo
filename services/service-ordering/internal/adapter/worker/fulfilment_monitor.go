@@ -17,6 +17,15 @@ type FulfilmentMonitor struct {
 	svc      ports.FulfilmentTimeout
 	timeout  time.Duration
 	interval time.Duration
+	// installationTimeout is how long an order may wait for its installation visit (0: no limit).
+	installationTimeout time.Duration
+}
+
+// WithInstallationTimeout makes the monitor also fail the orders that have waited for their
+// installation visit for longer than d, once their activations passed.
+func (m *FulfilmentMonitor) WithInstallationTimeout(d time.Duration) *FulfilmentMonitor {
+	m.installationTimeout = d
+	return m
 }
 
 // NewFulfilmentMonitor returns a monitor that fails orders older than timeout, looking every
@@ -33,6 +42,15 @@ func (m *FulfilmentMonitor) Tick(ctx context.Context) {
 	}
 	if n > 0 {
 		slog.InfoContext(ctx, "service orders timed out", "count", n)
+	}
+	if m.installationTimeout > 0 {
+		waited, err := m.svc.ExpireAwaitingInstallation(ctx, m.installationTimeout)
+		if err != nil {
+			slog.ErrorContext(ctx, "installation timeout tick failed", "error", err)
+		}
+		if waited > 0 {
+			slog.InfoContext(ctx, "service orders timed out waiting for their installation", "count", waited)
+		}
 	}
 	retried, abandoned, err := m.svc.RetryCompensations(ctx, m.timeout)
 	if err != nil {

@@ -1,0 +1,31 @@
+{
+  "title": "Raise the Service Ordering installation queue on the tmf-gitops board",
+  "description": "services/service-ordering now consumes evt.order.management.installation.completed from its own queue q.service.ordering.installation (gap-025-installation-gates-service-order, scripts/rabbitmq/definitions.json). The consumer is off until SERVICE_ORDERING_INSTALLATION_QUEUE names the queue, so the image can roll out before the broker has it. Deploying the topology and the setting is configuration in the tmf-gitops repository, which this board must not edit and which needs the owner's approval. This task tracks getting those items onto the tmf-gitops board as a PR there.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-installation-gates-service-order",
+    "raise-gitops-service-ordering-chart-items"
+  ],
+  "checklist": [
+    {
+      "step": "RabbitMQ topology (clusters/dev/release/rabbitmq), exactly as in scripts/rabbitmq/definitions.json. Exchange: q.service.ordering.installation.dlx (fanout, durable). Queues: q.service.ordering.installation (durable, only argument x-dead-letter-exchange q.service.ordering.installation.dlx) and q.service.ordering.installation.dlq (durable, no arguments). Bindings: ex.domain.order -> q.service.ordering.installation with routing key evt.order.management.installation.completed, and q.service.ordering.installation.dlx -> q.service.ordering.installation.dlq (empty routing key). Run scripts/check-rabbitmq-gitops-sync.sh against the gitops checkout and make it clean",
+      "done": false
+    },
+    {
+      "step": "RabbitMQ user permissions: the service-ordering user must read q.service.ordering.installation; extend the configure/write/read patterns where they list names explicitly",
+      "done": false
+    },
+    {
+      "step": "Deploy order: the topology first, then the service-ordering release (chart 0.2.0, umbrella tmf-platform 0.62.0 or the next free version at merge) with service-ordering.env.installationQueue: q.service.ordering.installation. The consumer declares passively (RABBITMQ_PASSIVE_DECLARE=true), so the pod fails to start with the setting when the queue is absent. Optionally set service-ordering.env.installationTimeout (Go duration, default 720h) once the owner has decided (gap-025-installation-policy-owner). Migration 000012 (installations table, service_orders.installation_wait_since) runs at start and leaves the previous image working",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

@@ -390,6 +390,27 @@ func (e *Events) HandleProductOrderCancelled(ctx context.Context, payload []byte
 	return err
 }
 
+// HandleInstallationCompleted handles evt.order.management.installation.completed: the installation
+// visit of the product order was recorded by Order Management. It completes the service order that
+// waits for it, or is remembered for the one that is still activating (RecordInstallation,
+// idempotent on the product order). An event that is not JSON, or names no order or work order, can
+// never be processed and is dead-lettered; any other failure is returned, so the event is retried.
+func (e *Events) HandleInstallationCompleted(ctx context.Context, payload []byte) error {
+	var in struct {
+		OrderID     string    `json:"orderId"`
+		WorkOrderID string    `json:"workOrderId"`
+		Date        time.Time `json:"date"`
+	}
+	if err := json.Unmarshal(payload, &in); err != nil {
+		return rabbitmq.Permanent(err)
+	}
+	err := e.svc.RecordInstallation(ctx, domain.InstallationCommand{OrderID: in.OrderID, WorkOrderID: in.WorkOrderID, CompletedAt: in.Date})
+	if errors.Is(err, domain.ErrInvalidRequest) {
+		return rabbitmq.Permanent(err)
+	}
+	return err
+}
+
 // HandleTicketResolved handles evt.troubleticket.resolved (docs/interfaces/assurance.json, published
 // by Assurance to ex.domain.assurance): the fallout ticket of a failed service order (source
 // serviceOrderFailed) resolved with resolutionCode retry places a new service order for it

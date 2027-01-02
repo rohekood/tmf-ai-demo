@@ -395,6 +395,39 @@ func TestRun_ConsumerFailures(t *testing.T) {
 		assert.Contains(t, err.Error(), "failed to create consumer q.renamed.erasure")
 	})
 
+	t.Run("create installation consumer", func(t *testing.T) {
+		orig := newConsumerFunc
+		newConsumerFunc = func(conn *amqp.Connection, ex, queue string, opts ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			if queue == "q.service.ordering.installation" {
+				return nil, errors.New("channel refused")
+			}
+			return orig(conn, ex, queue, opts...)
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), envWith(map[string]string{
+			"DB_URL": newDatabase(t, "ordering_install_create"), "SERVICE_ORDERING_INSTALLATION_QUEUE": "q.service.ordering.installation"}))
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to create consumer q.service.ordering.installation")
+	})
+
+	t.Run("subscribe to the installation visit", func(t *testing.T) {
+		// After the command, the two answers, the four results, the cancel, the tickets and the erasure.
+		calls, failOn := 0, 11
+		orig := newConsumerFunc
+		newConsumerFunc = func(*amqp.Connection, string, string, ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			return fakeConsumer{calls: &calls, failOn: &failOn}, nil
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), envWith(map[string]string{
+			"DB_URL": newDatabase(t, "ordering_install_sub"), "SERVICE_ORDERING_INSTALLATION_QUEUE": "q.service.ordering.installation"}))
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to subscribe q.service.ordering.installation to evt.order.management.installation.completed")
+	})
+
 	t.Run("subscribe to the customer deletion", func(t *testing.T) {
 		// After the command, the two answers, the four results, the cancel and the tickets.
 		calls, failOn := 0, 10
@@ -790,7 +823,7 @@ func TestRun_InvalidOutboxRetention(t *testing.T) {
 }
 
 func TestRun_InvalidFulfilmentTimeoutSettings(t *testing.T) {
-	for _, name := range []string{"SERVICE_ORDERING_FULFILMENT_TIMEOUT", "SERVICE_ORDERING_FULFILMENT_INTERVAL"} {
+	for _, name := range []string{"SERVICE_ORDERING_FULFILMENT_TIMEOUT", "SERVICE_ORDERING_FULFILMENT_INTERVAL", "SERVICE_ORDERING_INSTALLATION_TIMEOUT"} {
 		err := run(context.Background(), envWith(map[string]string{name: "0"}))
 
 		require.Error(t, err, name)
@@ -810,7 +843,7 @@ func purgeSharedQueues(t *testing.T) {
 			return
 		}
 		defer func() { _ = conn.Close() }()
-		for _, name := range []string{"q.service.ordering", "q.service.ordering.resource", "q.service.ordering.resource.dlq", "q.service.ordering.cancel", "q.service.ordering.cancel.dlq", "q.service.ordering.activation", "q.service.ordering.activation.dlq", "q.service.ordering.assurance", "q.service.ordering.assurance.dlq", "q.service-ordering.customer.erasure", "q.service-ordering.customer.erasure.dlq"} {
+		for _, name := range []string{"q.service.ordering", "q.service.ordering.resource", "q.service.ordering.resource.dlq", "q.service.ordering.cancel", "q.service.ordering.cancel.dlq", "q.service.ordering.activation", "q.service.ordering.activation.dlq", "q.service.ordering.assurance", "q.service.ordering.assurance.dlq", "q.service-ordering.customer.erasure", "q.service-ordering.customer.erasure.dlq", "q.service.ordering.installation", "q.service.ordering.installation.dlq"} {
 			ch, err := conn.Channel()
 			if err != nil {
 				return
@@ -1278,6 +1311,57 @@ func TestRun_CancelsTheServiceOrderOfACancelledProductOrder(t *testing.T) {
 	var cancelledEvents int64
 	require.NoError(t, db.Raw("SELECT count(*) FROM outbox_events WHERE routing_key = 'evt.service.order.state.changed' AND payload->'serviceOrder'->>'state' = 'cancelled'").Scan(&cancelledEvents).Error)
 	assert.EqualValues(t, 1, cancelledEvents)
+}
+
+// TestRun_RecordsTheInstallationVisitOfAProductOrder runs the opt-in consumer of
+// evt.order.management.installation.completed through a real broker: the visit is stored per
+// product order (a redelivery and a second work order change nothing), and an event that cannot
+// be processed is dead-lettered.
+func TestRun_RecordsTheInstallationVisitOfAProductOrder(t *testing.T) {
+	dbURL := newDatabase(t, "ordering_install")
+	purgeSharedQueues(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, envWith(map[string]string{"DB_URL": dbURL, "HTTP_PORT": testProbePort,
+			"SERVICE_ORDERING_INSTALLATION_QUEUE": "q.service.ordering.installation"}))
+	}()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer func() { _ = sqlDB.Close() }()
+	conn, err := amqp.Dial(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	ch, err := conn.Channel()
+	require.NoError(t, err)
+	defer func() { _ = ch.Close() }()
+	require.Eventually(t, func() bool { return exchangeExists(conn, "ex.domain.order") }, 30*time.Second, 100*time.Millisecond)
+
+	visit := func(order, workOrder string) []byte {
+		body, err := json.Marshal(map[string]string{"sagaId": uuid.NewString(), "orderId": order, "customerId": "cust-1", "state": "completed",
+			"workOrderId": workOrder, "date": "2026-12-30T10:00:00Z"})
+		require.NoError(t, err)
+		return body
+	}
+	mine := "po-" + uuid.NewString()
+	for _, wo := range []string{"wo-1", "wo-1", "wo-2"} {
+		publishRouted(t, conn, "ex.domain.order", "evt.order.management.installation.completed", visit(mine, wo))
+	}
+	// The malformed event comes last: once it is dead-lettered the visits before it were handled.
+	publishRouted(t, conn, "ex.domain.order", "evt.order.management.installation.completed", []byte("not json"))
+	require.Eventually(t, func() bool {
+		dlq, err := ch.QueueDeclarePassive("q.service.ordering.installation.dlq", true, false, false, false, nil)
+		return err == nil && dlq.Messages == 1
+	}, 60*time.Second, 200*time.Millisecond)
+	var rows []struct{ OrderID, WorkOrderID string }
+	require.NoError(t, db.Raw("SELECT order_id, work_order_id FROM installations").Scan(&rows).Error)
+	assert.Equal(t, []struct{ OrderID, WorkOrderID string }{{mine, "wo-1"}}, rows, "one visit per product order, the first stands")
 }
 
 // TestRun_ErasesTheOrdersOfADeletedCustomer runs the consumer of evt.customer.deleted through a real

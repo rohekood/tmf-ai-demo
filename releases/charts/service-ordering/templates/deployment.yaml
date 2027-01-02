@@ -74,6 +74,14 @@ spec:
             - name: SERVICE_ORDERING_FULFILMENT_INTERVAL
               value: {{ . | quote }}
             {{- end }}
+            {{- with .Values.env.installationTimeout }}
+            - name: SERVICE_ORDERING_INSTALLATION_TIMEOUT
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.env.installationQueue }}
+            - name: SERVICE_ORDERING_INSTALLATION_QUEUE
+              value: {{ . | quote }}
+            {{- end }}
             {{- if not (kindIs "invalid" .Values.env.resourceAllocation) }}
             - name: SERVICE_ORDERING_RESOURCE_ALLOCATION
               value: {{ .Values.env.resourceAllocation | quote }}

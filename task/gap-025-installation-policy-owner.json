@@ -1,0 +1,37 @@
+{
+  "title": "Owner decision: what happens to a customer who does not book the installation",
+  "description": "Split from gap-025-installation-gates-service-order. TM Forum settles that the service order is gated by the work order (docs/ANALYSIS.md fibre sequence: opt Requires Installation, TMF697 work order, Work Complete) and that the requirement is a service specification characteristic, but not what a business does with a customer who never books: that is a business policy (time, money, customer communication). The implementation ships a configurable default: the order waits SERVICE_ORDERING_INSTALLATION_TIMEOUT (default 720h, 30 days) after activation, then fails with its configuration taken down and its resources released (an Assurance fallout ticket is opened). Nothing reminds the customer and nothing books automatically.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/service-ordering, services/customer-engagement, services/appointment",
+  "depends_on": [
+    "gap-025-installation-gates-service-order"
+  ],
+  "checklist": [
+    {
+      "step": "Decide and record with the owner which orders need an installation (a catalog attribute on the offering or service specification, versus every order of a technology) and what happens to a customer who does not book (a reminder, a timeout, an automatic booking); raise a question if the docs cannot settle it",
+      "done": false
+    },
+    {
+      "step": "Owner confirms or changes the waiting time (default 30 days) and what the timeout does (fail the service order and raise fallout, as now, versus cancel the product order and refund, versus keep waiting and only alert an operator)",
+      "done": false
+    },
+    {
+      "step": "Owner decides whether the customer is reminded to book (Customer Engagement notification N days after activation, before the timeout) and whether an automatic booking of the first free slot is acceptable; implement what is decided (or close the item as not wanted)",
+      "done": false
+    },
+    {
+      "step": "Set the chosen value in releases/charts/service-ordering (env.installationTimeout) and update the defaults in services/service-ordering (defaultInstallationTimeout), docs and tests",
+      "done": false
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2027-01-02T00:13:00Z",
+      "raised_by": "task-worker",
+      "question": "How long may an activated service order wait for the customer's installation visit before it fails (default 30 days), what should then happen (fail with fallout as now, cancel and refund, or only alert an operator), and should the customer be reminded or booked automatically?",
+      "context": "TMF641/TMF697 settle that the visit gates the service order, not the business policy for a customer who never books. gap-025-installation-gates-service-order implements a configurable timeout (SERVICE_ORDERING_INSTALLATION_TIMEOUT, default 720h) that fails the order, takes its configuration down and opens a fallout ticket; no reminder, no automatic booking. No order needs a visit until gap-025-installation-required-decomposition, so nothing waits in production yet."
+    }
+  ],
+  "decisions": []
+}

@@ -60,14 +60,16 @@ readinessProbe:
 # tmf-secrets; the database is tmf_service_ordering_db, migrations run at start). The environment
 # variables the service reads are DB_URL, RABBITMQ_URL, AUTH_ISSUER_URL and AUTH_AUDIENCE (all
 # required), APP_ENV, HTTP_PORT, SERVICE_ORDERING_OUTBOX_RETENTION, SERVICE_ORDERING_FULFILMENT_TIMEOUT,
-# SERVICE_ORDERING_FULFILMENT_INTERVAL, SERVICE_ORDERING_RESOURCE_ALLOCATION and the DB_* pool
+# SERVICE_ORDERING_FULFILMENT_INTERVAL, SERVICE_ORDERING_INSTALLATION_TIMEOUT, SERVICE_ORDERING_INSTALLATION_QUEUE,
+# SERVICE_ORDERING_RESOURCE_ALLOCATION and the DB_* pool
 # variables (dbPool below). The service reads no ERASURE_REF_KEY (it consumes no erasure event), calls no
 # service over HTTP and needs no client credentials. It consumes q.service.ordering
 # (cmd.service.order.create from ex.domain.service), q.service.ordering.resource
 # (evt.resource.order.completed and .failed from ex.domain.resource), q.service.ordering.activation
 # (evt.service.activation.completed, .failed and evt.service.deactivation.completed, .failed from
 # ex.domain.service) and q.service.ordering.cancel (evt.order.management.cancelled from
-# ex.domain.order), each with a dead-letter exchange and queue, and publishes its outbox
+# ex.domain.order), each with a dead-letter exchange and queue, plus, when installationQueue is set, q.service.ordering.installation
+# (evt.order.management.installation.completed from ex.domain.order), and publishes its outbox
 # (evt.service.order.state.changed, cmd.resource.order.create, cmd.service.activation.create).
 # The broker topology is provisioned externally (GitOps): set RABBITMQ_PASSIVE_DECLARE=true under
 # env.extra there (read by the shared consumer), so the consumers only check that their queues exist.
@@ -100,6 +102,19 @@ env:
   # Empty = not set (the service default).
   fulfilmentTimeout: ""
   fulfilmentInterval: ""
+  # SERVICE_ORDERING_INSTALLATION_TIMEOUT, a Go duration: how long a service order whose services are
+  # activated waits for the installation visit of its product order (only an order whose item carries
+  # the service characteristic InstallationRequired=true waits) before it fails, takes its
+  # configuration down and releases its resources (service default 720h, 30 days; a default, not a
+  # business rule). The fulfilment timeout above does not apply to that wait. Empty = not set.
+  installationTimeout: ""
+  # SERVICE_ORDERING_INSTALLATION_QUEUE: the queue the service consumes
+  # evt.order.management.installation.completed from (q.service.ordering.installation, bound to
+  # ex.domain.order, with its dead-letter exchange and queue in scripts/rabbitmq/definitions.json).
+  # Empty = not set = the consumer is off (set it only once the broker has the queue: the consumers
+  # declare passively, RABBITMQ_PASSIVE_DECLARE=true). Without it an order that needs an installation
+  # never sees the visit and fails after installationTimeout.
+  installationQueue: ""
   # SERVICE_ORDERING_RESOURCE_ALLOCATION: true (the service default) makes a new service order
   # request its resources from Resource Allocation and start their activation; false leaves the
   # states to REST. null = not set in the pod (the service default, true).

@@ -107,7 +107,7 @@
     }
   },
   "evt.order.management.fulfilment.changed": {
-    "description": "Product order notification published through Order Management's transactional outbox (ex.domain.order, at-least-once: consumers must be idempotent on (serviceOrderId, fulfilmentState)) each time the fulfilment of an order moves, that is when a service order state was recorded (see evt.service.order.state.changed above), exactly once per recorded state. It never replaces evt.order.management.completed, which still means that the checkout saga completed the order. Nothing consumes it yet except POCV's '#' binding, which discards it. Carries the X-User-ID / X-Correlation-ID of the service order event.",
+    "description": "Product order notification published through Order Management's transactional outbox (ex.domain.order, at-least-once: consumers must be idempotent on (serviceOrderId, fulfilmentState)) each time the fulfilment of an order moves, that is when a service order state was recorded (see evt.service.order.state.changed above), exactly once per recorded state. It never replaces evt.order.management.completed, which still means that the checkout saga completed the order. Consumed by services/service-ordering from q.service.ordering.installation (bound to ex.domain.order; opt-in through SERVICE_ORDERING_INSTALLATION_QUEUE): a service order that needs a visit (item characteristic InstallationRequired=true) completes only when its activations passed and this event was received (docs/interfaces/service-ordering.json); POCV's '#' binding discards it. Carries the X-User-ID / X-Correlation-ID of the service order event.",
     "payload": {
       "sagaId": "uuid (the checkout saga that created the order)",
       "orderId": "uuid",
@@ -135,7 +135,7 @@
     }
   },
   "evt.order.management.installation.completed": {
-    "description": "Product order notification published through Order Management's transactional outbox (ex.domain.order, at-least-once: consumers must be idempotent on workOrderId) when the installation visit of an order was recorded (see evt.workorder.completed above), exactly once per order. Nothing consumes it yet except POCV's '#' binding, which discards it. Carries the X-User-ID / X-Correlation-ID of the work order event.",
+    "description": "Product order notification published through Order Management's transactional outbox (ex.domain.order, at-least-once: consumers must be idempotent on workOrderId) when the installation visit of an order was recorded (see evt.workorder.completed above), exactly once per order. Consumed by services/service-ordering from q.service.ordering.installation (bound to ex.domain.order; opt-in through SERVICE_ORDERING_INSTALLATION_QUEUE): a service order that needs a visit (item characteristic InstallationRequired=true) completes only when its activations passed and this event was received (docs/interfaces/service-ordering.json); POCV's '#' binding discards it. Carries the X-User-ID / X-Correlation-ID of the work order event.",
     "payload": {
       "sagaId": "uuid (the checkout saga that created the order)",
       "orderId": "uuid",

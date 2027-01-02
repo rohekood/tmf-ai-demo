@@ -22,6 +22,8 @@ type OrderModel struct {
 	StartedAt          *time.Time
 	CompletedAt        *time.Time
 	CancelledAt        *time.Time
+	// InstallationWaitSince is when the order started to wait for its installation (nil: it does not).
+	InstallationWaitSince *time.Time
 }
 
 // TableName is the table of the model.
@@ -41,6 +43,7 @@ func (m OrderModel) toDomain(items []domain.OrderItem) domain.Order {
 		State: m.State, Reason: m.Reason, CancellationReason: m.CancellationReason, Items: items,
 		CreatedAt: m.CreatedAt.UTC(), UpdatedAt: m.UpdatedAt.UTC(),
 		StartedAt: utc(m.StartedAt), CompletedAt: utc(m.CompletedAt), CancelledAt: utc(m.CancelledAt),
+		AwaitingInstallationSince: utc(m.InstallationWaitSince),
 	}
 }
 

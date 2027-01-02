@@ -81,7 +81,9 @@ func TestAuditWhitelistCoversTheNonPersonalColumns(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal([]byte(up[start:end]), &cfg))
 	dropped := map[string]map[string]bool{
-		"service_orders":      {"customer_id": true, "reason": true, "cancellation_reason": true},
+		// installation_wait_since (migration 000012) is operational and not needed in the redacted
+		// audit row of an erased customer's order: the outbox and updated_at carry the timeline.
+		"service_orders":      {"customer_id": true, "reason": true, "cancellation_reason": true, "installation_wait_since": true},
 		"service_order_items": {"service_order_id": true, "characteristics": true, "relationships": true},
 	}
 	for table, drop := range dropped {
