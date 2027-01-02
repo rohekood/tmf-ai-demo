@@ -47,5 +47,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Rework verified. Three reproduction runs under self-started load (100 burners, load avg 100.4/106.2/109.5) all passed (logs attempt1-3.log present, 47-51s). Items 1 and 2 read exactly 'MOVED to bff-rabbitmq-transport-test-intermittent-fail-repro: <original verbatim>' (compared against the first commit); new task carries both verbatim unticked, is well-formed, has the evidence decision. No other task checklist edited. Guard test TestDeclareEventExchanges_ReplacesLeftoverNonDurableExchange unchanged since the last gate run (mutation verified, coverage 100%, lint clean); only task JSON changed since. Board validator clean. Ticking MOVED items as a hand-off accepted per current practice; owner question on tick semantics is open. Remote CI was still pending at review time."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T05:57:15Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff. Re-ran rabbitmq package -race -p 1 -count=1: ok 29.8s. golangci-lint 0 issues. Own mutation (removed the pre-delete in declareEventExchanges): new test fails with PRECONDITION_FAILED inequivalent arg durable; reverted. MOVED items 1 and 2 are exact prefix plus verbatim original text, new task bff-rabbitmq-transport-test-intermittent-fail-repro well-formed with both items unticked plus evidence decision. Board validator clean. Ticked MOVED hand-off accepted per current practice."
   }
 }
