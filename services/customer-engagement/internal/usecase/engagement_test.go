@@ -702,7 +702,13 @@ func TestDeliver_ARowAnotherTransactionHoldsIsNotSentAndTheEventIsRetried(t *tes
 	s, repo, ch := setup()
 	clock := now
 	s.now = func() time.Time { return clock }
-	s.sleep = func(_ context.Context, d time.Duration) error { clock = clock.Add(d); return nil }
+	s.sleep = func(_ context.Context, d time.Duration) error {
+		if d <= 0 { // the deadline check let a spent bound through: fail now instead of spinning
+			t.Fatalf("asked to pause %v at %v into the bound", d, clock.Sub(now))
+		}
+		clock = clock.Add(d)
+		return nil
+	}
 	repo.lockErr = domain.ErrResendInProgress
 
 	err := s.OrderCreated(context.Background(), event(""))
@@ -1398,7 +1404,14 @@ func TestDeliver_GivesUpAfterTheLockWaitWithTheTransientError(t *testing.T) {
 	s.now = func() time.Time { return clock }
 	repo.lockErr = domain.ErrResendInProgress
 	var slept time.Duration
-	s.sleep = func(_ context.Context, d time.Duration) error { slept += d; clock = clock.Add(d); return nil }
+	s.sleep = func(_ context.Context, d time.Duration) error {
+		if d <= 0 { // the deadline check let a spent bound through: fail now instead of spinning
+			t.Fatalf("asked to pause %v at %v into a %v bound", d, clock.Sub(now), time.Second)
+		}
+		slept += d
+		clock = clock.Add(d)
+		return nil
+	}
 
 	err := s.OrderCreated(context.Background(), event(""))
 
@@ -1417,6 +1430,9 @@ func TestDeliver_TheLockWaitCountsQueryTimeAndIsExact(t *testing.T) {
 	repo.lockHook = func() { queries++; clock = clock.Add(100 * time.Millisecond) }
 	var slept []time.Duration
 	s.sleep = func(_ context.Context, d time.Duration) error {
+		if d <= 0 { // the deadline check let a spent bound through: fail now instead of spinning
+			t.Fatalf("asked to pause %v at %v into a %v bound", d, clock.Sub(now), time.Second)
+		}
 		slept = append(slept, d)
 		clock = clock.Add(d)
 		return nil
