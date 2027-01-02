@@ -48,5 +48,11 @@
       "rationale": "Receiver, sender and order/bill characteristics are internal and not needed by the view. An upstream failure is a 502 page error (unlike recommendations, this view is the whole page, so an empty list would hide an outage)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-customer-engagement-bff-ui",
+    "pr_number": 1371,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1371",
+    "pushed_at": "2027-01-02T08:13:21Z"
+  }
 }
