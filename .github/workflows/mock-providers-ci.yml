@@ -9,13 +9,10 @@ name: Mock providers CI/CD
 # On pull_request the images are built (so a broken Dockerfile or CMD_PATH fails before merge) but
 # never pushed or released: the template skips the registry login and sets push: false.
 #
-# Permissions: a job-level `permissions` block cannot take an expression, so each mock has two caller
-# jobs: a read-only `<mock>-pr` for pull_request (nothing is pushed or released there) and a write
-# `<mock>` for every other event, so a same-repo PR never gets a write-scoped GITHUB_TOKEN.
-#
-# The jobs are spelled out (not a matrix) because a job skipped by its `if:` is listed with its raw
-# `name:` expression, so a matrix name showed up as the literal "matrix.mock.name". Static names
-# read properly when skipped. To add a mock, copy its pair of jobs below.
+# Permissions: a job-level `permissions` block cannot take an expression, so there are two caller
+# jobs, each a matrix over the mocks listed once in `plan`: a read-only one for pull_request (nothing
+# is pushed or released there) and a write one for every other event, so a same-repo PR never gets a
+# write-scoped GITHUB_TOKEN.
 #
 # Releases: semantic-release-monorepo only cuts a version when a commit touches the service_path
 # (services/*/cmd/mock-*/). A change to the Dockerfile, go.mod/go.sum or pkg/** runs this workflow
@@ -59,66 +56,64 @@ permissions:
   contents: read
 
 jobs:
-  mock-gis-pr:
-    name: mock-gis-pr
+  # The single list of mocks. Both caller jobs below build their matrix from this output, so
+  # adding or changing a mock is one edit and the read-only and write variants cannot drift.
+  plan:
+    runs-on: ubuntu-latest
+    permissions: {}
+    outputs:
+      mocks: ${{ steps.mocks.outputs.mocks }}
+    steps:
+      - id: mocks
+        env:
+          MOCKS: >-
+            [
+            {"name": "mock-gis", "path": "services/qualification", "cmd": "mock-gis"},
+            {"name": "mock-billing", "path": "services/pocv", "cmd": "mock-billing"}
+            ]
+        run: echo "mocks=$(echo "$MOCKS" | jq -c .)" >> "$GITHUB_OUTPUT"
+
+  # pull_request: build only. Read-only token, so a same-repo PR never gets write scopes.
+  # `name` keeps the check names the jobs had before the matrix (mock-gis-pr, mock-billing-pr).
+  mock-pr:
+    name: ${{ matrix.mock.name }}-pr
+    needs: plan
     if: github.event_name == 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        mock: ${{ fromJSON(needs.plan.outputs.mocks) }}
     uses: ./.github/workflows/_service-ci-template.yml
     permissions:
       contents: read
       packages: read
     with:
-      service_name: mock-gis
-      service_path: services/qualification/cmd/mock-gis
-      dockerfile_path: services/qualification/Dockerfile
+      service_name: ${{ matrix.mock.name }}
+      service_path: ${{ matrix.mock.path }}/cmd/${{ matrix.mock.cmd }}
+      dockerfile_path: ${{ matrix.mock.path }}/Dockerfile
       docker_context_path: .
-      image_name: mock-gis
-      build_args: CMD_PATH=./cmd/mock-gis/main.go
+      image_name: ${{ matrix.mock.name }}
+      build_args: CMD_PATH=./cmd/${{ matrix.mock.cmd }}/main.go
     secrets: inherit
 
-  mock-gis:
-    name: mock-gis
+  # every other event: build, push and release.
+  mock:
+    name: ${{ matrix.mock.name }}
+    needs: plan
     if: github.event_name != 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        mock: ${{ fromJSON(needs.plan.outputs.mocks) }}
     uses: ./.github/workflows/_service-ci-template.yml
     permissions:
       contents: write
       packages: write
     with:
-      service_name: mock-gis
-      service_path: services/qualification/cmd/mock-gis
-      dockerfile_path: services/qualification/Dockerfile
+      service_name: ${{ matrix.mock.name }}
+      service_path: ${{ matrix.mock.path }}/cmd/${{ matrix.mock.cmd }}
+      dockerfile_path: ${{ matrix.mock.path }}/Dockerfile
       docker_context_path: .
-      image_name: mock-gis
-      build_args: CMD_PATH=./cmd/mock-gis/main.go
-    secrets: inherit
-
-  mock-billing-pr:
-    name: mock-billing-pr
-    if: github.event_name == 'pull_request'
-    uses: ./.github/workflows/_service-ci-template.yml
-    permissions:
-      contents: read
-      packages: read
-    with:
-      service_name: mock-billing
-      service_path: services/pocv/cmd/mock-billing
-      dockerfile_path: services/pocv/Dockerfile
-      docker_context_path: .
-      image_name: mock-billing
-      build_args: CMD_PATH=./cmd/mock-billing/main.go
-    secrets: inherit
-
-  mock-billing:
-    name: mock-billing
-    if: github.event_name != 'pull_request'
-    uses: ./.github/workflows/_service-ci-template.yml
-    permissions:
-      contents: write
-      packages: write
-    with:
-      service_name: mock-billing
-      service_path: services/pocv/cmd/mock-billing
-      dockerfile_path: services/pocv/Dockerfile
-      docker_context_path: .
-      image_name: mock-billing
-      build_args: CMD_PATH=./cmd/mock-billing/main.go
+      image_name: ${{ matrix.mock.name }}
+      build_args: CMD_PATH=./cmd/${{ matrix.mock.cmd }}/main.go
     secrets: inherit

@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T09:22:05Z",
@@ -26,6 +26,12 @@
       "recorded_by": "task-worker",
       "decision": "Replace the two matrix caller jobs with four explicit jobs (mock-gis, mock-gis-pr, mock-billing, mock-billing-pr) with static names, and drop the plan job.",
       "rationale": "The first attempt (a '|| fallback' in the matrix name) failed in CI: GitHub lists a skipped job with its raw name expression, so the check showed 'matrix.mock.name || ...'. Only a static name reads well when skipped. Rejected moving the gate into plan (an empty matrix is an error) and keeping the matrix. Cost: the mock list is duplicated; noted in the workflow header."
+    },
+    {
+      "timestamp": "2027-01-02T09:33:07Z",
+      "recorded_by": "task-worker",
+      "decision": "The raw label on a skipped matrix caller job is a GitHub limitation, not fixable in the workflow. Keep mock-providers-ci.yml exactly as on main (plan job plus two matrix jobs, one mock list) and tick the item on this decision.",
+      "rationale": "Evidence: (1) the '|| fallback' attempt on this PR (commit before 3ae2e3256) made the skipped check read 'matrix.mock.name || ...' in the checks list, because GitHub shows a skipped job's unevaluated name expression. (2) ci.yml's own 'Go (${{ matrix.module }})' job (line 73) is shown the same way when skipped, so the repo already lives with it. Rejected: four static jobs (mock-gis, mock-gis-pr, mock-billing, mock-billing-pr, commit 3ae2e3256), which read well when skipped but duplicate each mock's with: block and reintroduce the drift that #1378 removed; a static name on a matrix job (identical names, changes PR check names); moving the event gate into plan (empty matrix is an error). The label is cosmetic and not a required check. docs/RELEASING.md and the workflow are reverted to main."
     }
   ],
   "git": {
