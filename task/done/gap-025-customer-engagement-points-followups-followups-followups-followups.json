@@ -27,5 +27,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Docs-only. README signature and behaviour match pkg/rabbitmq/consumer.go EffectiveRetryPolicy (defaults DefaultMaxRetries/DefaultRetryBackoff, overridden by WithMaxRetries/WithRetryBackoff; returns RetryPolicy{MaxRetries,Backoff}). Placed directly after the options list in the Consumer section, matching the checklist request. Board validator clean."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T03:54:54Z",
+    "verdict": "merge",
+    "notes": "Docs-only. Diff is README + this task file move only. README text matches pkg/rabbitmq/consumer.go EffectiveRetryPolicy (defaults 3 / 500ms, overridden by WithMaxRetries/WithRetryBackoff, returns RetryPolicy{MaxRetries,Backoff}). Board validator clean (1310 files)."
   }
 }
