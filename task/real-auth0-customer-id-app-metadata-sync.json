@@ -25,7 +25,7 @@
       "done": false
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T08:13:24Z",
@@ -51,5 +51,11 @@
       "decision": "The erasure consumer (IDENTITY_ERASURE_QUEUE, unset = off) consumes evt.customer.deleted from customer.events and sends no erasure confirmation. The durable queue q.bff.customer.erasure is NOT provisioned: it needs scripts/rabbitmq/definitions.json (DLX, DLQ), which this task was told not to edit, and with RABBITMQ_PASSIVE_DECLARE=true code cannot declare it. Follow-up task real-auth0-customer-id-erasure-queue-provisioning created.",
       "rationale": "Every other erasure consumer has its queue in definitions.json; the BFF declares nothing under passive declare, and a missing queue stops the consumer, hence the gate default off. The BFF holds no personal data of its own to confirm as erased (the write is to the tenant), so no confirmation is published, unlike the database-backed services. Item 4 (coverage, run-checks) is left unticked: container-backed tests did not start on this loaded host, so the 100 percent gate was not run whole; identity and config are 100 percent, run() is 100 percent in the tests that do not need a broker."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-auth0-customer-id-app-metadata-sync",
+    "pr_number": 1372,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1372",
+    "pushed_at": "2027-01-02T08:13:51Z"
+  }
 }
