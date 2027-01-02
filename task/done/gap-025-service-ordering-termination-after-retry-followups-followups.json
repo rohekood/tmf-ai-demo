@@ -1,0 +1,46 @@
+{
+  "title": "Follow-ups from gap-025-service-ordering-termination-after-retry-followups review",
+  "description": "Non-blocking findings from the review of PR 1059 (https://github.com/rohekood/tmf-ai-demo/pull/1059) of gap-025-service-ordering-termination-after-retry-followups.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/service-ordering",
+  "depends_on": [
+    "gap-025-service-ordering-termination-after-retry-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Fix services/service-ordering/docs/ARCHITECTURE.md (Deactivate bullet, 'target_external_id = the original activation's'): activation_requests has no target_external_id column (no migration defines it); TargetExternalID exists only on the in-memory domain.Activation and the published command. Reword so the doc states where the target lives (the deactivation's command payload / activation_requests external id)",
+      "done": true
+    },
+    {
+      "step": "liveFulfilment picks one target (newest live order). When an OLDER retry completed (services exist) and a NEWER retry from a second ticket also completes, only the newest order's activations are deactivated and the older completed retry's services stay alive. Decide (and record) whether termination must take down every completed order of the product order, or whether Assurance can never place a second retry once one completed; add a test for the chosen rule",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T05:00:04Z",
+      "recorded_by": "task-worker",
+      "decision": "Termination does not need to take down several completed orders: RetryFailedOrder places no retry while another order of the product order is live (acknowledged, inProgress or completed); termination keeps targeting the one live order (newest as a fallback for data stored earlier).",
+      "rationale": "TMF641 serviceOrderItem action add creates one service per order item and TMF638 service inventory holds the one current instance; TMF622 maps a product order item to one product. A second retry beside a live order would create a duplicate service and allocate resources twice, and a TMF641 delete item names one service, so termination could never be complete with two. Rejected: deactivating every completed order, which needs several deactivations per delete item (activation_requests is unique on service_order_id+item_id, so a migration) to undo a state that should not exist. Tests: retry_test.go TestRetryFailedOrder_NotBesideALiveOrder; existing two-live-retry termination tests kept for legacy data."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-service-ordering-termination-after-retry-followups-followups",
+    "pr_number": 1311,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1311",
+    "pushed_at": "2027-01-02T05:02:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T05:02:56Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1311",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage gate 100% (services/service-ordering, -race -p 1), golangci-lint 0 issues, gofmt/vet clean, external-doc citations ok, board validator clean. Mutation (disable the live-order guard) fails TestRetryFailedOrder_NotBesideALiveOrder. The guard is per product order, which is per service order: a service order carries all items of the product order and RetryRequest re-places every item, so there is no per-item retry to block. Retries are serialised by the product order advisory lock, and the except-own-externalId rule keeps redelivery idempotent. CI was still pending at review time."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T05:06:04Z",
+    "verdict": "merge",
+    "notes": "Re-ran coverage gate services/service-ordering (100%), golangci-lint (0 issues), board validator (clean). Read the diff. RetryRequest re-places every item of the failed order, so per-product-order equals per-service-order. LockExternalID(productOrderID) is taken before liveOrderOf in the same transaction. Mutation 1: drop the completed state from the live check -> TestRetryFailedOrder_NotBesideALiveOrder/completed fails. Mutation 2: drop the own-externalId exemption -> tests still pass (equivalent mutant: the redelivered ticket's own live order is then dropped by the guard, only the Warn log differs); harmless. Follow-up task is well-formed. Go CI jobs were not yet reported when checked."
+  }
+}

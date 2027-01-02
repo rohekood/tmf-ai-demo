@@ -122,6 +122,17 @@ spec:
             - name: BILL_COLLECTION_INTERVAL
               value: {{ . | quote }}
             {{- end }}
+            # Always rendered, so the setting is visible in the manifest: off unless the owner turns it on.
+            - name: BILL_CYCLE_ENABLED
+              value: {{ .Values.env.billCycle.enabled | default false | quote }}
+            {{- with .Values.env.billCycle.day }}
+            - name: BILL_CYCLE_DAY
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.env.billCycle.interval }}
+            - name: BILL_CYCLE_INTERVAL
+              value: {{ . | quote }}
+            {{- end }}
             {{- with .Values.env.customerIdClaimKey }}
             - name: CUSTOMER_ID_CLAIM_KEY
               value: {{ . | quote }}

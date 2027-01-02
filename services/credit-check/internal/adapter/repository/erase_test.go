@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -660,7 +661,7 @@ func TestMigration000012_LedgerOutcomeColumn(t *testing.T) {
 		require.NoError(t, db.Raw(`SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'erased_customers' AND column_name = 'outcome')`).Scan(&ok).Error)
 		return ok
 	}
-	require.NoError(t, m.Up())
+	require.NoError(t, m.Migrate(12))
 	require.True(t, hasColumn())
 	require.Error(t, db.Exec(`INSERT INTO erased_customers (customer_ref, outcome) VALUES ('x', 'bogus')`).Error)
 	require.NoError(t, db.Exec(`INSERT INTO erased_customers (customer_ref, outcome) VALUES ('x', 'retained'), ('y', NULL)`).Error)
@@ -685,6 +686,96 @@ func TestMigration000011_IsTheKitsTemplateWithTheOptIn(t *testing.T) {
 	assert.Equal(t, up, migrationText(t, "000011_audit_redact_pseudonymise_actor.up.sql"))
 	assert.Contains(t, up, "PseudonymiseActor is on")
 	assert.Equal(t, migrationText(t, "000006_audit_redact_subject.up.sql"), migrationText(t, "000011_audit_redact_pseudonymise_actor.down.sql"), "down restores the previous body")
+}
+
+// 000013 to 000016 adopt the kit's indexed lookup of audit.redact_subject (task
+// real-gdpr-erasure-audit-redact-index-credit-check): one CREATE INDEX CONCURRENTLY file per index,
+// in the kit's order, then the function re-rendered with IndexedLookup. The files are exactly the
+// kit's rendering, so a hand edit or a changed template shows here.
+func TestMigrations000013To000016AreTheKitsIndexedLookup(t *testing.T) {
+	cfg := auditRedactConfig()
+	cfg.PseudonymiseActor = true
+	ms, err := erasure.AuditRedactIndexMigrations(cfg)
+	require.NoError(t, err)
+	require.Len(t, ms, 3, "customer_id original and new, and user_name")
+	for i, m := range ms {
+		base := fmt.Sprintf("%06d_%s", 13+i, m.Name)
+		assert.Equal(t, m.Up, migrationText(t, base+".up.sql"))
+		assert.Equal(t, m.Down, migrationText(t, base+".down.sql"))
+	}
+	cfg.IndexedLookup = true
+	up, _, err := erasure.AuditRedactMigration(cfg)
+	require.NoError(t, err)
+	assert.Equal(t, up, migrationText(t, "000016_audit_redact_indexed_lookup.up.sql"))
+	assert.Equal(t, migrationText(t, "000011_audit_redact_pseudonymise_actor.up.sql"), migrationText(t, "000016_audit_redact_indexed_lookup.down.sql"), "down restores the previous body")
+}
+
+// From version 12 with audit rows in place, 000013 to 000016 build valid indexes and an erase
+// redacts exactly the rows the unindexed function did; walking down to 12 and erasing again
+// (the older function, the indexes dropped) redacts the same.
+func TestMigrations000013To000016_IndexesAreValidAndEraseRedactsTheSameRows(t *testing.T) {
+	const customer = "0a1b2c3d-0000-4000-8000-abcdef012345"
+	seed := func(db *gorm.DB) {
+		seedHistory(t, db, "someone-else", 0, 5)
+		seedHistory(t, db, customer, 0, 5)
+		seedExemption(t, db, customer)
+		require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+			if err := tx.Exec("SELECT set_config('app.current_user', ?, true)", customer).Error; err != nil {
+				return err
+			}
+			return tx.Exec(`UPDATE credit_history SET arrears_amount = 6 WHERE customer_id = 'someone-else'`).Error
+		}))
+	}
+	redactedRows := func(db *gorm.DB) []string {
+		var rows []string
+		require.NoError(t, db.Raw(`SELECT table_name || ':' || action || ':' || (user_name LIKE 'erased-%')::text || ':' || (new_data ->> 'redacted' IS NOT NULL)::text
+			FROM audit.logged_actions WHERE query IS NULL ORDER BY table_name, action, 1`).Scan(&rows).Error)
+		return rows
+	}
+	run := func(name string, target uint) []string {
+		db, m := freshDB(t, name)
+		require.NoError(t, m.Migrate(12))
+		seed(db)
+		require.Positive(t, count(t, db, `SELECT count(*) FROM audit.logged_actions`))
+		if target > 12 {
+			require.NoError(t, m.Up())
+			assert.EqualValues(t, 3, count(t, db, `SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+				JOIN pg_namespace n ON n.oid = c.relnamespace
+				WHERE n.nspname = 'audit' AND c.relname LIKE 'audit_redact_%' AND i.indisvalid AND i.indisready`), "the three indexes are valid")
+		}
+		_, err := repository.NewErasureStore(db, testKeys).EraseCustomer(context.Background(), customer)
+		require.NoError(t, err)
+		assert.Zero(t, auditMentionsFold(t, db, customer))
+		return redactedRows(db)
+	}
+	indexed := run("erase_indexed", 16)
+	scanning := run("erase_scanning", 12)
+	assert.NotEmpty(t, indexed)
+	assert.Equal(t, scanning, indexed, "the indexed function redacts the same rows")
+}
+
+// The function migration's down restores the scanning body and the index downs drop the indexes:
+// nothing is lost, and the older function works with the indexes in place.
+func TestMigrations000013To000016_WalkDownAndUp(t *testing.T) {
+	db, m := freshDB(t, "index_roundtrip")
+	indexes := func() int64 {
+		return count(t, db, `SELECT count(*) FROM pg_indexes WHERE schemaname = 'audit' AND indexname LIKE 'audit_redact_%'`)
+	}
+	require.NoError(t, m.Up())
+	assert.EqualValues(t, 3, indexes())
+	require.NoError(t, m.Steps(-1))
+	assert.EqualValues(t, 3, indexes(), "rolling back the function keeps the indexes, the older function works with them")
+	var body string
+	require.NoError(t, db.Raw(`SELECT prosrc FROM pg_proc WHERE proname = 'redact_subject'`).Scan(&body).Error)
+	assert.NotContains(t, body, "a.original_data ->> 'customer_id' = p_subject OR", "the scanning body is back")
+	require.NoError(t, m.Up())
+	require.NoError(t, db.Raw(`SELECT prosrc FROM pg_proc WHERE proname = 'redact_subject'`).Scan(&body).Error)
+	assert.Contains(t, body, "a.original_data ->> 'customer_id' = p_subject OR", "the indexed body")
+	require.NoError(t, m.Steps(-1))
+	require.NoError(t, m.Steps(-3))
+	assert.Zero(t, indexes())
+	require.NoError(t, m.Up())
+	assert.EqualValues(t, 3, indexes())
 }
 
 // The erase replaces an audit user_name equal to the customer by the tombstone id, on every audit

@@ -262,3 +262,52 @@ func TestRate_TaxRateIsOptionalOnlyWhenThereIsNoCharge(t *testing.T) {
 	assert.Equal(t, "paid", got[0].ItemKey)
 	assert.EqualValues(t, 1200, got[0].Gross)
 }
+
+const unratedOrder = `[
+	{"id":"i-1","offeringId":"o1","quantity":2,"itemPrice":[
+		{"priceType":"recurring","unitPrice":10,"currency":"EUR"},
+		{"priceType":"oneTime","unitPrice":5,"currency":"EUR","taxRate":0.1,"netAmount":5,"taxAmount":0.5}]},
+	{"offeringId":"o2","itemPrice":[{"priceType":"recurring","unitPrice":3,"currency":"EUR","taxRate":null}]}]`
+
+func TestWithTaxRates_FillsTheRecurringEntryAndTheOrderIsThenRated(t *testing.T) {
+	_, err := domain.Rate(event(unratedOrder), now)
+	require.ErrorIs(t, err, domain.ErrInvalidEvent, "without the rates the order is refused, as in the dead letter queue")
+
+	items, err := domain.WithTaxRates(json.RawMessage(unratedOrder), map[string]json.Number{"i-1": "0.24", "#1": "0"})
+	require.NoError(t, err)
+
+	charges, err := domain.Rate(event(string(items)), now)
+	require.NoError(t, err)
+	require.Len(t, charges, 3)
+	assert.Equal(t, domain.TypeRecurring, charges[0].Type)
+	assert.Equal(t, "0.2400", charges[0].TaxRate)
+	assert.EqualValues(t, 480, charges[0].Tax, "20.00 x 24%")
+	assert.Equal(t, domain.TypeOneTime, charges[1].Type)
+	assert.Equal(t, "0.1000", charges[1].TaxRate, "the fee's own rate is untouched")
+	assert.Equal(t, "#1", charges[2].ItemKey, "an item without an id is keyed by position")
+	assert.Equal(t, "0.0000", charges[2].TaxRate, "a real 0% rate is accepted")
+	assert.Zero(t, charges[2].Tax)
+}
+
+func TestWithTaxRates_Refuses(t *testing.T) {
+	rated := `[{"id":"i","itemPrice":[{"priceType":"recurring","unitPrice":1,"taxRate":0.2}]}]`
+	for name, tc := range map[string]struct {
+		items string
+		rates map[string]json.Number
+		msg   string
+	}{
+		"not a list":              {`{"a":1}`, map[string]json.Number{"i": "0.2"}, "not a list"},
+		"no rates":                {rated, nil, "names no item"},
+		"unknown key":             {rated, map[string]json.Number{"x": "0.2"}, `no item "x"`},
+		"rate already there":      {rated, map[string]json.Number{"i": "0.3"}, "has a taxRate already"},
+		"rate above 1":            {unratedOrder, map[string]json.Number{"i-1": "1.5"}, "invalid taxRate"},
+		"negative rate":           {unratedOrder, map[string]json.Number{"i-1": "-0.1"}, "invalid taxRate"},
+		"item without recurring":  {`[{"id":"i","itemPrice":[{"priceType":"oneTime"}]}]`, map[string]json.Number{"i": "0.2"}, "no recurring price"},
+		"item without any prices": {`[{"id":"i"}]`, map[string]json.Number{"i": "0.2"}, "no recurring price"},
+		"no items":                {``, map[string]json.Number{"i": "0.2"}, `no item "i"`},
+	} {
+		_, err := domain.WithTaxRates(json.RawMessage(tc.items), tc.rates)
+		require.ErrorIs(t, err, domain.ErrInvalidRating, name)
+		assert.ErrorContains(t, err, tc.msg, name)
+	}
+}

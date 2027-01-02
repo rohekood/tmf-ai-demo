@@ -1,0 +1,42 @@
+{
+  "title": "Follow-ups from gap-025-service-ordering-termination-after-retry-followups-followups-followups review",
+  "description": "Non-blocking finding from the review of PR 1343 (https://github.com/rohekood/tmf-ai-demo/pull/1343) of gap-025-service-ordering-termination-after-retry-followups-followups-followups.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/service-ordering",
+  "depends_on": [
+    "gap-025-service-ordering-termination-after-retry-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "TestRetryFailedOrder_ConcurrentTicketsPlaceOneRetryThroughTheRepository can still pass without the advisory lock (mutation removing LockExternalID in RetryFailedOrder was missed in 1 of 6 runs; about 13-17% per test run even with the 5x loop). Force the overlap deterministically (e.g. a sync point inside the transaction via a wrapping repository that blocks after FindOrder until both callers have read the failed order, or holding the advisory lock from the test) so the test fails on every run without the lock, then drop the repeat loop",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T07:29:44Z",
+      "recorded_by": "task-worker",
+      "decision": "Force the overlap with a repository wrapper holding both callers at two gates: after both read the failed order (before the advisory lock) and after both listed the product order's orders (the live-order check, before the create); the second gate has a 1s timeout. Dropped the 5x repeat loop. Mutation (commenting out LockExternalID in RetryFailedOrder), go test -race -count=20: 20 of 20 runs failed (2 retries instead of 1), previously 83-87% of runs; restored code: 20 of 20 passed.",
+      "rationale": "Rejected holding the advisory lock from the test (would not prove the service takes it) and a single gate after FindOrder (the first caller may commit before the second checks for a live order, so the overlap is still a race). With the lock the second caller is blocked and cannot reach the second gate, so the timeout releases the first; cost about 1s per run. Test-only change."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-service-ordering-termination-after-retry-followups-followups-followups-followups",
+    "pr_number": 1359,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1359",
+    "pushed_at": "2027-01-02T07:30:09Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T07:41:55Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1359",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Mutation (LockExternalID removed), -race -count=20: 20/20 failed; real code 20/20 passed. Coverage gate 100%, full service-ordering suite, golangci-lint, go vet, gofmt, board validator pass. Gates cannot deadlock (first gate 30s, second 1s; both callers always reach the first since no lock precedes it). Non-blocking findings tracked in the -followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T07:43:42Z",
+    "verdict": "merge",
+    "notes": "Rebased onto origin/main (was 6 behind). Read the diff (test-only gate wrapper). Mutation: LockExternalID disabled, -race -count=10 failed 10 of 10; real code passed 10 of 10 (and once more singly). golangci-lint 0 issues; board validator no violations; follow-up task well-formed."
+  }
+}

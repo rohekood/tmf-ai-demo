@@ -29,9 +29,13 @@ func (f *fakeDunning) err(name string) error { return f.fail[name] }
 func (f *fakeDunning) NewOverdue(_ context.Context, before time.Time, limit int) ([]domain.DunningCase, error) {
 	var out []domain.DunningCase
 	for _, c := range f.cases {
-		if c.State == "" && !c.BillDate.After(before) && c.AmountDue > 0 && len(out) < limit {
+		if c.State == "" && !c.BillDate.After(before) && c.AmountDue > 0 {
 			out = append(out, *c)
 		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].BillID < out[j].BillID })
+	if len(out) > limit {
+		out = out[:limit]
 	}
 	return out, f.err("NewOverdue")
 }
@@ -381,4 +385,72 @@ func TestDunningPass_ABillWhoseStepKeepsFailingIsReportedAsStuckUntilItMoves(t *
 	delete(r.dun.fail, "Resolve")
 	assert.Equal(t, 1, r.pass(t, 20))
 	assert.Empty(t, r.svc.failing, "a bill that moved is not remembered")
+}
+
+func TestDunningPass_ABillThatLeavesTheOpenSetIsForgottenByTheFailureCounter(t *testing.T) {
+	r := newDunningRig()
+	r.dun.fail["StartDunning"] = errors.New("db down")
+	r.pass(t, 20)
+	assert.Len(t, r.svc.failing, 1, "the failing bill is counted")
+
+	// The bill is paid out of band before it is ever recorded: it is in no set any more.
+	delete(r.dun.fail, "StartDunning")
+	r.dun.cases["b1"].AmountDue = 0
+	r.pass(t, 20)
+	assert.Empty(t, r.svc.failing, "a bill no pass sees any more is not remembered")
+}
+
+func TestDunningPass_AFailingOpenBillIsKeptWhileItStaysOpenAndForgottenWhenItLeaves(t *testing.T) {
+	r := newDunningRig()
+	assert.Equal(t, 1, r.pass(t, 20))
+	r.dun.fail["RecordReminder"] = errors.New("db down")
+	r.pass(t, 20)
+	assert.Equal(t, 1, r.svc.failing["b1"], "still open: its count stays")
+	r.dun.cases["b1"].State, r.dun.cases["b1"].AmountDue = domain.DunningResolved, 0
+	r.pass(t, 20)
+	assert.Empty(t, r.svc.failing, "left the open set")
+}
+
+// A fresh overdue bill beyond the NewOverdue batch of a pass is not seen by it, so forgetUnseen drops
+// its failure count and it starts again at 1 once the batch reaches it. The count is a log-only alert
+// (no retry is stopped); this pins that a bill alternating between inside and beyond the batch does
+// not accumulate towards stuckAfter.
+func TestDunningPass_AFreshBillBeyondTheBatchStartsItsFailureCountAgain(t *testing.T) {
+	logs := captureLogs(t)
+	r := newDunningRig()
+	r.svc.batch = 1
+	r.dun.fail["StartDunning"] = errors.New("db down")
+	r.pass(t, 20)
+	assert.Equal(t, 1, r.svc.failing["b1"], "inside the batch: counted")
+
+	// b0 sorts first, so it takes the only place of the batch and b1 is beyond it.
+	r.dun.cases["b0"] = &domain.DunningCase{DunningRecord: domain.DunningRecord{BillID: "b0", BillingAccountID: "c1"}, Currency: "EUR", BillDate: now, AmountDue: 1200}
+	r.pass(t, 20)
+	assert.NotContains(t, r.svc.failing, "b1", "beyond the batch: not seen, so forgotten")
+	assert.Equal(t, 1, r.svc.failing["b0"])
+
+	// b0 is paid: b1 is inside the batch again and counts from 1, not 2.
+	r.dun.cases["b0"].AmountDue = 0
+	r.pass(t, 20)
+	assert.Equal(t, 1, r.svc.failing["b1"])
+	_, counts := logs.failures()
+	assert.Equal(t, []int64{1, 1, 1}, counts, "b1, b0, b1: no bill reached 2")
+}
+
+// The open cases are paged by bill id and the scan runs to the end of the open set, so no case is
+// ever left out. A per-pass cap on that work would leave the later bill ids starved; it must order
+// and page by (overdue_at, bill_id) with an index instead (decision of
+// real-dunning-overdue-bills-followups-followups). This guard fails when a pass stops short of the
+// end of the open set, so a cap cannot land without that change.
+func TestDunningPass_TheOpenCasesScanIsNotCappedPerPass(t *testing.T) {
+	r := newDunningRig()
+	for i := range 30 {
+		id := "b" + string(rune('a'+i/10)) + string(rune('0'+i%10))
+		r.dun.cases[id] = &domain.DunningCase{
+			DunningRecord: domain.DunningRecord{BillID: id, BillingAccountID: "c1", State: domain.DunningOverdue, OverdueAt: now}, Currency: "EUR", BillDate: now, AmountDue: 1200,
+		}
+	}
+	r.svc.dunPage = 2
+	assert.Equal(t, 30, r.pass(t, 3), "every open case is worked in one pass, however many pages it takes")
+	assert.Len(t, r.dun.pages, 16, "15 full pages and one empty read")
 }

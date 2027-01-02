@@ -130,6 +130,7 @@ const apiRoutes = {
     '/api/me/orders/ORD-1001': orderReply('ORD-1001', cartReply('cart-1', 'Active', pricedTotals)),
     '/api/me/customer': { status: 'ready', partyId: 'p-1', customer: { id: 'cust-1' } },
     '/api/me/products': [], // the sidebar's product count
+    '/api/me/recommendations': { recommendations: [] }, // the cart's RecommendationsSection (advisory; none offered)
     '/api/parties': [party, org],
     '/api/parties/p-1': party,
     '/api/parties/p-2': org,
@@ -154,8 +155,6 @@ const apiRoutes = {
 };
 
 
-// DataTable on the customers list: sortable headers are buttons (keyboard-operable) with aria-sort,
-// the action column has a hidden header name, and the table sits in a focusable scroll region.
 // A saga held for credit review (docs/design/04_order_capture_saga.md s.7): HELD at ORDER_HOLD, the held order's id and
 // the Credit Check referral reasons in the payload. `status` overrides it for the first poll of a sequence.
 function heldSaga(id, orderId, reasons, status = 'HELD') {
@@ -175,10 +174,16 @@ async function checkUnderReview(page, problems, shot, name) {
     const badge = await page.getByText('HELD', { exact: true }).getAttribute('class');
     if (!badge?.includes('badge-warning')) problems.push(`HELD badge is not warning: ${badge}`);
     if (await page.getByRole('alert').count()) problems.push('a held order shows a failure alert');
+    // A held order is not in progress (TMF622 state held): its own heading, no empty step circles.
+    if (!(await page.getByRole('heading', { level: 1, name: 'Order Under Review' }).count())) problems.push('held page lacks the Order Under Review heading');
+    if (await page.getByText('Processing Order').count()) problems.push('held page still says Processing Order');
+    if (await page.locator('.step-tracker').count()) problems.push('held page still shows the step tracker');
     await expectContrast(notice, problems, 'under-review notice');
     await shot(name);
 }
 
+// DataTable on the customers list: sortable headers are buttons (keyboard-operable) with aria-sort,
+// the action column has a hidden header name, and the table sits in a focusable scroll region.
 async function checkCustomersTable(page, problems, { narrow }) {
     const region = page.getByRole('region', { name: 'customers table' });
     if (await region.getAttribute('tabindex') !== '0') problems.push('scroll region is not focusable');
@@ -503,6 +508,7 @@ async function checkQualifyOffers(page, problems) {
 // visible, Place Order waits for a captured method and the order summary shows each cart line and the total.
 async function checkCheckout(page, problems, shot, name, kind = 'single') {
     const group = page.getByRole('group', { name: 'Test card' });
+    await group.getByRole('radio').nth(2).waitFor({ timeout: 10_000 }); // the cards render after the payment config loads
     if (await group.getByRole('radio').count() !== 3) problems.push('test card group does not hold the three test cards');
     if (!(await page.getByRole('button', { name: 'Place Order' }).isDisabled())) problems.push('Place Order is enabled before a payment method was captured');
     const note = page.getByRole('note');
@@ -1049,6 +1055,7 @@ const scenarios = [
         async check(page, problems, requests, shot) {
             const text = plainSpaces((await page.locator('main').textContent()) ?? '');
             for (const want of ['Total per month', '€95.88', '€60.00', '€50.00', '€10.00', 'one-time install fee', 'charged with first bill']) if (!text.includes(want)) problems.push(`fee cart lacks ${want}`);
+            if (!/one-time install fee, incl\. 20% VAT/.test(await page.getByTestId('item-onetime').textContent())) problems.push('the fee line lacks its own VAT rate');
             if (await page.getByTestId('item-onetime').count() !== 1) problems.push('only the item with a fee shows a fee line');
             await shot('cart-onetime-fee-check');
         },
