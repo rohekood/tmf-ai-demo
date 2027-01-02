@@ -1,0 +1,14 @@
+# DEV/TEST ONLY: the dev-auth additions to docker-compose.yml. Compose cannot set an environment
+# variable by profile, so the services that read a token at AUTH_TOKEN_URL (whose default is the
+# Auth0 tenant) get the local issuer's token endpoint from this file. Use it with the dev-auth profile:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.dev-auth.yml --profile dev-auth up -d --build
+#
+# (or COMPOSE_FILE=docker-compose.yml:docker-compose.dev-auth.yml). AUTH_TOKEN_URL in the shell still
+# wins. See services/self-service/docs/LOCAL_TOKEN_ISSUER.md.
+services:
+  recommendation:
+    environment:
+      # The issuer mints a token for any client id with no secret, so recommendations work
+      # without RECOMMENDATION_CLIENT_SECRET or an Auth0 tenant.
+      - AUTH_TOKEN_URL=${AUTH_TOKEN_URL:-http://token-issuer:9000/token}

@@ -446,9 +446,9 @@ services:
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
       - PRODUCT_INVENTORY_URL=http://product-inventory:8080
       # Product Inventory answers a bearer token only: the service reads as itself (OAuth2 client
-      # credentials, scope product:read:any) and does not start without a credential. Dev-auth runs:
-      # AUTH_TOKEN_URL=http://token-issuer:9000/token (any client id, no secret); Auth0: the token
-      # endpoint of the tenant and the id and secret of a machine-to-machine application.
+      # credentials, scope product:read:any) and does not start without a credential. Dev-auth runs add
+      # docker-compose.dev-auth.yml, which sets AUTH_TOKEN_URL=http://token-issuer:9000/token (any client
+      # id, no secret); Auth0: the token endpoint of the tenant and the id and secret of a machine-to-machine application.
       - AUTH_TOKEN_URL=${AUTH_TOKEN_URL:-https://${AUTH0_DOMAIN:-rohekood.eu.auth0.com}/oauth/token}
       - AUTH_AUDIENCE=${AUTH0_AUDIENCE:-http://localhost/api}
       - PRODUCT_INVENTORY_CLIENT_ID=${RECOMMENDATION_CLIENT_ID:-recommendation}

@@ -1,0 +1,24 @@
+{
+  "title": "Shopping cart: let an owned product satisfy an offering's prerequisite",
+  "description": "Follow-up from gap-025-recommendation-bff-integration-followups. The cart asks the Product Configurator (services/product-configurator, rule 'requires') whether the cart's lines may be bought together, and only sees the lines in the cart. A cross-sell recommended because the customer owns an Internet product (Wifi 6 Router requires an Internet offering) is therefore refused CONFIGURATION_INVALID on add when the Internet product is owned but not in the cart. TMF760 checkProductConfiguration validates the configuration it is given and does not say whether an already-owned product satisfies a 'requires' rule of a new purchase, so TMF does not settle it; the question below is the open product rule. The cart does not know the customer's products today, so the fix crosses shopping-cart, Product Inventory (bearer token) and the configurator.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/shopping-cart",
+  "depends_on": [
+    "gap-025-recommendation-bff-integration-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Shopping cart: a cross-sell whose offering needs another product (Wifi 6 Router needs an Internet offering) is refused when the prerequisite is owned by the customer but not in the cart; make the configuration check aware of owned products (or have Recommendation/UI not offer it as an add-to-cart that fails)",
+      "done": false
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2027-01-02T02:17:35Z",
+      "raised_by": "task-worker",
+      "question": "Does a product the customer already owns (active in Product Inventory) satisfy a 'requires' rule of the Product Configurator for a new cart line? If yes, must a terminated or suspended product count?",
+      "context": "TMF760 (Product Configuration) checkProductConfiguration validates only the configuration passed in and is silent on installed products, so it does not settle this. Recommendation already treats an owned access offering as the reason to offer the router, so the recommendation and the cart disagree today. Options: (a) the cart reads the customer's active products and adds them to the configurator check as satisfied-only lines; (b) Recommendation stops offering such a cross-sell as a one-click add. Recommended: (a), active products only."
+    }
+  ]
+}

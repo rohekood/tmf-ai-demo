@@ -16,6 +16,9 @@ vi.mock('./api', () => ({
     useRemoveCartItem: vi.fn(),
 }));
 
+const catalog = vi.hoisted(() => ({ offerings: undefined as { id: string; name: string }[] | undefined }));
+vi.mock('../catalog/api', () => ({ useOfferings: () => ({ data: catalog.offerings }) }));
+
 vi.mock('@tanstack/react-query', async () => {
     const actual = await vi.importActual('@tanstack/react-query');
     return {
@@ -37,6 +40,7 @@ vi.mock('react-router-dom', async () => {
 
 beforeEach(() => {
     vi.clearAllMocks();
+    catalog.offerings = undefined;
     localStorage.setItem('cartId', 'test-cart-id');
     vi.mocked(api.useRemoveCartItem).mockReturnValue({ mutate: vi.fn(), isPending: false } as unknown as ReturnType<typeof api.useRemoveCartItem>);
 });
@@ -75,6 +79,18 @@ describe('CartPage', () => {
         } as unknown as ReturnType<typeof api.useCart>);
         render(<MemoryRouter><NotificationProvider><CartPage /></NotificationProvider></MemoryRouter>);
         expect(screen.getByTestId('recs')).toHaveTextContent('o-1,o-2');
+    });
+
+    it('names a line without a name from the catalog, and falls back to its id when the catalog has no such offering', () => {
+        catalog.offerings = [{ id: 'o-router', name: 'Wifi 6 Router' }];
+        vi.mocked(api.useCart).mockReturnValue({
+            data: { id: 'c1', items: [{ id: 'i1', offeringId: 'o-router', quantity: 1 }, { id: 'i2', offeringId: 'o-gone', quantity: 1 }, { id: 'i3', offeringId: 'o-router', name: 'Session name', quantity: 1 }] },
+            isLoading: false,
+        } as unknown as ReturnType<typeof api.useCart>);
+        render(<MemoryRouter><NotificationProvider><CartPage /></NotificationProvider></MemoryRouter>);
+        expect(screen.getByText('Wifi 6 Router')).toBeInTheDocument();
+        expect(screen.getByText('Offering: o-gone')).toBeInTheDocument();
+        expect(screen.getByText('Session name')).toBeInTheDocument();
     });
 
     it('offers recommendations on an empty cart, and when there is no cart at all', () => {

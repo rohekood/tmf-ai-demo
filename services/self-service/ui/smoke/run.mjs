@@ -152,6 +152,12 @@ const apiRoutes = {
     '/api/cart/cart-1': cartReply('cart-1', 'Active', { totalPriceAmount: 95.88, totalNetAmount: 79.9, totalTaxAmount: 15.98, taxRate: 0.2 }),
     '/api/orders/saga/saga-timed-out': { id: 'saga-timed-out', cartId: 'cart-2', status: 'TIMED_OUT', currentStep: 'PAYMENT' },
 };
+// The catalog list: the cart names a line added from a recommendation (no qualification session) from it.
+apiRoutes['/api/offerings'] = [apiRoutes['/api/offerings/off-1']];
+// The recommendations on the cart and My Products pages (worded for the customer, as the recommendation service does).
+apiRoutes['/api/me/recommendations'] = { recommendations: [
+    { id: 'r-1', priority: 1, productOffering: { id: 'off-9', name: 'Wifi 6 Router' }, recommendationType: 'cross-sell', reasonCode: 'CROSSSELL_DEVICE', reason: 'You have internet access but no device', recurringPrice: { value: 4.9, unit: 'EUR' } },
+] };
 
 
 // DataTable on the customers list: sortable headers are buttons (keyboard-operable) with aria-sort,
@@ -1252,6 +1258,17 @@ const scenarios = [
         },
     },
     { name: 'cart', path: '/order/cart', expect: 'Fibre 500', storage: { cartId: 'cart-1' }, check: checkCart },
+    {
+        // A line added from a recommendation carries no name (no qualification session): the cart takes it from the catalog.
+        name: 'cart-recommended-line', path: '/order/cart', expect: 'Fibre 500', storage: { cartId: 'cart-rec' },
+        routes: {
+            '/api/cart/cart-rec': { id: 'cart-rec', status: 'Active', totalPriceCurrency: 'EUR', ...noTaxTotals, items: [{ id: 'ci-9', offeringId: 'off-1', quantity: 1, price: { amount: 49.95, currency: 'EUR' } }] },
+        },
+        async check(page, problems) {
+            if (!(await page.locator('.cart-item__name').allTextContents()).includes('Fibre 500')) problems.push('the recommended line is not named from the catalog');
+            if ((await page.locator('main').innerText()).includes('Offering: off-1')) problems.push('the recommended line shows its id');
+        },
+    },
     { name: 'cart-narrow', path: '/order/cart', expect: 'Fibre 500', storage: { cartId: 'cart-1' },
         viewport: { width: 390, height: 800 }, check: checkCart },
     {
