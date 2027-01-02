@@ -4,6 +4,7 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    open-pull-requests-limit: 1
 
   # Go modules
   - package-ecosystem: gomod
@@ -555,8 +556,12 @@ updates:
     directory: /services/self-service/ui
     schedule:
       interval: weekly
+    open-pull-requests-limit: 1
     groups:
-      # Storybook packages share one major version; bump them together.
+      # Storybook packages share one major version; bump them together. Deliberately no
+      # update-types restriction (unlike the Go groups): a major must move every Storybook
+      # package in one PR, and splitting majors out would yield per-package PRs that cannot
+      # build alone.
       storybook:
         patterns:
           - "storybook"
