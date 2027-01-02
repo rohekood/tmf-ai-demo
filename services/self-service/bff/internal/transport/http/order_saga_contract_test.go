@@ -170,3 +170,58 @@ func TestOrderHandler_GetSagaStatus_RequiresAVerifiedCaller(t *testing.T) {
 		t.Errorf("status %d, want 401", w.Code)
 	}
 }
+
+// Only the decline codes the billing contract names reach the customer: an unlisted code (a new
+// provider code, an internal one) is dropped from declineReason and from the history entries, and
+// the rest of the body is forwarded unchanged.
+func TestOrderHandler_GetSagaStatus_DropsADeclineReasonTheContractDoesNotName(t *testing.T) {
+	fixture := ownedBy(t, "../../../../docs/contracts/saga-status-failed-payment-declined.json", testCustomer)
+	for _, code := range []string{"AmountAboveThreshold", "PaymentMethodDeclined", "InvalidAmount", "InvalidRequest",
+		"BillingAccountNotFound", "BillingAccountNotActive", "SagaVoided", "IdempotencyKeyReused",
+		"PaymentMethodMissing", "PaymentMethodInvalid", "GatewayShardDown7", ""} {
+		t.Run(code, func(t *testing.T) {
+			var saga map[string]any
+			if err := json.Unmarshal(fixture, &saga); err != nil {
+				t.Fatal(err)
+			}
+			saga["declineReason"] = code
+			saga["history"].([]any)[0].(map[string]any)["declineReason"] = code
+			body, _ := json.Marshal(saga)
+			client := &MockRPCClient{CallRPCFunc: callerPeers(func(context.Context, string, string, any, map[string]any) ([]byte, error) {
+				return body, nil
+			})}
+			mux := http.NewServeMux()
+			NewOrderHandler(client).RegisterRoutes(mux)
+			w := serveAsCaller(mux, "GET", "/api/orders/saga/7c1a2b3c-6a53-4c8e-9f55-0e0b3a8e7a55", "")
+
+			var got map[string]any
+			if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			_, known := knownDeclineReasons[code]
+			_, top := got["declineReason"]
+			_, inHistory := got["history"].([]any)[0].(map[string]any)["declineReason"]
+			if w.Code != http.StatusOK || top != known || inHistory != known {
+				t.Fatalf("code %q known=%v: status %d, top %v, history %v, body %s", code, known, w.Code, top, inHistory, w.Body)
+			}
+			if known && got["declineReason"] != code {
+				t.Errorf("declineReason = %v, want %q", got["declineReason"], code)
+			}
+			if got["failureReason"] != "PAYMENT_FAILED" || got["status"] != "FAILED" || got["cartId"] != "cart-2" {
+				t.Errorf("rest of the body changed: %s", w.Body)
+			}
+		})
+	}
+}
+
+func TestAllowListDeclineReasons_LeavesOtherBodiesUntouched(t *testing.T) {
+	for _, body := range []string{`not json`, `[1]`, `{"history":"x","declineReason":"SagaVoided"}`,
+		`{"history":[{"event":"a"}],"status":"FAILED"}`, `{"declineReason":"SagaVoided"}`} {
+		if got := string(allowListDeclineReasons([]byte(body))); got != body {
+			t.Errorf("allowListDeclineReasons(%s) = %s", body, got)
+		}
+	}
+	if got := string(allowListDeclineReasons([]byte(`{"declineReason":7,"history":"x"}`))); got != `{"history":"x"}` {
+		t.Errorf("a non-string declineReason is dropped, got %s", got)
+	}
+}

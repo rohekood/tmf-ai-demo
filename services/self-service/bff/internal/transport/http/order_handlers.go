@@ -539,5 +539,5 @@ func (h *OrderHandler) GetSagaStatus(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write(responseBytes)
+	_, _ = w.Write(allowListDeclineReasons(responseBytes))
 }
