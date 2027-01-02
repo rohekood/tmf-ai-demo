@@ -40,6 +40,12 @@
       "recorded_by": "task-worker",
       "decision": "Item 3: the TMF679 field that carries why an item is not qualified is eligibilityUnavailabilityReason, not 'alteration/eligibilityUnavailabilityReason'. This corrects the parent's 2027-01-01T21:47:00Z decision (append-only, so recorded here; the parent's own 2027-01-01T22:12:00Z correction says the same).",
       "rationale": "Checked whether a TMF679 mapping in this repository emits the constraint text: qualification has no TMF679 HTTP mapping (it answers query.qual.session.get over RabbitMQ with qualifiedOffers[].constraints, and the session body has no eligibilityUnavailabilityReason). The only eligibilityUnavailabilityReason in the repository is services/geo-address's check API (internal/adapter/handler/dto.go), with code INVALID_ADDRESS or OUT_OF_FOOTPRINT and its own operator-facing label (for instance 'the address is invalid; street is required'); qualification consumes the reason code over the GIS RPC and writes its own customer-facing constraint text, so the two texts are different by design and are not compared. Separately noted, not changed here: the BFF's qualificationResult.unavailabilityReason is never filled from the session (the session carries none), so QualifyPage shows the per-offer constraint and not a session-level reason."
+    },
+    {
+      "timestamp": "2027-01-02T11:29:00Z",
+      "recorded_by": "task-worker",
+      "decision": "After the update-branch merge, TestCheckQualification_ForwardsTheConstraintTextUnchanged failed with 500 'Failed to resolve party': main's #1369 made POST /api/qualification/check resolve a verified caller's customer via the party and customer search RPCs before publishing, and this test's CallRPC mock answered every RPC with the session fixture. The test now wraps its mock in callerPeers (the shared helper that answers the party/customer lookups) and returns the fixture only for query.qual.session.get, failing on any other RPC.",
+      "rationale": "Keeps main's token-scoped customer lookup untouched and the PR's contract assertion (the BFF forwards the fixture's offers and constraint text unchanged) intact; only the test double changes. Rejected: skipping the caller (anonymous request), which would no longer exercise the signed-in path the UI uses."
     }
   ],
   "git": {

@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"reflect"
@@ -32,9 +33,14 @@ func TestCheckQualification_ForwardsTheConstraintTextUnchanged(t *testing.T) {
 	raw, want := invalidAddressSession(t)
 	client := &MockRPCClient{
 		PublishCommandFunc: func(context.Context, string, string, any) error { return nil },
-		CallRPCFunc: func(context.Context, string, string, any, map[string]any) ([]byte, error) {
+		// The signed-in caller is resolved to a customer first (main's token-scoped qualification
+		// check); only the session poll answers with the fixture.
+		CallRPCFunc: callerPeers(func(_ context.Context, _, key string, _ any, _ map[string]any) ([]byte, error) {
+			if key != queryQualSessionGet {
+				return nil, errors.New("unexpected RPC " + key)
+			}
 			return raw, nil
-		},
+		}),
 	}
 	mux := http.NewServeMux()
 	NewOrderHandler(client).RegisterRoutes(mux)
