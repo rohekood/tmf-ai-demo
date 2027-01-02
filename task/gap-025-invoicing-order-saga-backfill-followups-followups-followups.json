@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-invoicing-order-saga-backfill-followups-followups review",
   "description": "Non-blocking findings from the review of gap-025-invoicing-order-saga-backfill-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1010).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/billing-invoicing",
   "depends_on": [
@@ -10,11 +10,11 @@
   "checklist": [
     {
       "step": "backfillAt keeps an account's cursor until a later run of that same account has at most maxBackfill pending orders (delete happens only in backfillBatch). An account that is never billed again keeps its entry for the process lifetime. Bounded by the number of accounts (one short string each), so low impact; consider dropping the entry when RunBill finds nothing pending, or ignore and note it.",
-      "done": false
+      "done": true
     },
     {
       "step": "TestDo_ABurstOf401s... (tokenrefresh_test.go): the API stub's barrier gives up after 5 s. On a very slow CI runner the burst could be released early (the assertions still hold, but the proof that all 401s were for one token weakens). Raise the bound to 30 s; it only matters when the source is broken.",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
@@ -24,6 +24,13 @@
       "recorded_by": "task-worker",
       "decision": "Removed the first item (start barrier plus real ClientCredentials burst test): it is done in the parent task gap-025-invoicing-order-saga-backfill-followups-followups after pr-decision sent it back. Kept the stale-cursor item.",
       "rationale": "Leaving it would duplicate finished work as an open follow-up."
+    },
+    {
+      "timestamp": "2027-01-02T01:07:33Z",
+      "recorded_by": "task-worker",
+      "decision": "Dropped the cursor in backfillOrders when an account has no unbilled recurring order charge left (via backfillBatch(accountID, nil)); did not drop it when OrderSagas fails, since then nothing is known.",
+      "rationale": "Rejected deleting on every early return: a transient read failure would reset the rotation. The edit is a few lines away from the hunks open PR #1248 changes in invoicing.go, so it merges cleanly."
     }
-  ]
+  ],
+  "stage": "implementing"
 }

@@ -238,6 +238,24 @@ func TestBackfill_TheRotationEndsWhenTheOrdersFitOneRun(t *testing.T) {
 	assert.Empty(t, svc.backfillAt)
 }
 
+func TestBackfill_TheCursorIsDroppedWhenNoOrderIsLeftToLookUp(t *testing.T) {
+	var charges []domain.RatedCharge
+	for i := 0; i < maxBackfill+1; i++ {
+		charges = append(charges, oldOrderCharge(fmt.Sprintf("o-%02d", i)))
+	}
+	orders := &fakeOrders{}
+	svc := backfillService(orders, &fakeRepo{sagas: map[string]string{}}, charges...)
+	_, err := svc.RunBill(context.Background(), "c1", "")
+	require.NoError(t, err)
+	require.NotEmpty(t, svc.backfillAt)
+
+	svc.src = &fakeSource{}
+	_, err = svc.RunBill(context.Background(), "c1", "")
+
+	require.NoError(t, err)
+	assert.Empty(t, svc.backfillAt)
+}
+
 func TestBackfill_TheCursorSurvivesOrdersBeingRecordedBetweenRuns(t *testing.T) {
 	var charges []domain.RatedCharge
 	for i := 0; i < 45; i++ {

@@ -242,7 +242,7 @@ func TestDo_ABurstOf401sForOneTokenCostsTheIssuerOneRefreshWithTheRealClientCred
 		}
 		select {
 		case <-allArrived:
-		case <-time.After(5 * time.Second): // a token source that hands out other tokens: fail, not hang
+		case <-time.After(30 * time.Second): // a token source that hands out other tokens: fail, not hang
 		}
 		w.WriteHeader(http.StatusUnauthorized)
 	}))

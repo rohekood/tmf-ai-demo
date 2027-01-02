@@ -206,6 +206,8 @@ func (s *Service) backfillOrders(ctx context.Context, accountID string, charges 
 		}
 	}
 	if len(orders) == 0 {
+		// nothing left to look up: the account's cursor is no longer needed
+		s.backfillBatch(accountID, nil)
 		return
 	}
 	known, err := s.repo.OrderSagas(ctx, orders)
