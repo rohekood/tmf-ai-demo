@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-pricing-usage-price-api",
   "description": "Work split off gap-025-pricing-usage-price-api (PR #972, Pricing's usagePrice endpoint) that touched shared areas or other services, or is hardening found in review. Usage rating stays 503 in Rating until Rating is wired to this endpoint.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "releases/charts, docker-compose.yml, services/rating, services/pricing",
   "depends_on": [
@@ -10,27 +10,85 @@
   "checklist": [
     {
       "step": "Bump the pricing chart version (minor: new Service template, new values; docs/KUBERNETES.md s.6 requires a bump for every chart change) and the tmf-platform umbrella with a regenerated Chart.lock; scripts/check-helm-charts.sh must pass (PR #972 left the version unbumped because the umbrella is a shared area)",
-      "done": false
+      "done": true
     },
     {
       "step": "Wire PRICING_URL and the client credentials (AUTH_TOKEN_URL, PRICING_CLIENT_ID, PRICING_CLIENT_SECRET) into docker-compose.yml (rating) and releases/charts/rating, and AUTH_ISSUER_URL/AUTH_AUDIENCE into pricing in compose and its chart values; enable pricing service.enabled and networkPolicy.ingress.ratingPods where Rating calls it",
-      "done": false
+      "done": true
     },
     {
       "step": "Register the scope usage:price in the token issuer (Auth0 API / dev issuer client for Rating) and add a row to docs/architecture/API_AUTH.md",
-      "done": false
+      "done": true
     },
     {
       "step": "Backfill usage prices of existing offerings: usage_prices fills only from evt.catalog.offering.* events after migration 000008, so re-save (or re-publish) every offering that has usage prices, or add a catalog republish; until then Pricing answers 404 'no usage price'",
-      "done": false
+      "done": true
     },
     {
       "step": "pricing chart networkPolicy.egress.auth has an empty 'to' by default (any destination on 443); narrow it per environment to the issuer's addresses or document it as accepted",
-      "done": false
+      "done": true
     },
     {
       "step": "Rating's contract test (services/rating/internal/adapter/pricing/contract_test.go) stops at the client's decode; extend it to run the fixture's 200 answers through domain.RateUsage so a number-format drift that the client accepts but minorOf rejects is caught",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T02:57:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Versions: pricing chart 0.3.1 -> 0.4.0 (minor), rating chart 0.2.0 -> 0.4.0 (minor), tmf-platform umbrella 0.58.0 -> 0.69.0, Chart.lock regenerated from a temp copy (only the lock committed).",
+      "rationale": "docs/KUBERNETES.md s.6: a new template/value key is a minor bump, the umbrella bumps with it. 0.69.0 is the version the orchestrator assigned (open PRs claim up to 0.67.1). Rating skips 0.3.0 because open PR #1091 claims rating 0.3.0; taking 0.4.0 keeps the two versions distinct whichever merges first, at the price of a rebase of Chart.yaml/Chart.lock for the later merger (which s.6 expects)."
+    },
+    {
+      "timestamp": "2027-01-02T02:57:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Overlap with open PR #1091 (rating chart: Chart.yaml, templates/deployment.yaml, values.yaml, plus docker-compose.yml and docs/KUBERNETES.md): edits kept in different lines and nothing heavy deferred. deployment.yaml: my PRICING_* env block goes after the appEnv block, #1091's ERASURE_REF_KEY goes after HTTP_PORT. values.yaml: my env.pricing block goes after appEnv, below #1091's changed comments, and my egress.pricing sits in networkPolicy (untouched by #1091). networkpolicy.yaml is only mine. docker-compose.yml: my rating env lines go after RABBITMQ_URL (#1091 adds after AUTH_AUDIENCE and edits the comment above), the depends_on entry is at the end of the block. docs/KUBERNETES.md: I edit the pricing row and the egress paragraph, not the rating row #1091 edits. I did not touch services/rating/docs/ARCHITECTURE.md (#1091 edits it): the documentation of the wiring there waits for #1091 and is carried in the follow-up task. Conflicts left: rating Chart.yaml version and the umbrella Chart.yaml/Chart.lock, which the later merger rebases per s.6.",
+      "rationale": "Reading `gh pr diff 1091` first showed the hunks are disjoint from mine, so no item had to wait; only the rating ARCHITECTURE.md prose was deferred to avoid a heavy collision."
+    },
+    {
+      "timestamp": "2027-01-02T02:57:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 is delivered in this repository and its cluster half is a follow-up: compose (pricing AUTH_ISSUER_URL/AUTH_AUDIENCE; rating PRICING_URL, AUTH_TOKEN_URL, PRICING_CLIENT_ID, PRICING_CLIENT_SECRET, depends_on pricing), the rating chart (env.pricing url/tokenUrl/clientId/clientSecret as a secretKeyRef, egress to the pricing pods on 8080), umbrella guards that make rating env.pricing.url agree with pricing.enabled, pricing.service.enabled and the pricing NetworkPolicy (ratingPods or ingress.from), with check-helm-charts.sh tests. Pricing's `service.enabled` and `ratingPods` stay default false in the chart and umbrella; switching them on for the dev cluster is a tmf-gitops change (tmf-gitops #41 waits on the owner) carried in gap-025-pricing-usage-price-api-followups-followups, which tmf-gitops is not touched from here.",
+      "rationale": "Defaulting service.enabled on in the chart would make every release that enables pricing supply an issuer and audience (the render fails without them), which is the environment's call; the orchestrator said not to touch tmf-gitops and to record cluster-side work as follow-up items. Rejected: turning it on in the umbrella values, for the same reason."
+    },
+    {
+      "timestamp": "2027-01-02T02:57:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3: the dev issuer needs no code change because it mints any scope for any client id (services/self-service/bff/internal/devissuer, docs/architecture/API_AUTH.md 'dev issuer is never deployed'); 'registering' usage:price there is documented: compose gives Rating the client id `rating` (PRICING_CLIENT_ID), LOCAL_TOKEN_ISSUER.md names the scope, and docs/architecture/API_AUTH.md has the new Pricing row with the blast radius and the Auth0 setup steps. The Auth0 tenant step (permission on the API, M2M application for Rating, secret in SOPS) cannot be taken from here and is carried in the follow-up task.",
+      "rationale": "A scope allowlist in the dev issuer would be a behaviour change no other scope has and would break the open-ended role/scope model documented in LOCAL_TOKEN_ISSUER.md."
+    },
+    {
+      "timestamp": "2027-01-02T02:57:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 4 (backfill): built a real republish mechanism in product-catalog-management, the source of the events: the operator command cmd.catalog.offering.republish (routed by the existing cmd.catalog.offering.* binding, no broker change) re-emits evt.catalog.offering.updated through the transactional outbox for every stored offering, or only those with a usage price (payload {\"usagePricesOnly\":true}), stamping each with a fresh lastUpdate because Pricing keeps an event only when it is newer than the row (source_updated_at < EXCLUDED). scripts/republish-offerings.sh [--usage-prices-only] sends it through the RabbitMQ management API and prints {\"republished\":n}. Pricing's docs (section 3a and 6) now say to run it instead of re-saving every offering. No change to Pricing, and no untagged service was edited (product-catalog-management has release tags).",
+      "rationale": "TM Forum intent: TMF620's event hub and the TMF630 notification guidelines have subscribers resynchronise from the source's own events, and a bulk replay is not part of TMF620, so re-publishing the catalog events is the TMF-conformant route (the task named re-publishing or a republish endpoint). Rejected: (a) re-saving each offering by hand, which is the runbook that existed and is not a mechanism; (b) a Pricing startup backfill that asks the catalog over RPC, which needs new broker permissions for Pricing and a second source of truth; (c) republishing without stamping lastUpdate, which Pricing's replica would ignore; (d) an HTTP endpoint, as the catalog has no HTTP API (its surface is AMQP commands)."
+    },
+    {
+      "timestamp": "2027-01-02T02:57:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 5 (networkPolicy.egress.auth empty `to`): accepted as the default and documented, not narrowed in the chart. values.yaml of the pricing and rating charts and docs/KUBERNETES.md (the pricing row and the egress paragraph) state the reason (Auth0 has no fixed IP; only a public key set or a token request crosses it; every other port stays denied) and how to narrow it per environment (ipBlock or selectors for a known issuer address or an egress proxy, in the environment's values).",
+      "rationale": "A chart default cannot know an environment's issuer addresses; pinning one would break every Auth0 deployment, and the same empty `to` is the convention of every other service chart (rating, billing-invoicing, recommendation). Per-environment narrowing is the gitops network-policy work already tracked on the board."
+    },
+    {
+      "timestamp": "2027-01-02T02:57:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 6: the contract test now runs every 200 fixture case through domain.RateUsage and checks the charge (net, tax, gross, currency, quantity, tax rate to four decimals, billed and free for the zero case) against cents read from the fixture text itself (two-decimal regexp and a decimal-point strip, not Rating's parser), and asserts at least three cases were rated. Mutation-checked: a negative netAmount, a taxRate of 24 and Gross without tax in the fixture/domain each fail the test; restored afterwards.",
+      "rationale": "The client decodes any JSON number, so the drift that matters is one minorOf/rateOf refuses; asserting expected cents from the text avoids proving the parser with itself."
+    },
+    {
+      "timestamp": "2027-01-02T02:57:05Z",
+      "recorded_by": "task-worker",
+      "decision": "gap-025-rating-usage-followups carries an item that overlaps item 2 (wiring PRICING_URL, AUTH_TOKEN_URL, PRICING_CLIENT_ID and PRICING_CLIENT_SECRET into compose and the rating chart, bump the charts). That item is now delivered here; I did not edit that task's checklist (another task's), so its owner or a reviewer should close it against this PR.",
+      "rationale": "CLAUDE.md: never edit another task's checklist."
+    },
+    {
+      "timestamp": "2027-01-02T02:57:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Not done in this PR and carried in gap-025-pricing-usage-price-api-followups-followups: wiring scripts/republish-offerings.test.sh into the 'Script self-tests' step of .github/workflows/ci.yml (a humanMergePaths file; the seed-catalog test is not wired there either), the tmf-gitops and Auth0 enablement, the republish run in the rollout, and the rating ARCHITECTURE.md prose that waits for #1091.",
+      "rationale": "Workflow files and gitops are owner-merged paths."
     }
   ]
 }

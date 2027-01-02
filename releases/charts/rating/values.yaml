@@ -85,6 +85,31 @@ env:
   # APP_ENV, empty = not set in the pod. "production" (or "prod") makes the service refuse a
   # plain-http token issuer.
   appEnv: ""
+  # Usage rating (POST .../usage) prices each record through Pricing's usage price endpoint
+  # (POST /tmf-api/pricing/v1/usagePrice), which answers a bearer token only: Rating asks as itself
+  # (OAuth2 client credentials, scope usage:price, audience authAudience). With url empty (the
+  # default) PRICING_URL is not set and usage records answer 503; the order charges need no Pricing.
+  # url, tokenUrl and clientId come together (the render fails with only some of them), and the
+  # service does not start with PRICING_URL but no credential. Pricing must serve the endpoint:
+  # pricing.enabled with pricing.service.enabled and its env.authIssuerUrl/authAudience (the same
+  # issuer and audience as here), and with both NetworkPolicies on, pricing.networkPolicy.ingress.
+  # ratingPods=true (the umbrella refuses the mismatch). Roll out the rating image that stores usage
+  # charges to every pod before setting url: an older pod's charge list has no filter for them.
+  pricing:
+    # PRICING_URL: the pricing release's Service, e.g. http://<release>-pricing:8080.
+    url: ""
+    # external=true: the url points at a pricing of another release or namespace, so the umbrella does
+    # not require a release-local pricing for it (read by the umbrella guard only).
+    external: false
+    # AUTH_TOKEN_URL: the token endpoint of the issuer (Auth0: https://<tenant>/oauth/token).
+    tokenUrl: ""
+    # PRICING_CLIENT_ID: the id (not secret) of a machine-to-machine application allowed only
+    # usage:price on the platform API (docs/architecture/API_AUTH.md).
+    clientId: ""
+    # PRICING_CLIENT_SECRET is always a secretKeyRef (never a plain value), set with clientId: the
+    # key below must exist in the Secret (secretName empty = env.secretName, tmf-secrets).
+    secretName: ""
+    clientSecretKey: PRICING_CLIENT_SECRET
   # Extra container env (list of EnvVar).
   extra: []
 
@@ -162,7 +187,17 @@ networkPolicy:
     rabbitmq:
       to: []
       ports: [5672, 5671]
-    # The issuer's JWKS (HTTPS, fetched to verify token signatures); Auth0 has no fixed IP.
+    # Pricing (env.pricing.url), rendered only when that is set. Empty `to` selects the pricing pods
+    # of the same release (chart name pricing); use ipBlock or selectors if it runs elsewhere. Ports
+    # must match the URL. With the pricing policy on, it must also set
+    # networkPolicy.ingress.ratingPods=true (the tmf-platform umbrella refuses the mismatch).
+    pricing:
+      to: []
+      ports: [8080]
+    # The issuer's JWKS (HTTPS, fetched to verify token signatures) and, with env.pricing, its token
+    # endpoint; Auth0 has no fixed IP, so `to: []` (any destination on 443) is accepted by default
+    # (docs/KUBERNETES.md, network policies): narrow it per environment when the issuer has known
+    # addresses.
     auth:
       to: []
       ports: [443]

@@ -290,7 +290,8 @@ ingress and egress both restricted. It needs a CNI that enforces NetworkPolicy.
 | bff | self-service pods of the release, `ingress-nginx` namespace (port `service.port`) | RabbitMQ 5672/5671, HTTPS 443 (Auth0 JWKS), appointment 8080 when `env.appointment.url` is set (the tmf-platform umbrella refuses a url without the appointment Service or `env.appointment.external=true`, without `env.orderManagement.url`, and an `appointment.service.port` missing from `networkPolicy.egress.appointment.ports`), order-management 8080 when `env.orderManagement.url` is set, product-inventory 8080 when `env.productInventory.url` is set (the umbrella refuses a url without the product-inventory Service or `env.productInventory.external=true`, and, with the product-inventory policy on, a url that the policy does not admit) |
 | self-service | `ingress-nginx` namespace (80) | bff pods of the release, 8080 |
 | customer-management, party-management | `ingress-nginx` namespace (`service.port`) | Postgres 5432, RabbitMQ 5672/5671 |
-| pocv, pricing, product-catalog-management | none (consumers) | Postgres 5432, RabbitMQ 5672/5671 |
+| pocv, product-catalog-management | none (consumers) | Postgres 5432, RabbitMQ 5672/5671 |
+| pricing | none by default; the rating pods of the release once `networkPolicy.ingress.ratingPods` is set (opt-in; Rating's usage rating asks `POST /tmf-api/pricing/v1/usagePrice` on `health.port`, the Service exists only with `service.enabled`, which needs `env.authIssuerUrl` and `env.authAudience`; ClusterIP and no ingress or route), plus any `networkPolicy.ingress.from` | Postgres 5432, RabbitMQ 5672/5671 (consumes the catalog, customer and campaign queues, publishes the outbox to `ex.domain.commerce`), HTTPS 443 (issuer JWKS; `to: []` is accepted by default because Auth0 has no fixed IP, see the note below) |
 | shopping-cart | none (consumer) | Postgres 5432, RabbitMQ 5672/5671; the product-configurator pods of the release on 8080 once `networkPolicy.egress.configurator.enabled` is set (opt-in, for `env.configuratorUrl` = `CART_CONFIGURATOR_URL`; the tmf-platform umbrella refuses it when the configurator policy lacks `ingress.cartPods`, and the reverse) |
 | credit-check | none (answers commands over the broker) | Postgres 5432 (the credit-history store, read only), RabbitMQ 5672/5671 |
 | service-catalog | none by default; the order-decomposition pods of the release once `networkPolicy.ingress.orderDecompositionPods` is set (opt-in; the load of its catalog replica is its only in-cluster caller, and order-decomposition needs the matching egress, `networkPolicy.egress.serviceCatalog.enabled`; the tmf-platform umbrella refuses a mismatch), plus any `networkPolicy.ingress.from` (REST API on `service.port`) | Postgres 5432, RabbitMQ 5672/5671 (publishes only) |
@@ -321,8 +322,11 @@ So only the services that use the broker or database get an egress rule to them;
 (`tmf-gitops`, `clusters/dev`) RabbitMQ, Postgres and Redis run outside the cluster, so the default
 `to: []` means "any destination on that port": pin them with `networkPolicy.egress.<backend>.to`
 (for example an `ipBlock` for the broker host) and adjust `ports` if the URLs in the secrets use
-other ports. `networkPolicy.ingress.from` and `networkPolicy.egress.extra` accept raw peers and
-rules. Kubelet probes originate from the node; CNIs that do not exempt host traffic need an
+other ports. The same holds for the HTTPS 443 rule to the token issuer (`egress.auth`): Auth0 has
+no fixed IP, so `to: []` stays the accepted default (a public key set or a token is the only
+thing exchanged, and every other port stays denied); an environment with a known issuer address
+or an egress proxy narrows it with `ipBlock` or selectors. `networkPolicy.ingress.from` and
+`networkPolicy.egress.extra` accept raw peers and rules. Kubelet probes originate from the node; CNIs that do not exempt host traffic need an
 ingress peer for the node CIDR.
 
 #### Billing and Invoicing reads Rating with a client-credentials token

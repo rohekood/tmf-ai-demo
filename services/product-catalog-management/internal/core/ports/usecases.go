@@ -232,6 +232,23 @@ type UpdateProductOfferingInput struct {
 	Attachments     []domain.Attachment
 }
 
+// RepublishProductOfferingsUseCase re-emits evt.catalog.offering.updated for stored offerings
+// without changing them, so a replica that was deployed after the offering (Pricing's usage
+// price replica) can be filled from the events it missed.
+type RepublishProductOfferingsUseCase interface {
+	Execute(ctx context.Context, input RepublishProductOfferingsInput) (RepublishProductOfferingsResult, error)
+}
+
+type RepublishProductOfferingsInput struct {
+	// UsagePricesOnly limits the republish to offerings that have a usage price.
+	UsagePricesOnly bool
+}
+
+type RepublishProductOfferingsResult struct {
+	// Republished is the number of offerings whose event was written to the outbox.
+	Republished int `json:"republished"`
+}
+
 type DeleteProductOfferingUseCase interface {
 	Execute(ctx context.Context, input DeleteProductOfferingInput) error
 }

@@ -241,6 +241,24 @@ for c in */; do
     helm template r tmf-platform --set rating.enabled=true --set rating.env.authAudience=aud >/dev/null 2>&1 && fail "tmf-platform renders rating without env.authIssuerUrl"
     helm template r tmf-platform --set rating.enabled=true --set rating.env.authIssuerUrl=https://t.example/ --set rating.env.authAudience=aud >"$tmp/umb.rating.yaml" || fail "tmf-platform does not render with rating on"
     grep -q '^  name: .*-rating$' "$tmp/umb.rating.yaml" || fail "tmf-platform rating on: no rating workload rendered"
+    # rating prices usage through pricing (rating.env.pricing.url): pricing must serve the endpoint and, with its policy on, admit rating.
+    RT_ON="--set rating.enabled=true --set rating.env.authIssuerUrl=https://t.example/ --set rating.env.authAudience=aud"
+    RT_PR="--set rating.env.pricing.url=http://r-pricing:8080 --set rating.env.pricing.tokenUrl=https://t.example/oauth/token --set rating.env.pricing.clientId=rating"
+    PR_ON="--set pricing.enabled=true --set pricing.service.enabled=true --set pricing.env.authIssuerUrl=https://t.example/ --set pricing.env.authAudience=aud"
+    # shellcheck disable=SC2086
+    {
+      helm template r tmf-platform $RT_ON $RT_PR >/dev/null 2>&1 && fail "tmf-platform renders rating env.pricing.url with pricing disabled"
+      helm template r tmf-platform $RT_ON $RT_PR --set pricing.enabled=true >/dev/null 2>&1 && fail "tmf-platform renders rating env.pricing.url with no pricing Service"
+      helm template r tmf-platform $RT_ON $RT_PR --set rating.env.pricing.external=true >/dev/null 2>&1 || fail "tmf-platform refuses rating env.pricing.url of another release (external=true)"
+      helm template r tmf-platform $RT_ON $RT_PR $PR_ON >"$tmp/umb.rating.pricing.yaml" || fail "tmf-platform does not render rating wired to pricing"
+      grep -q 'value: "http://r-pricing:8080"$' < <(grep -A1 'name: PRICING_URL$' "$tmp/umb.rating.pricing.yaml") || fail "tmf-platform rating wired to pricing: no PRICING_URL"
+      grep -q '^  name: r-pricing$' "$tmp/umb.rating.pricing.yaml" || fail "tmf-platform rating wired to pricing: no pricing Service rendered"
+      # With the pricing policy on, it must admit rating (ratingPods, or ingress.from for a rating of another release).
+      helm template r tmf-platform $RT_ON $RT_PR $PR_ON --set pricing.networkPolicy.enabled=true >/dev/null 2>&1 && fail "tmf-platform renders rating env.pricing.url with a pricing policy that denies rating"
+      helm template r tmf-platform $RT_ON $RT_PR $PR_ON --set pricing.networkPolicy.enabled=true --set pricing.networkPolicy.ingress.ratingPods=true >/dev/null 2>&1 || fail "tmf-platform refuses pricing ratingPods with rating wired"
+      helm template r tmf-platform $RT_ON $RT_PR $PR_ON --set pricing.networkPolicy.enabled=true --set 'pricing.networkPolicy.ingress.from[0].podSelector.matchLabels.app=ops' >/dev/null 2>&1 || fail "tmf-platform refuses pricing ingress.from with rating wired"
+      helm template r tmf-platform $RT_ON $PR_ON --set pricing.networkPolicy.enabled=true --set pricing.networkPolicy.ingress.ratingPods=true >/dev/null 2>&1 && fail "tmf-platform renders pricing ratingPods without rating env.pricing.url"
+    }
     # product-inventory: off by default; enabling it needs the auth settings (its API validates bearer tokens).
     grep -q '^  name: .*-product-inventory$' "$tmp/tmf-platform.default.yaml" && fail "tmf-platform renders product-inventory by default"
     helm template r tmf-platform --set product-inventory.enabled=true >/dev/null 2>&1 && fail "tmf-platform renders product-inventory without settings"
@@ -698,6 +716,41 @@ for c in */; do
       [ "$(env_value "$tmp/rating.auth.yaml" AUTH_AUDIENCE)" = aud ] || fail "rating env.authAudience not rendered as AUTH_AUDIENCE"
       [ "$(env_value "$tmp/rating.auth.yaml" CUSTOMER_ID_CLAIM_KEY)" = https://c.example/cid ] || fail "rating env.customerIdClaimKey not rendered"
       [ "$(env_value "$tmp/rating.auth.yaml" APP_ENV)" = production ] || fail "rating env.appEnv not rendered as APP_ENV"
+    fi
+    if [ "$c" = rating ]; then
+      # Usage rating asks Pricing as itself: PRICING_URL with a client-credentials token. Nothing is rendered until the url is named.
+      for v in PRICING_URL AUTH_TOKEN_URL PRICING_CLIENT_ID PRICING_CLIENT_SECRET; do
+        grep -q "name: $v\$" "$tmp/rating.default.yaml" && fail "rating default renders $v"
+      done
+      grep -q 'app.kubernetes.io/name: pricing$' "$tmp/rating.all.yaml" && fail "rating networkPolicy egress selects the pricing pods without env.pricing.url"
+      RT_P="--set env.authAudience=aud --set env.pricing.url=http://r-pricing:8080 --set env.pricing.tokenUrl=https://t.example/oauth/token --set env.pricing.clientId=rating"
+      # shellcheck disable=SC2086
+      {
+        helm template r rating $RT_P --set networkPolicy.enabled=true >"$tmp/rating.pricing.yaml" || fail "rating env.pricing does not render"
+        [ "$(env_value "$tmp/rating.pricing.yaml" PRICING_URL)" = http://r-pricing:8080 ] || fail "rating env.pricing.url not rendered as PRICING_URL"
+        [ "$(env_value "$tmp/rating.pricing.yaml" AUTH_TOKEN_URL)" = https://t.example/oauth/token ] || fail "rating env.pricing.tokenUrl not rendered as AUTH_TOKEN_URL"
+        [ "$(env_value "$tmp/rating.pricing.yaml" PRICING_CLIENT_ID)" = rating ] || fail "rating env.pricing.clientId not rendered as PRICING_CLIENT_ID"
+        grep -q 'secretKeyRef:' < <(grep -A3 'name: PRICING_CLIENT_SECRET$' "$tmp/rating.pricing.yaml") || fail "rating PRICING_CLIENT_SECRET is not a secretKeyRef"
+        grep -q 'key: PRICING_CLIENT_SECRET$' < <(grep -A5 'name: PRICING_CLIENT_SECRET$' "$tmp/rating.pricing.yaml") || fail "rating PRICING_CLIENT_SECRET is not from the PRICING_CLIENT_SECRET key"
+        # Egress reaches the pricing pods of the release on 8080.
+        grep -q 'app.kubernetes.io/name: pricing$' "$tmp/rating.pricing.yaml" || fail "rating networkPolicy egress does not select the pricing pods"
+        grep -q 'port: 8080$' "$tmp/rating.pricing.yaml" || fail "rating networkPolicy egress lacks the pricing port 8080"
+        # The url needs the credential and the audience: the service does not start without them.
+        helm template r rating --set env.authAudience=aud --set env.pricing.url=http://r-pricing:8080 --set env.pricing.clientId=rating >/dev/null 2>&1 && fail "rating renders env.pricing.url without env.pricing.tokenUrl"
+        helm template r rating --set env.authAudience=aud --set env.pricing.url=http://r-pricing:8080 --set env.pricing.tokenUrl=https://t.example/oauth/token >/dev/null 2>&1 && fail "rating renders env.pricing.url without env.pricing.clientId"
+        helm template r rating --set env.pricing.url=http://r-pricing:8080 --set env.pricing.tokenUrl=https://t.example/oauth/token --set env.pricing.clientId=rating >/dev/null 2>&1 && fail "rating renders env.pricing.url without env.authAudience"
+      }
+    fi
+    if [ "$c" = pricing ]; then
+      # The usage price endpoint's Service is off by default and needs the issuer and audience; Rating is the opt-in ingress peer.
+      grep -q '^kind: Service$' "$tmp/pricing.default.yaml" && fail "pricing renders a Service by default"
+      helm template r pricing --set service.enabled=true >/dev/null 2>&1 && fail "pricing renders its Service without env.authIssuerUrl and env.authAudience"
+      helm template r pricing --set service.enabled=true --set env.authIssuerUrl=https://t.example/ >/dev/null 2>&1 && fail "pricing renders its Service without env.authAudience"
+      helm template r pricing --set service.enabled=true --set env.authIssuerUrl=https://t.example/ --set env.authAudience=aud >"$tmp/pricing.service.yaml" || fail "pricing Service does not render"
+      grep -q '^kind: Service$' "$tmp/pricing.service.yaml" || fail "pricing service.enabled renders no Service"
+      grep -q '^  ingress:' "$tmp/pricing.all.yaml" && fail "pricing networkPolicy admits ingress by default"
+      helm template r pricing --set networkPolicy.enabled=true --set networkPolicy.ingress.ratingPods=true >"$tmp/pricing.rating.yaml" || fail "pricing networkPolicy.ingress.ratingPods does not render"
+      grep -q 'app.kubernetes.io/name: rating$' "$tmp/pricing.rating.yaml" || fail "pricing ratingPods does not select the rating pods"
     fi
     if [ "$c" = product-inventory ]; then
       # No ingress by default; the bff and order-management pods are opt-in peers and a peer opens only service.port.

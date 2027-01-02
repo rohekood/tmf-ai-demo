@@ -118,6 +118,7 @@ A create command's reply and its `{evt}` event are not the same snapshot, so con
 | `cmd.catalog.offering.create` | `ProductOfferingCreateEvent` | Create a commercial offering. |
 | `cmd.catalog.offering.update` | `ProductOfferingUpdateEvent` | Update offering details/price. |
 | `cmd.catalog.offering.delete` | `ProductOfferingDeleteEvent` | Delete/Retire an offering. |
+| `cmd.catalog.offering.republish` | `{"usagePricesOnly": bool}` (optional) | Operator command: re-emit `evt.catalog.offering.updated` for every stored offering (or only those with a usage price) without changing them, to fill a replica that missed the events (see 3.5). Replies `{"republished": n}`. |
 
 ### 3.2 Events (Outputs)
 | Topic / Subject | Payload Schema | Trigger |
@@ -193,6 +194,24 @@ Supported via `query.catalog.offering.get`.
     }
     ```
 - **Response**: The `ProductOffering` JSON includes fully populated `productSpecification` and `categories` objects.
+
+### 3.5 Republishing offerings (`cmd.catalog.offering.republish`)
+A consumer that is deployed after the offerings were saved (Pricing's usage price replica, migration 000008
+of `services/pricing`) only sees the events published from then on. TM Forum's notification model (TMF630
+guidelines, the TMF620 event hub) has a subscriber resynchronise from the source's events, so the catalog
+can re-emit them: the command writes one `evt.catalog.offering.updated` per offering to the transactional
+outbox, each in its own transaction. A replica keeps an event only when its `lastUpdate` is newer than the
+row it holds, so every republished offering is stamped with a fresh `lastUpdate` (as an update that changes
+nothing would be); nothing else of the offering changes and the stored data is not validated again, so an
+offering that was valid when saved still reaches the replicas. `usagePricesOnly` limits the run to the
+offerings that have a `usage` price (what Pricing needs). An offering deleted while the run is going is
+skipped. A failure stops the run and replies the error envelope (the offerings done before it stay
+republished); running it again is harmless, replicas apply the latest event per offering.
+
+The command is routed by the existing `cmd.catalog.offering.*` binding of `catalog_commands`, so no broker
+change is needed. An operator sends it with `scripts/republish-offerings.sh [--usage-prices-only]` (the
+RabbitMQ management API, prints `{"republished": n}`), the same technique as the catalog seed. Only a
+principal allowed to publish on `catalog_events` can send it, like every other catalog command.
 
 ## 4. Technology Stack Selection
 *   **Message Broker**: RabbitMQ.

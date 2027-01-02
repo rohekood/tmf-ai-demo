@@ -66,6 +66,25 @@ spec:
             - name: APP_ENV
               value: {{ . | quote }}
             {{- end }}
+            {{- if .Values.env.pricing.url }}
+            {{- if not (and .Values.env.pricing.tokenUrl .Values.env.pricing.clientId) }}
+            {{- fail "rating env.pricing.url needs env.pricing.tokenUrl (the issuer's token endpoint) and env.pricing.clientId (a machine-to-machine application with only usage:price) plus the PRICING_CLIENT_SECRET secret key: Pricing only answers a bearer token, so the service does not start without AUTH_TOKEN_URL and PRICING_CLIENT_ID" }}
+            {{- end }}
+            {{- if not .Values.env.authAudience }}
+            {{- fail "rating env.pricing.url needs env.authAudience: the token request for Pricing carries it as the audience" }}
+            {{- end }}
+            - name: PRICING_URL
+              value: {{ .Values.env.pricing.url | quote }}
+            - name: AUTH_TOKEN_URL
+              value: {{ .Values.env.pricing.tokenUrl | quote }}
+            - name: PRICING_CLIENT_ID
+              value: {{ .Values.env.pricing.clientId | quote }}
+            - name: PRICING_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ default .Values.env.secretName .Values.env.pricing.secretName }}
+                  key: {{ .Values.env.pricing.clientSecretKey }}
+            {{- end }}
             {{- with .Values.env.extra }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
