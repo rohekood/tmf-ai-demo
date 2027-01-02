@@ -27,6 +27,18 @@ var (
 	ErrNotFound       = errors.New("not found")
 	ErrInvalidEvent   = errors.New("invalid event")
 	ErrInvalidRequest = errors.New("invalid request")
+	// ErrInvalidRating: an operator's request to rate an order by hand names rates that do not fit
+	// the order (a 400 whose message says what).
+	ErrInvalidRating = errors.New("invalid order rating request")
+	// ErrOrderNotCompleted: the stored order is not in state completed (a 409): only a completed
+	// order is rated, as only evt.order.management.completed triggers the consumer.
+	ErrOrderNotCompleted = errors.New("the order is not completed")
+	// ErrOrderRated: the order has charges already (a 409): an order is rated once.
+	ErrOrderRated = errors.New("the order is rated already")
+	// ErrOrdersDisabled: Rating has no Order Management to read the order from (a 501).
+	ErrOrdersDisabled = errors.New("rating an order by hand is not configured")
+	// ErrOrdersUnavailable: Order Management could not give the order (a 502).
+	ErrOrdersUnavailable = errors.New("order unavailable")
 	// ErrNoAccount: Account Payment has no billing account of the customer.
 	ErrNoAccount = errors.New("no billing account")
 	// ErrAccountUnavailable: Account Payment could not say which account the customer has.
@@ -301,4 +313,71 @@ func roundHalfAway(r *big.Rat) int64 {
 
 func invalid(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", ErrInvalidEvent, fmt.Sprintf(format, args...))
+}
+
+// WithTaxRates returns the order's items with the VAT rate of the recurring itemPrice entries the
+// operator named. It is how an order that carries no rate (an order of a quote accepted before the
+// quote kept Pricing's rate, gap-025-rating-quote-order-tax-rate) is rated by hand: the rates are
+// the operator's reading of the catalog's tax category of each offering, never a default.
+//
+// rates is keyed by item key (the item's id, or "#<position>" for one without). A rate fills an
+// entry that has none; an entry that carries a rate keeps it, and naming one is refused, as is a
+// key that matches no item, an item without a recurring entry or an invalid rate (a fraction from 0
+// to 1). Everything else in the items is passed on unchanged.
+func WithTaxRates(items json.RawMessage, rates map[string]json.Number) (json.RawMessage, error) {
+	var list []map[string]json.RawMessage
+	if len(items) > 0 {
+		if err := json.Unmarshal(items, &list); err != nil {
+			return nil, fmt.Errorf("%w: items are not a list of objects", ErrInvalidRating)
+		}
+	}
+	used := map[string]bool{}
+	for i, it := range list {
+		var id string
+		// A missing or non-string id is keyed by position, as Rate does.
+		_ = json.Unmarshal(it["id"], &id)
+		key := id
+		if key == "" {
+			key = "#" + strconv.Itoa(i)
+		}
+		rate, named := rates[key]
+		if !named {
+			continue
+		}
+		used[key] = true
+		if _, err := rateOf(rate, key); err != nil {
+			return nil, fmt.Errorf("%w: item %q has an invalid taxRate", ErrInvalidRating, key)
+		}
+		var prices []map[string]json.RawMessage
+		_ = json.Unmarshal(it["itemPrice"], &prices)
+		filled := false
+		for _, p := range prices {
+			var typ string
+			_ = json.Unmarshal(p["priceType"], &typ)
+			if !strings.EqualFold(typ, TypeRecurring) {
+				continue
+			}
+			if r, has := p["taxRate"]; has && string(r) != "null" {
+				return nil, fmt.Errorf("%w: the recurring price of item %q has a taxRate already", ErrInvalidRating, key)
+			}
+			p["taxRate"] = json.RawMessage(rate.String())
+			filled = true
+		}
+		if !filled {
+			return nil, fmt.Errorf("%w: item %q has no recurring price", ErrInvalidRating, key)
+		}
+		// prices was decoded from it["itemPrice"] into maps: write them back.
+		raw, _ := json.Marshal(prices)
+		it["itemPrice"] = raw
+	}
+	for key := range rates {
+		if !used[key] {
+			return nil, fmt.Errorf("%w: no item %q in the order", ErrInvalidRating, key)
+		}
+	}
+	if len(rates) == 0 {
+		return nil, fmt.Errorf("%w: taxRates names no item", ErrInvalidRating)
+	}
+	out, _ := json.Marshal(list)
+	return out, nil
 }

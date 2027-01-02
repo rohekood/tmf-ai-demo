@@ -2,5 +2,5 @@ apiVersion: v2
 name: service-inventory
 description: Service Inventory (TMF638), records the services a completed service order created, terminates them on a cancelled product order, and serves them over a read-only REST API
 type: application
-version: 0.1.0
+version: 0.1.1
 appVersion: "latest"

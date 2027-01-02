@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from gap-025-assurance-resume-failed-service-order-followups review",
+  "description": "Non-blocking findings from the review of PR #1258 (https://github.com/rohekood/tmf-ai-demo/pull/1258) of gap-025-assurance-resume-failed-service-order-followups.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/service-ordering, scripts/rabbitmq/definitions.json",
+  "depends_on": [
+    "gap-025-assurance-resume-failed-service-order-followups"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/service-ordering/values.yaml (env comment near line 64) says the service reads no ERASURE_REF_KEY and consumes no erasure event; it requires ERASURE_REF_KEY outside dev/test/local (services/service-ordering/cmd/server/main.go erasure.LoadConsumerKeys) and consumes evt.customer.deleted (customer.events) from q.service-ordering.customer.erasure (SERVICE_ORDERING_ERASURE_QUEUE overrides it); correct the comment, list the queue, with chart and umbrella version bumps and scripts/check-helm-charts.sh",
+      "done": false
+    },
+    {
+      "step": "releases/charts/service-ordering/values.yaml: the q.service.ordering.assurance line added by #1258 is over 100 columns; re-wrap the comment",
+      "done": false
+    },
+    {
+      "step": "Chart version clash: #1254 and #1258 both claim umbrella 0.57.1; whichever merges second must rebase to the next patch and refresh Chart.lock",
+      "done": false
+    }
+  ]
+}

@@ -88,7 +88,13 @@ env:
   # cart calls it on every add. With networkPolicy.enabled=true also set
   # networkPolicy.egress.configurator.enabled=true (the egress is not derived from this value, so
   # an URL outside the release is not silently opened). env.extra must not set CART_CONFIGURATOR_URL
-  # while this is set (duplicate env name): the render fails.
+  # while this is set (duplicate env name): the render fails. In the tmf-platform umbrella, with the
+  # configurator this release renders and its networkPolicy on, the guard wants the configurator
+  # policy to admit the cart: product-configurator.networkPolicy.ingress.cartPods=true or any
+  # ingress.from peer. The guard does not check that an ingress.from peer is the cart (a cart in
+  # another namespace cannot be recognised), so with this chart's networkPolicy off an unrelated peer
+  # plus this url renders although the cart would be denied; with it on, the missing cart egress
+  # (networkPolicy.egress.configurator.enabled) is still refused.
   configuratorUrl: ""
   # SHOPPING_CART_OUTBOX_RETENTION: how long a PUBLISHED outbox row is kept before it is pruned (a Go
   # duration; service default 168h, 7 days). Rows that are not PUBLISHED are never pruned.
@@ -187,8 +193,9 @@ networkPolicy:
     # Empty `to` selects the product-configurator pods of the same release (chart name
     # product-configurator); use ipBlock or selectors if it runs elsewhere. Ports must match the
     # URL and the configurator Service's port (its service.port, default 8080). With the
-    # configurator's own policy on, it must also set networkPolicy.ingress.cartPods=true (the
-    # tmf-platform umbrella refuses the mismatch).
+    # configurator's own policy on, it must also admit the cart: networkPolicy.ingress.cartPods=true
+    # or any networkPolicy.ingress.from peer (the tmf-platform umbrella refuses the mismatch; it does
+    # not check that a from peer is the cart).
     configurator:
       enabled: false
       to: []

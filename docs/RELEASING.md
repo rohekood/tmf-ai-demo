@@ -7,10 +7,11 @@ release, and the container images that Kubernetes pulls.
 | Service | Workflow | Tag | Images (ghcr.io/rohekood/...) |
 |---|---|---|---|
 | self-service | `self-service-ci.yml` | `self-service-v<semver>` | `self-service:<tag>-bff`, `self-service:<tag>-ui` (also `latest-bff`, `latest-ui`) |
-| account-payment, agreement, appointment, assurance, billing-invoicing, credit-check, customer-engagement, customer-management, geo-address, mock-providers, order-decomposition, order-management, party-management, pocv, pricing, product-catalog-management, product-configurator, product-inventory, promotion, qualification, quote, rating, recommendation, resource-allocation, resource-inventory, service-activation, service-catalog, service-inventory, service-ordering, shopping-cart | `<name>-ci.yml` through `_service-ci-template.yml` | `<name>-v<semver>` | `<name>:<tag>` (also `latest`) |
+| account-payment, agreement, appointment, assurance, billing-invoicing, credit-check, customer-engagement, customer-management, geo-address, order-decomposition, order-management, party-management, pocv, pricing, product-catalog-management, product-configurator, product-inventory, promotion, qualification, quote, rating, recommendation, resource-allocation, resource-inventory, service-activation, service-catalog, service-inventory, service-ordering, shopping-cart | `<name>-ci.yml` through `_service-ci-template.yml` | `<name>-v<semver>` | `<name>:<tag>` (also `latest`) |
+| mock-providers (`mock-providers-ci.yml`) | two template jobs, `mock-gis` and `mock-billing` | `mock-gis-v<semver>`, `mock-billing-v<semver>` (no `mock-providers-v*` tag) | `mock-gis:<tag>`, `mock-billing:<tag>` (also `latest`) |
 
-Every Go service under `services/` has a workflow (the table above lists all 31 `*-ci.yml` files; self-service is the only
-non-template one). A new service needs its own `<name>-ci.yml`, copied from `shopping-cart-ci.yml` with the name
+Every Go service under `services/` has a workflow (the table above covers all 31 `*-ci.yml` files; self-service is the only
+non-template one, and `mock-providers-ci.yml` is one file that builds two images). A new service needs its own `<name>-ci.yml`, copied from `shopping-cart-ci.yml` with the name
 replaced (path filter `services/<name>/**` and `pkg/**`, `docker_context_path: .` because each Dockerfile copies
 `pkg/`); until it exists its chart cannot pull a published image. Images go only to `ghcr.io/rohekood/`, the one
 registry the cluster image allow-list accepts. Tests are not in these workflows: `ci.yml` plans and runs them for
@@ -58,6 +59,17 @@ npx -p semantic-release@24 semantic-release --dry-run --no-ci
 The dry run needs a git `origin` URL; delete the `github` plugin from `.releaserc.json` to avoid needing a token.
 Never push tags from a scratch clone.
 
+## Linting the workflows locally
+
+CI's `actionlint` job lints every file in `.github/workflows/`. Run the same check before pushing a workflow
+change; nothing needs installing (Go downloads and runs the pinned version):
+
+```sh
+go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -color
+```
+
+Keep the version equal to `ACTIONLINT_VERSION` in `.github/workflows/ci.yml`; bump both together.
+
 ## Open recommendation
 
 Requiring a conventional prefix in PR titles (a CI title lint) would make the minor/patch split meaningful.
@@ -79,9 +91,19 @@ For a service with no tag, a merge to `main` that touches `services/<name>/**` c
 cannot enable `quote` or `service-catalog` yet.
 
 A change to `pkg/**` matches the path filter of every one of the 31 workflows (all carry a `pkg/**` filter), so
-31 runs start at once. The monorepo plugin counts only commits that touch the service directory, so a
-`pkg/`-only change starts 31 runs but releases only self-service (see "What triggers a release"); the others end
+31 runs start at once; `mock-providers-ci.yml` is one of them and runs two image jobs (`mock-gis` and
+`mock-billing`; on a given event only one of each pair's read-only and write variants runs). The monorepo
+plugin counts only commits that touch the service directory, so a `pkg/`-only change starts 31 runs but
+releases only self-service (see "What triggers a release"); the others end
 without building an image.
+
+`mock-providers` is not a service and has no `services/mock-providers/`. `mock-providers-ci.yml` calls the template
+twice: `mock-gis` (`service_path` `services/qualification/cmd/mock-gis`, built from `services/qualification/Dockerfile`)
+and `mock-billing` (`services/pocv/cmd/mock-billing`, `services/pocv/Dockerfile`), each with `CMD_PATH` pointing at
+the mock binary. Both already have tags (`mock-gis-v1.0.0`, `mock-billing-v1.0.0`), so the untagged-service steps
+below do not apply. Because the monorepo plugin counts only commits under the `service_path` (the `cmd/mock-*/`
+directory), a change to the Dockerfile, `go.mod`/`go.sum` or `pkg/**` runs the workflow but releases nothing; force a
+patch release with `workflow_dispatch` on `main` (see `releases/README.md`).
 
 To cut the first release of a service (owner action; tags and releases are never created by hand or by agents),
 pick one path:

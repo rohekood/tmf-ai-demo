@@ -1,0 +1,42 @@
+{
+  "title": "Follow-ups from resource-allocation-concurrent-allocate-deadlock-followups review",
+  "description": "Non-blocking findings from the review of PR #1313 (https://github.com/rohekood/tmf-ai-demo/pull/1313), task resource-allocation-concurrent-allocate-deadlock-followups.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/resource-allocation",
+  "depends_on": [
+    "resource-allocation-concurrent-allocate-deadlock-followups"
+  ],
+  "checklist": [
+    {
+      "step": "allocation_repo_test.go TestAllocate_ARoundThatTakesNothingFreesItsRowLocksBeforeItWaits: the probe:lock and probe:nowait:row gorm callbacks are never removed (they are scoped only because newDB gives each test its own *gorm.DB); add t.Cleanup with db.Callback().Row().Remove(...) so a later reuse of the db cannot inherit them, and keep probeErr from the first probe only (later probes overwrite it)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T06:45:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Prove the cleanup by asserting, after a subtest that runs the body, that db.Callback().Row().Get returns nil for both probes.",
+      "rationale": "A later test cannot observe leftover hooks because newDB gives every test its own gorm.DB, so the cross-test demonstration is impossible. Instead the callback chain of the same db is checked after the subtest ends; verified the test fails ('the lock hook was removed') when the Remove of probe:lock is commented out. Rejected: reusing one db across two tests (would change shared test infrastructure)."
+    }
+  ],
+  "git": {
+    "branch": "task/resource-allocation-concurrent-allocate-deadlock-followups-followups",
+    "pr_number": 1347,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1347",
+    "pushed_at": "2027-01-02T06:45:32Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T06:48:48Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1347",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Test-only. Race tests pass locally, coverage gate 100%, golangci-lint 0 issues. Mutations: dropping either Remove fails the parent assertion; dropping the ROLLBACK TO SAVEPOINT in round() (the #1313 deadlock regression) still fails the subtest ('the waiter still held row locks while it waited'). probeErr is now set by the first probe only, as intended. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T06:51:50Z",
+    "verdict": "merge",
+    "notes": "Rebased onto origin/main. Skimmed diff (t.Cleanup removing both probes, probeErr only in first probe, subtest + parent nil assertions). Mutation: dropping Remove(probe:lock) fails the parent assertion. Re-ran race tests on repository pkg (pass), coverage gate 100%, golangci-lint 0 issues, board validator clean."
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "title": "Raise the billing periodic bill run items on the tmf-gitops board",
+  "description": "gap-025-invoicing-periodic-run adds the periodic bill run to billing-invoicing (chart 0.6.0, umbrella 0.59.0): env.billCycle.enabled (BILL_CYCLE_ENABLED, default false), env.billCycle.day (BILL_CYCLE_DAY, 1 to 28, default 1) and env.billCycle.interval (BILL_CYCLE_INTERVAL, default 1h). Deploying the setting is configuration in tmf-gitops, which this board must not edit. The cycle stays off until the owner answers gap-025-invoicing-cycle-day-decision.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-invoicing-periodic-run"
+  ],
+  "checklist": [
+    {
+      "step": "Open a PR on the tmf-gitops board adding a task: bump billing-invoicing to chart 0.6.0 (umbrella 0.59.0) and leave billing-invoicing.env.billCycle.enabled false; the migration 000013 (bill_cycle_runs, additive) runs at start",
+      "done": false
+    },
+    {
+      "step": "Same task: once gap-025-invoicing-cycle-day-decision is answered, set env.billCycle.day and env.billCycle.enabled=true for the environment; the image that runs the cycle also has BILL_COLLECTION_ENABLED decided (a bill made before the customer's consent is not charged automatically)",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

@@ -1,0 +1,14 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-credit-check-followups-followups-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #1358 (task real-gdpr-erasure-credit-check-followups-followups-followups-followups-followups-followups).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/customer-management",
+  "depends_on": ["real-gdpr-erasure-credit-check-followups-followups-followups-followups-followups-followups"],
+  "checklist": [
+    {
+      "step": "services/customer-management: one coverage-gate run under heavy host load ended with 'Coverage gate FAILED' for the tests step while the identical rerun passed at 100%; the failing test was not identified. Re-run the customer-management suite under -race a few times, find the intermittent test (likely a load-sensitive timeout or ordering issue) and make it deterministic",
+      "done": false
+    }
+  ]
+}
