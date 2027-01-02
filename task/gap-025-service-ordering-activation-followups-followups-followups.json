@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-service-ordering-activation-followups-followups review",
   "description": "Non-blocking findings from the review of PR #1036 (https://github.com/rohekood/tmf-ai-demo/pull/1036), parent task gap-025-service-ordering-activation-followups-followups. The migration lock_timeout and the real-Postgres row-lock test from the same review were done in that PR's rework round 1.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/service-ordering",
   "depends_on": [
@@ -66,13 +66,11 @@
   "review": {
     "reviewed_at": "2027-01-02T02:51:24Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1298",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Ran service-activation usecase and service-ordering publisher tests with -race, coverage gate 100% for both modules, golangci-lint clean for both, shellcheck clean on the new and changed scripts, lossy-marker and ci-plan self-tests pass, real-tree check passes (265 down files, baseline 148 entries, all still needed). Mutation: removing the PublishDeactivationResult call on the final path fails 3 tests. Re-announce is safe: the only consumer (service-ordering compensationResult) ignores a result for a settled compensation. No cross-task checklist edit (decision appended only). Non-blocking findings tracked in gap-025-service-ordering-activation-followups-followups-followups-followups. GitHub CI jobs beyond CodeQL had not started when reviewed; local gates were run instead."
+    "verdict": "needs_work",
+    "comments": [
+      "Blocking (pr-decision 2027-01-02): after the rebase, scripts/check-migration-lossy-marker.sh fails on the real tree: services/customer-engagement/internal/adapter/repository/migrations/000010_message_claimed_at.down.sql (added on main by #1275, after this PR's guard was written) has 'SET LOCAL lock_timeout' on line 1 and the '-- LOSSY:' marker on line 2, and it is not in scripts/migration-lossy-baseline.txt. The scripts job runs the guard (ci.yml, and ci-plan now triggers on *.down.sql), so CI would fail and main would go red on merge. Fix: either let the guard accept the marker after a leading SET LOCAL lock_timeout line (with a self-test case, and check docs/architecture/MIGRATIONS.md s.4 wording), or move the marker in 000010 to line 1; then re-run scripts/check-migration-lossy-marker.sh and its self-test on the rebased tree."
+    ],
+    "notes": "Ran service-activation usecase and service-ordering publisher tests with -race, coverage gate 100% for both modules, golangci-lint clean for both, shellcheck clean on the new and changed scripts, lossy-marker and ci-plan self-tests pass, real-tree check passes (265 down files, baseline 148 entries, all still needed). Mutation: removing the PublishDeactivationResult call on the final path fails 3 tests. Re-announce is safe: the only consumer (service-ordering compensationResult) ignores a result for a settled compensation. No cross-task checklist edit (decision appended only). Non-blocking findings tracked in gap-025-service-ordering-activation-followups-followups-followups-followups. GitHub CI jobs beyond CodeQL had not started when reviewed; local gates were run instead. OVERRIDDEN by pr-decision: the accept predates the rebase onto main; on the rebased tree the new lossy-marker guard fails on main's 000010 down file (see comments). Other re-run checks passed: ci-plan, ci-summary, citation guard (248), service-activation tests -race."
   },
-  "pr_decision": {
-    "confirmed_at": "2027-01-02T02:58:03Z",
-    "verdict": "merge",
-    "notes": "Re-ran service-activation full module tests and service-ordering handler/publisher/usecase tests (-race -p 1 -count=1) all pass; coverage gate 100% for both modules; golangci-lint 0 issues both; shellcheck clean on new/changed scripts; lossy-marker and ci-plan self-tests pass, real-tree check OK; ci.yml and ci-plan wiring read. Read service-ordering ApplyActivationResult/lateResult/compensationResult: a repeated deactivation result is a same-state redelivery (ignored) on the delete-order path and a settled compensation is ignored, so the re-announce is safe. Board validator clean; only a decision appended to the other task."
-  }
+  "stage": "needs_work"
 }
