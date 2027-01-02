@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-invoicing-chart review",
   "description": "Findings from the review of PR #837 (https://github.com/rohekood/tmf-ai-demo/pull/837), parent task gap-025-invoicing-chart. The first item moves the broker egress step out of the other task's checklist, where the PR wrongly put it (never edit another task's checklist).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "releases/charts, tmf-gitops (separate repository)",
   "depends_on": [
@@ -10,17 +10,25 @@
   "checklist": [
     {
       "step": "The billing-invoicing chart's NetworkPolicy gets an egress rule to the broker (networkPolicy.egress.rabbitmq, ports 5672 and 5671, as in the other charts) next to the Postgres, rating and JWKS ones; the values and the docs/KUBERNETES.md row for billing-invoicing mention it (replacing the 'until then networkPolicy.egress.extra' text); scripts/check-helm-charts.sh covers it. Do it with gap-025-invoicing-chart-broker (which wires RABBITMQ_URL)",
-      "done": false
+      "done": true
     },
     {
       "step": "scripts/check-helm-charts.sh: the negative umbrella guard tests (billing-invoicing without settings, without authAudience, authIssuerUrl, ratingUrl) only check that helm template fails, so any other render error passes them. Capture stderr and assert each message names the missing setting",
-      "done": false
+      "done": true
     },
     {
       "step": "networkPolicy.egress.rating.ports defaults to 8080 independently of env.ratingUrl: when gap-025-rating-chart exists, pin egress.rating.to to the rating pods and derive or cross-check the port, and when gap-025-invoicing-rating-client-token adds RATING_CLIENT_ID/RATING_CLIENT_SECRET, wire them as first-class env values (secretKeyRef for the secret) rather than env.extra, plus the issuer egress that token fetch needs (already covered by 443)",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T00:51:27Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 (broker egress) was already on main: the billing-invoicing NetworkPolicy has networkPolicy.egress.rabbitmq (5672/5671), docs/KUBERNETES.md lists it and scripts/check-helm-charts.sh asserts ports 5672 and 5671 (landed with gap-025-invoicing-chart-broker); ticked on that evidence. Item 3's RATING_CLIENT_ID/SECRET first-class env (env.rating.*, secretKeyRef) already landed with gap-025-invoicing-rating-client-token; the rating chart exists. Here: added networkPolicy.egress.rating.ratingPods (opt-in, pins to app.kubernetes.io/name=rating of the same release, like rating's ingress.billingPods) and a render failure when the port in env.ratingUrl is not in egress.rating.ports.",
+      "rationale": "Default stays off and `to` still merges in, so existing releases render unchanged. Rejected pinning by default: the chart cannot know the rating release name or that rating is deployed in the same release outside the umbrella. Rejected deriving ports from ratingUrl: a URL without a port (default 80/443) would silently widen or break the rule; a cross-check fails loudly instead. Chart bump billing-invoicing 0.5.0 to 0.6.0 (new value, minor), umbrella 0.57.0 to 0.63.0 (next free version; open PRs claim 0.57.1 to 0.62.0), Chart.lock refreshed from a temp copy. Item 2: the umbrella negative tests now capture stderr and assert the refusal names the setting; doing so exposed that the 'without env.ratingUrl' test was vacuous (it failed on the missing rating.tokenUrl guard first), so its arguments now supply everything else."
+    }
+  ],
+  "stage": "implementing"
 }

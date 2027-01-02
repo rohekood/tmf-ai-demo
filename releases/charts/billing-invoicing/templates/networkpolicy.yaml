@@ -1,4 +1,11 @@
 {{- if .Values.networkPolicy.enabled }}
+{{- /* The egress port must match the port of env.ratingUrl: an explicit port in the URL that the rule does not list would be silently blocked. */ -}}
+{{- $ratingPort := regexFind ":[0-9]+" (regexReplaceAll "^[a-z]+://" (.Values.env.ratingUrl | default "") "") | trimPrefix ":" }}
+{{- $ratingPorts := list }}
+{{- range .Values.networkPolicy.egress.rating.ports }}{{ $ratingPorts = append $ratingPorts (int .) }}{{- end }}
+{{- if and $ratingPort (not (has (atoi $ratingPort) $ratingPorts)) }}
+{{- fail (printf "networkPolicy.egress.rating.ports %v does not include port %s of env.ratingUrl %q: the policy would block the bill run's rating reads" .Values.networkPolicy.egress.rating.ports $ratingPort .Values.env.ratingUrl) }}
+{{- end }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -51,9 +58,17 @@ spec:
         - protocol: TCP
           port: {{ . }}
         {{- end }}
-      {{- with .Values.networkPolicy.egress.rating.to }}
+      {{- if or .Values.networkPolicy.egress.rating.ratingPods .Values.networkPolicy.egress.rating.to }}
       to:
+        {{- if .Values.networkPolicy.egress.rating.ratingPods }}
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: rating
+              app.kubernetes.io/instance: {{ .Release.Name }}
+        {{- end }}
+        {{- with .Values.networkPolicy.egress.rating.to }}
         {{- toYaml . | nindent 8 }}
+        {{- end }}
       {{- end }}
     - ports:
         {{- range .Values.networkPolicy.egress.accountPayment.ports }}
