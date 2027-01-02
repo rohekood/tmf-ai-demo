@@ -1,0 +1,46 @@
+{
+  "title": "Outbox pruner: a shutdown mid-prune is a clean stop, not an ERROR log",
+  "description": "Why: CI flake on PR #1266: TestRun_CleanShutdownLogsNoCloseError in services/customer-management/cmd/server/main_integration_test.go:518 failed (job https://github.com/rohekood/tmf-ai-demo/actions/runs/53221255342/job/164834677400). The cause was the ERROR line \"pruning published outbox rows failed\", error \"context canceled\", logged by pkg/outbox/pruner.go:51 when the service shuts down mid-prune. The pruner must treat a cancelled parent context as a clean stop while real failures still log ERROR. Other pruners with the same pattern are listed in decisions; those in untagged services are follow-ups.",
+  "status": "inprogress",
+  "stage": "implementing",
+  "milestone": "M5",
+  "area": "pkg/outbox",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "The pruner treats a cancelled parent context as a clean stop: no ERROR log, at most DEBUG or INFO. Real failures still log ERROR.",
+      "done": true
+    },
+    {
+      "step": "A pkg/outbox unit test covers both cases, mutation-checked.",
+      "done": true
+    },
+    {
+      "step": "Other services that wrap the pruner or log their own prune errors are checked for the same pattern (grep) and listed. Change only what's needed, and only in tagged services plus pkg. Untagged services (order-management, product-inventory, geo-address, promotion, order-decomposition, service-catalog) become follow-up items, not edits.",
+      "done": true
+    },
+    {
+      "step": "pkg coverage gate at 100% (COVERAGE_MODULES=\"pkg\" scripts/coverage-gate.sh go); golangci-lint on pkg is clean.",
+      "done": true
+    },
+    {
+      "step": "The customer-management cmd/server test passes with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal -race -p 1 -count=3.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T02:17:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Fix pkg/outbox Pruner.Prune (covers every service that uses outbox.NewPruner: all tagged ones call it through runOutboxPruner) plus the one other pruner in customer-management, privacy.Service.LedgerPruner (\"erasure ledger prune failed\"), which logs ERROR the same way on shutdown and runs in the very service whose test flaked. Use ctx.Err() != nil as the test, logging DEBUG in the pkg.",
+      "rationale": "Rejected: matching only errors.Is(err, context.Canceled), because a store may wrap the cancel as a driver error and a cancelled context is the reliable signal. Rejected: a new shared helper, for two call sites."
+    },
+    {
+      "timestamp": "2027-01-02T02:17:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Same-pattern ERROR-on-prune loggers found by grep and NOT changed here (left as follow-ups): tagged services quote (services/quote/internal/adapter/worker/cart_pruner.go:44), pricing (services/pricing/internal/adapter/worker/pending_cart_pruner.go:43), shopping-cart (services/shopping-cart/internal/adapter/worker/retention.go:53 and :62); untagged services qualification (RunEvery session prune), geo-address (usecase/prune.go RunEvery). Untagged services using outbox.NewPruner directly (order-management, order-decomposition, service-catalog) are fixed by the pkg change at their next build and need no edit.",
+      "rationale": "The task said to change only what is needed; none of these has flaked, and each needs its own module tests and coverage gate. Recorded as the follow-up task outbox-prune-shutdown-logs-error-followups."
+    }
+  ],
+  "questions": []
+}

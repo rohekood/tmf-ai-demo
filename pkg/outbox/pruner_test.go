@@ -86,6 +86,22 @@ func TestPruner_LogsAFailureAndStaysQuietWhenNothingWasRemoved(t *testing.T) {
 	assert.NotContains(t, logs.String(), "failed")
 }
 
+// A pass cut short because the service is shutting down (the context ended) is a clean stop, never an
+// ERROR line; a failure on a live context still is.
+func TestPruner_ACancelledContextIsACleanStopNotAnError(t *testing.T) {
+	logs := captureLogs(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	outbox.NewPruner(&fakeStore{err: context.Canceled}, time.Hour, time.Hour).Prune(ctx)
+	assert.NotContains(t, logs.String(), "level=ERROR")
+	assert.NotContains(t, logs.String(), "failed")
+
+	logs = captureLogs(t)
+	outbox.NewPruner(&fakeStore{err: context.Canceled}, time.Hour, time.Hour).Prune(context.Background())
+	assert.Contains(t, logs.String(), "level=ERROR")
+	assert.Contains(t, logs.String(), "pruning published outbox rows failed")
+}
+
 func TestPruner_StartPrunesAtOnceThenOnEveryTickUntilStopped(t *testing.T) {
 	store := &fakeStore{}
 	ctx, cancel := context.WithCancel(context.Background())

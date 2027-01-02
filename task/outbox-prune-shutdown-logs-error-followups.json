@@ -1,0 +1,22 @@
+{
+  "title": "Other prune loops log ERROR on shutdown mid-pass: quote, pricing, shopping-cart, qualification, geo-address",
+  "description": "Follow-up of outbox-prune-shutdown-logs-error. pkg/outbox and customer-management's erasure-ledger pruner now treat a cancelled context as a clean stop. These loops still log ERROR when the service shuts down mid-pass and could break a clean-shutdown test the same way: services/quote/internal/adapter/worker/cart_pruner.go, services/pricing/internal/adapter/worker/pending_cart_pruner.go, services/shopping-cart/internal/adapter/worker/retention.go (two lines), services/qualification/internal/usecase/prune_sessions.go RunEvery, services/geo-address/internal/usecase/prune.go RunEvery. Untagged services (geo-address) only get their own pass when they are tagged or the owner agrees.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services",
+  "depends_on": [
+    "outbox-prune-shutdown-logs-error"
+  ],
+  "checklist": [
+    {
+      "step": "quote, pricing, shopping-cart and qualification prune loops: a cancelled context is a clean stop (no ERROR), a real failure still logs ERROR, each with a mutation-checked test and the module coverage gate at 100%",
+      "done": false
+    },
+    {
+      "step": "geo-address RunEvery gets the same treatment (untagged service: only with the owner's agreement)",
+      "done": false
+    }
+  ],
+  "decisions": [],
+  "questions": []
+}

@@ -87,6 +87,9 @@ func (s *Service) LedgerPruner(ctx context.Context, retention, interval time.Dur
 		case <-ticker.C:
 			n, err := s.PruneLedger(ctx, retention)
 			if err != nil {
+				if ctx.Err() != nil {
+					return // shutting down mid-pass: a clean stop, not a failure
+				}
 				slog.Error("erasure ledger prune failed", "error", err)
 				continue
 			}
