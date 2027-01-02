@@ -25,5 +25,11 @@
       "decision": "Item 2: no change to the wfm.md citation; it already reads main.go:195 on main, where `uc := usecase.New` sits, and scripts/check-external-doc-citations.sh passes (248 citations). The citation stays line-based.",
       "rationale": "The guard requires file:line citations and already checks the identifier `New` occurs on the cited line, so drift fails CI instead of going unnoticed. Rejected: an anchor without a line number, which the guard does not accept."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-appointment-followups-followups-followups-followups",
+    "pr_number": 1354,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1354",
+    "pushed_at": "2027-01-02T07:23:45Z"
+  }
 }
