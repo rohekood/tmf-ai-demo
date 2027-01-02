@@ -4,7 +4,7 @@ import './ordering.css';
 import { ButtonLink } from '../../components/button/Button';
 import { formatMoney } from '../../lib/format';
 import { useOrder } from './api';
-import { ItemFee, OneTimeFee, TaxBreakdown } from './cartTotals';
+import { ItemFee, ItemTaxRate, OneTimeFee, TaxBreakdown } from './cartTotals';
 import InstallationStep from './InstallationStep';
 import CancelOrderSection from './CancelOrderSection';
 import { canOfferCancel } from './orderCancellable';
@@ -60,6 +60,7 @@ export default function OrderConfirmationPage() {
                                 <span>{item.name || item.offeringId} (x{item.quantity})</span>
                                 <span>{formatMoney(item.price, item.currency)}</span>
                             </div>
+                            <ItemTaxRate item={item} />
                             <ItemFee item={item} />
                         </div>
                     ))}

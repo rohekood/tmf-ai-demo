@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { ItemFee, OneTimeFee, PRICING_NOTICE_ID, PricingNotice, TaxBreakdown } from './cartTotals';
+import { ItemFee, ItemTaxRate, OneTimeFee, PRICING_NOTICE_ID, PricingNotice, TaxBreakdown } from './cartTotals';
 import { hasTax, isPricing } from './cartState';
 import type { Cart, CartItem } from './types';
 
@@ -99,6 +99,22 @@ describe('cartTotals', () => {
         ])('renders nothing for %s', (_n, cart) => {
             const { container } = render(<OneTimeFee cart={cart as Cart | null} />);
             expect(container).toBeEmptyDOMElement();
+        });
+    });
+
+    describe('ItemTaxRate', () => {
+        const item: CartItem = { id: 'i', offeringId: 'o', quantity: 1, price: 49.95, currency: 'EUR' };
+
+        it('shows the line rate as returned, e.g. a reduced rate', () => {
+            render(<ItemTaxRate item={{ ...item, taxRate: 0.09 }} />);
+            expect(screen.getByTestId('item-taxrate')).toHaveTextContent('incl. 9% VAT');
+        });
+
+        it('renders nothing when the rate is unknown or zero, never 0%', () => {
+            const unknown = render(<ItemTaxRate item={item} />);
+            expect(unknown.container).toBeEmptyDOMElement();
+            const zero = render(<ItemTaxRate item={{ ...item, taxRate: 0 }} />);
+            expect(zero.container).toBeEmptyDOMElement();
         });
     });
 

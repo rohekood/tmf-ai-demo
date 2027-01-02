@@ -1,7 +1,7 @@
 {
   "title": "Show the per-line VAT rate in the self-service cart (follow-up of gap-023-vat-rate-overrides-followups)",
   "description": "Split from gap-023-vat-rate-overrides-followups item 2. The cart already carries each line's VAT rate (items[].itemPrice[recurring].taxRate, and oneTime.taxRate for a fee) and Pricing answers mixed-rate carts (a reduced and a standard offering), but the self-service cart shows only the effective total rate (cartTotals.tsx TaxBreakdown). Show the line's rate where a line's price is displayed, and keep the total's rate as the informational effective one (taxAmount authoritative). Deferred from the parent because services/self-service was being changed by another worker when it was done.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/self-service",
   "depends_on": [
@@ -10,15 +10,15 @@
   "checklist": [
     {
       "step": "Cart, order and quote carry and show the per-line taxRate (or the decision to keep one effective rate is recorded)",
-      "done": false
+      "done": true
     },
     {
       "step": "The cart line shows its own VAT rate (itemPrice recurring taxRate; nothing when the rate is unknown, never 0%), with tests for a mixed-rate cart and an unknown rate",
-      "done": false
+      "done": true
     },
     {
       "step": "UI coverage stays at 100% (scripts/coverage-gate.sh ui), lint and tsc pass, and a smoke screenshot of a cart with two rates is looked at",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
@@ -28,6 +28,13 @@
       "recorded_by": "task-worker",
       "decision": "Carries the parent item 2 verbatim as its first checklist item, unticked; the two following items are the verifiable parts of its cart display.",
       "rationale": "Review round 1 of the parent PR asked for the hand-off target to carry the original text verbatim."
+    },
+    {
+      "timestamp": "2027-01-02T04:15:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Carry the per-line taxRate (itemPrice recurring entry) on CartItem and show it as 'incl. N% VAT' under the line price on the cart, checkout summary and order confirmation; the cart total keeps the effective rate in 'Tax (N%)' with taxAmount authoritative. An unknown or zero rate shows nothing, never 0%. The self-service UI has no quote screen, so nothing to change there.",
+      "rationale": "TMF622/TMF678 carry tax per price line (itemPrice/orderTotalPrice taxRate), so the line rate is the source of truth for a mixed-rate cart. Rejected: computing a rate from net/tax amounts (would invent rounding artefacts) and showing 0% for unknown (misleading). Rates are displayed exactly as the API returns them."
     }
-  ]
+  ],
+  "stage": "implementing"
 }
