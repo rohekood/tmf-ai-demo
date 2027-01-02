@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-gdpr-erasure-audit-redact-index-qualification review",
   "description": "Non-blocking findings from the review of task real-gdpr-erasure-audit-redact-index-qualification (PR #1174).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/qualification",
   "depends_on": [
@@ -13,11 +13,17 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/real-gdpr-erasure-audit-redact-index-qualification-followups",
     "pr_number": 1330,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1330",
     "pushed_at": "2027-01-02T05:38:27Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T05:42:11Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1330",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Test-only. Reproduced both mutations on 000015 line 62 (drop new_data predicate; drop user_name predicate): each fails the strengthened test; reverted. Assertions check redaction, staff user_name kept, actor pseudonymised, statement text nulled, other customer's data kept. Postgres package green with -race -p 1 -count=1; golangci-lint 0 issues; gofmt/vet clean; board validator clean. No non-blocking findings."
   }
 }
