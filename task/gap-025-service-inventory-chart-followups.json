@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-service-inventory-chart review",
   "description": "Non-blocking findings from the review of PR #858 (https://github.com/rohekood/tmf-ai-demo/pull/858) of gap-025-service-inventory-chart.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "releases/charts, task board",
   "depends_on": [
@@ -14,9 +14,23 @@
     },
     {
       "step": "releases/charts/service-inventory/values.yaml: the networkPolicy.ingress.from comment line ('List a caller (a BFF, an operator tool, ...) here as NetworkPolicyPeer items; they reach service.port. With `from` empty') is one over-long line; re-wrap it like the surrounding comments.",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T02:04:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 (tick and close gap-025-service-inventory-api-auth-chart-env) left unticked and that task untouched; the orchestrator must close it.",
+      "rationale": "The item itself says only that task's owner/orchestrator edits it, and the worker rules forbid editing another task's checklist or moving its file. Rejected: ticking it and git mv to done/ from this PR. I did verify its claims on main: AUTH_ISSUER_URL/AUTH_AUDIENCE are in the chart values (env.authIssuerUrl/authAudience), and helm lint --strict and scripts/check-helm-charts.sh pass."
+    },
+    {
+      "timestamp": "2027-01-02T02:04:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Bumped the service-inventory chart 0.1.0 -> 0.1.1 and the umbrella 0.58.0 -> 0.67.1 (patch), Chart.lock refreshed from a temp copy.",
+      "rationale": "The change is a comment-only re-wrap in values.yaml, so a patch step per docs/KUBERNETES.md section 6; 0.67.1 as directed by the orchestrator. Rejected: a minor bump (no new values or templates). PR #1289 also edits the umbrella Chart.yaml and guards.yaml; this PR does not touch guards.yaml and the Chart.yaml version line is the only umbrella edit, so the later merger rebases."
+    }
+  ],
+  "stage": "implementing"
 }
