@@ -32,11 +32,24 @@
       "rationale": "CLAUDE.md board rules forbid editing another task's checklist and make decisions append-only on every task; they do not list the description as editable, so it is left unchanged. A decisions entry is allowed and is read with the task when it starts. Rejected: a 'MOVED to' hand-off (not wanted) and editing the description. The item is ticked on the understanding that the note exists in that task's decisions, not its description."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-025-rating-api-auth-followups",
     "pr_number": 1366,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1366",
     "pushed_at": "2027-01-02T07:53:20Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T07:54:26Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1366",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Drop the edit to task/gap-025-invoicing-periodic-run.json. PR #1248 (open, mergeable) moves that task to task/done/ closed, so this PR's appended decision modify/delete-conflicts with it whichever lands second, and the note is moot: #1248 already builds the cycle on the same ratingclient.Client with renewing(ratingTokens) from RATING_CLIENT_*, no second credential. Record instead, on this follow-up task, a decision that item 2 is satisfied by #1248 (cite services/billing-invoicing/cmd/server/main.go on that branch), and leave the periodic-run file untouched.",
+        "file": "task/gap-025-invoicing-periodic-run.json",
+        "line": 24
+      }
+    ],
+    "notes": "Item 1 verified: tokenrefresh.Do drops the token on a 401 and retries once; ratingclient.page uses it; main.go wires renewing(ratingTokens). Mutation (retry disabled in Do) failed ratingclient TestCharges_A401Drops... and 4 tokenrefresh tests; reverted. pkg/apiauth still has no invalidate. Board validator passes. Board-only PR, no code changed."
   }
 }
