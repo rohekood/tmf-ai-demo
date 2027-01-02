@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-customer-engagement-chart review",
   "description": "Non-blocking findings from the review of gap-025-customer-engagement-chart (PR https://github.com/rohekood/tmf-ai-demo/pull/833).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "releases/charts, tmf-gitops (separate repository)",
   "depends_on": [
@@ -10,15 +10,36 @@
   "checklist": [
     {
       "step": "pkg/rabbitmq's consumer honours RABBITMQ_PASSIVE_DECLARE=true (releases/README.md s. on broker topology, account-payment values comment) and customer-engagement declares two queues with dead-letter arguments that gitops provisions; neither the chart's values.yaml (env.extra hint) nor the raise-gitops-customer-engagement-chart-items task mentions it. Add the hint to values.yaml and a checklist note to the gitops item: set RABBITMQ_PASSIVE_DECLARE=true once the topology is rolled out first",
-      "done": false
+      "done": true
     },
     {
       "step": "raise-gitops-customer-engagement-chart-items says the database 'and its role (as in scripts/db-init.sql)', but db-init.sql only has CREATE DATABASE tmf_customer_engagement_db and no per-service role; reword (database only, or name the role the gitops cluster uses)",
-      "done": false
+      "done": true
     },
     {
       "step": "gap-025-customer-engagement-chart checklist/gitops item says 'six bindings' for the two queues; definitions.json has six queue bindings plus the two dlx bindings counted separately, which reads ambiguously: state 'five order + one billing + two dead-letter bindings' once in the gitops task",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T00:59:04Z",
+      "recorded_by": "task-worker",
+      "decision": "Chart bump: customer-engagement 0.1.0 -> 0.1.1 (comment-only values change, patch) and umbrella 0.57.0 -> 0.57.4, the next free patch (open PR branches claim 0.57.1-0.57.3 and 0.58.0-0.63.0). Other open PRs bump customer-engagement to 0.2.0; the later merger rebases.",
+      "rationale": "docs/KUBERNETES.md s.6: comment-only is a patch and the umbrella bumps by the same step. Chart.lock refreshed from a temp copy. Rejected a minor bump: no key, template or default changes."
+    },
+    {
+      "timestamp": "2027-01-02T00:59:04Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 1-3 delivered without touching other tasks' checklists: the corrections are append-only decisions on raise-gitops-customer-engagement-chart-items and gap-025-customer-engagement-chart (both closed, in task/done/).",
+      "rationale": "Board rule: never edit another task's checklist."
+    },
+    {
+      "timestamp": "2027-01-02T04:04:33Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-bumped the umbrella to 0.58.5 after rebasing onto main (0.58.1 after #1254); Chart.lock regenerated from a temp copy so customer-engagement pins 0.1.1.",
+      "rationale": "Assigned version for the rebase batch; main's lock still pinned customer-engagement 0.1.0, so the lock had to be refreshed."
     }
   ]
 }
