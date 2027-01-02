@@ -35,7 +35,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T05:37:29Z",
@@ -79,5 +79,11 @@
       "decision": "The assurance rows of docs/architecture/PERSONAL_DATA.md (3.12 trouble_tickets and the section 5 status table) were edited, two lines only, although the file is in use by other tasks.",
       "rationale": "The checklist requires updating the assurance rows in the same PR; the edits are confined to those two table rows, which no other task edits (the order_slas row is the order SLA tasks'), so a merge conflict is unlikely."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-assurance",
+    "pr_number": 1329,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1329",
+    "pushed_at": "2027-01-02T05:38:02Z"
+  }
 }
