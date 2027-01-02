@@ -25,5 +25,11 @@
       "decision": "Extracted the closures into runPostgres/runRabbitMQ and tested them with a cancelled context; documented the leak analysis on startContainer rather than adding a lint rule.",
       "rationale": "In testcontainers-go v0.45.0 Run returns the created container with the error once creation happened (so Terminate reaps it), but a nil container if the deadline fires inside the Docker create call itself; only Ryuk reaps that window. Rejected a lint guard against ctx shadowing: the behavioural test catches it more directly."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/billing-dlq-test-isolation-flake-followups-followups-followups-followups-followups",
+    "pr_number": 1364,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1364",
+    "pushed_at": "2027-01-02T07:44:40Z"
+  }
 }
