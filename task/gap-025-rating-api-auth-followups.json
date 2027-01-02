@@ -30,9 +30,15 @@
       "recorded_by": "task-worker",
       "decision": "Item 2: the note was recorded as an appended decisions entry on gap-025-invoicing-periodic-run, not as a description edit.",
       "rationale": "CLAUDE.md board rules forbid editing another task's checklist and make decisions append-only on every task; they do not list the description as editable, so it is left unchanged. A decisions entry is allowed and is read with the task when it starts. Rejected: a 'MOVED to' hand-off (not wanted) and editing the description. The item is ticked on the understanding that the note exists in that task's decisions, not its description."
+    },
+    {
+      "timestamp": "2027-01-02T07:55:14Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 is met by PR #1248 (branch task/gap-025-invoicing-periodic-run, still OPEN and not merged at the time of this decision). In that branch's services/billing-invoicing/cmd/server/main.go the periodic cycle worker (worker.NewCycleWorker(uc, cycle.interval)) runs on the same usecase built with ratingclient.New(ratingURL, ratingTimeout, renewing(ratingTokens)), where ratingTokens comes from ratingCredential(getEnv) reading RATING_CLIENT_ID/RATING_CLIENT_SECRET. There is no second credential and no unauthenticated path. Item 2 is ticked on the understanding that it holds once #1248 merges.",
+      "rationale": "Reviewer asked for this instead of editing task/gap-025-invoicing-periodic-run.json, which #1248 moves to done/ and would conflict with. The earlier decision entry (note appended on the periodic-run task) is superseded and that file is reverted to origin/main. Rejected: leaving item 2 unticked (the behaviour exists on the #1248 branch) and editing the periodic-run file again."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-rating-api-auth-followups",
     "pr_number": 1366,

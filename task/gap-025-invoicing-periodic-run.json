@@ -22,12 +22,5 @@
     }
   ],
   "questions": [],
-  "decisions": [
-    {
-      "timestamp": "2027-01-02T07:52:50Z",
-      "recorded_by": "task-worker",
-      "decision": "Requirement from gap-025-rating-api-auth-followups: the periodic run (scheduler) must read Rating through the same ratingclient.Client, built with the RATING_CLIENT_* credential (renewing token source that drops a token on a 401 and retries once), and must not add a second credential or any unauthenticated path to Rating.",
-      "rationale": "Rating's charge API answers bearer tokens only (gap-025-rating-api-auth); one credential keeps rotation and revocation in one place. Recorded as a decision because another task's description cannot be edited."
-    }
-  ]
+  "decisions": []
 }
