@@ -67,12 +67,14 @@ const (
 	assuranceExchange = "ex.domain.assurance"
 	assuranceQueue    = "q.service.ordering.assurance"
 	// customerExchange is where Customer Management publishes evt.customer.deleted, and
-	// defaultErasureQueue the service's own durable queue for it (a queue per service, so one
+	// the erasure queue the service's own durable queue for it (a queue per service, so one
 	// service's failure never blocks another's erasure; docs/architecture/PERSONAL_DATA.md 4.3),
-	// provisioned in scripts/rabbitmq/definitions.json; SERVICE_ORDERING_ERASURE_QUEUE overrides the name.
-	customerExchange    = "customer.events"
-	evtCustomerDeleted  = "evt.customer.deleted"
-	defaultErasureQueue = "q.service-ordering.customer.erasure"
+	// provisioned in scripts/rabbitmq/definitions.json, normally q.service-ordering.customer.erasure.
+	// The consumer is off while SERVICE_ORDERING_ERASURE_QUEUE is unset: the broker declares queues
+	// passively (RABBITMQ_PASSIVE_DECLARE=true), so an image that consumed a queue the topology
+	// does not have yet would not start. The deployment sets the variable once the queue exists.
+	customerExchange   = "customer.events"
+	evtCustomerDeleted = "evt.customer.deleted"
 )
 
 // Seams for tests: the process exit, the migration run, the broker dial and consumer constructor,
@@ -201,10 +203,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if err != nil {
 		return err
 	}
-	erasureQueue := defaultErasureQueue
-	if q := getEnv("SERVICE_ORDERING_ERASURE_QUEUE"); q != "" {
-		erasureQueue = q
-	}
+	erasureQueue := getEnv("SERVICE_ORDERING_ERASURE_QUEUE") // "" = the consumer is off
 	tm := repository.NewTransactionManager(db)
 	erasureRepo := repository.NewErasureRepo(db, erasureKeys, retention)
 	uc := usecase.New(repository.NewRepo(db), tm, publisher.NewOutboxPublisher(),
@@ -288,28 +287,32 @@ func run(ctx context.Context, getEnv func(string) string) error {
 			_ = c.Close()
 			return nil, fmt.Errorf("failed to subscribe %s to %s: %w", assuranceQueue, domain.EvtTroubleTicketResolved, err)
 		}
-		erasures, err := newConsumerFunc(conn, customerExchange, erasureQueue, rabbitmq.WithMessageTimeout(30*time.Second))
-		if err != nil {
-			_ = tickets.Close()
-			_ = cancels.Close()
-			_ = results.Close()
-			_ = answers.Close()
-			_ = c.Close()
-			return nil, fmt.Errorf("failed to create consumer %s: %w", erasureQueue, err)
-		}
-		// evt.customer.deleted: anonymise the customer's service orders, redact the audit rows, scrub
-		// the outbox rows and queue the confirmation (PERSONAL_DATA.md 4).
-		if err := erasures.Subscribe(evtCustomerDeleted, erasure.Handler(eraser.EraseCustomer)); err != nil {
-			_ = erasures.Close()
-			_ = tickets.Close()
-			_ = cancels.Close()
-			_ = results.Close()
-			_ = answers.Close()
-			_ = c.Close()
-			return nil, fmt.Errorf("failed to subscribe %s to %s: %w", erasureQueue, evtCustomerDeleted, err)
+		closeErasures := func() {}
+		if erasureQueue != "" {
+			erasures, err := newConsumerFunc(conn, customerExchange, erasureQueue, rabbitmq.WithMessageTimeout(30*time.Second))
+			if err != nil {
+				_ = tickets.Close()
+				_ = cancels.Close()
+				_ = results.Close()
+				_ = answers.Close()
+				_ = c.Close()
+				return nil, fmt.Errorf("failed to create consumer %s: %w", erasureQueue, err)
+			}
+			// evt.customer.deleted: anonymise the customer's service orders, redact the audit rows, scrub
+			// the outbox rows and queue the confirmation (PERSONAL_DATA.md 4).
+			if err := erasures.Subscribe(evtCustomerDeleted, erasure.Handler(eraser.EraseCustomer)); err != nil {
+				_ = erasures.Close()
+				_ = tickets.Close()
+				_ = cancels.Close()
+				_ = results.Close()
+				_ = answers.Close()
+				_ = c.Close()
+				return nil, fmt.Errorf("failed to subscribe %s to %s: %w", erasureQueue, evtCustomerDeleted, err)
+			}
+			closeErasures = func() { _ = erasures.Close() }
 		}
 		return func() {
-			_ = erasures.Close()
+			closeErasures()
 			_ = tickets.Close()
 			_ = cancels.Close()
 			_ = results.Close()

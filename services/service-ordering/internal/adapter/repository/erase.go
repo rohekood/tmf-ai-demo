@@ -3,6 +3,8 @@ package repository
 import (
 	"context"
 	"encoding/json"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -43,6 +45,16 @@ var stripPlaceSQL = func() string {
 	WHERE service_order_id IN (SELECT id FROM service_orders WHERE customer_id = $1)
 	  AND EXISTS (SELECT 1 FROM jsonb_array_elements(characteristics) c WHERE lower(c->>'name') IN ` + in + `)`
 }()
+
+// storedFormsSQL finds the forms a uuid customer id is stored under in service_orders: upper or
+// mixed case, braced, unhyphenated or urn:uuid: (order-management never canonicalised customerId,
+// so orders written before the service did hold them). $1 is the canonical id without hyphens. It
+// is a scan of service_orders, which an erase, a rare event, can afford; it is run only for a uuid.
+const storedFormsSQL = `SELECT DISTINCT customer_id FROM service_orders
+	WHERE lower(regexp_replace(btrim(customer_id), '^urn:uuid:|^\{|\}$|-', '', 'gi')) = $1`
+
+// hexUUID is a canonical uuid with its hyphens removed.
+var hexUUID = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 // ErasureRepo is the PostgreSQL side of the erase of a customer's data and of the late-write guard.
 type ErasureRepo struct {
@@ -109,6 +121,10 @@ func (r *ErasureRepo) Erase(ctx context.Context, ids []string, tombstone string)
 	if err := r.lock(tx, ids[0]); err != nil {
 		return res, err
 	}
+	ids, err = r.withStoredForms(tx, ids)
+	if err != nil {
+		return res, err
+	}
 	var orderIDs []string
 	if err := tx.Model(&OrderModel{}).Where("customer_id IN ?", ids).Order("id").Pluck("id", &orderIDs).Error; err != nil {
 		return res, err
@@ -141,6 +157,27 @@ func (r *ErasureRepo) Erase(ctx context.Context, ids []string, tombstone string)
 		res.AuditRows += n
 	}
 	return res, nil
+}
+
+// withStoredForms adds to ids the other forms of the customer's uuid that service_orders holds
+// (storedFormsSQL), so the erase reaches orders stored before the id was canonicalised whatever
+// form the event names the customer by. An id that is not a uuid is matched exactly, as before.
+func (r *ErasureRepo) withStoredForms(tx *gorm.DB, ids []string) ([]string, error) {
+	hex := strings.ReplaceAll(domain.CanonicalCustomerID(ids[0]), "-", "")
+	if !hexUUID.MatchString(hex) {
+		return ids, nil
+	}
+	var stored []string
+	if err := tx.Raw(storedFormsSQL, hex).Scan(&stored).Error; err != nil {
+		return nil, err
+	}
+	out := append([]string{}, ids...)
+	for _, f := range stored {
+		if !slices.Contains(out, f) {
+			out = append(out, f)
+		}
+	}
+	return out, nil
 }
 
 // scrubOutbox removes the personal data from the outbox rows that name the customer: the stored

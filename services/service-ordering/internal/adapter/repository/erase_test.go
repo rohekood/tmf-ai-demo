@@ -297,6 +297,47 @@ func TestErase_FindsTheOrdersOfEveryFormOfTheID(t *testing.T) {
 	}
 }
 
+// Orders stored before the id was canonicalised hold any form of the uuid; the erase finds them
+// by the canonical id alone, with their outbox rows and audit copies.
+func TestErase_FindsTheStoredFormsOfAUUIDWhateverFormTheEventNames(t *testing.T) {
+	f := newEraseFixture(t)
+	forms := []string{upperID, "{" + lowerID + "}", strings.ReplaceAll(lowerID, "-", ""), "urn:uuid:" + upperID, lowerID}
+	var orders []domain.Order
+	var rows []string
+	for i, form := range forms {
+		o := f.order(t, "ext-"+string(rune('a'+i)), form, "staff-1")
+		orders = append(orders, o)
+		rows = append(rows, f.outboxRow(t, domain.EvtServiceOrderStateChanged, `{"serviceOrder":{"id":"`+o.ID+`","customerId":"`+form+`"}}`, "PENDING"))
+	}
+	other := f.order(t, "ext-other", "0a1b2c3d-0000-4000-8000-000000000001", "staff-1")
+
+	res, err := f.erase(t, lowerID)
+
+	require.NoError(t, err)
+	assert.EqualValues(t, len(forms), res.Orders)
+	assert.EqualValues(t, len(forms), res.OutboxRows)
+	for i, o := range orders {
+		got, err := f.repo.FindOrder(context.Background(), domain.OrderRef{ID: o.ID}, false)
+		require.NoError(t, err)
+		assert.True(t, got.IsAnonymised(), forms[i])
+		assert.Equal(t, repository.StatusDead, f.outboxOf(t, rows[i]).Status)
+	}
+	kept, err := f.repo.FindOrder(context.Background(), domain.OrderRef{ID: other.ID}, false)
+	require.NoError(t, err)
+	assert.False(t, kept.IsAnonymised(), "another customer's uuid is left alone")
+	assert.Zero(t, f.count(t, `SELECT count(*) FROM audit.logged_actions WHERE original_data::text ILIKE ? OR new_data::text ILIKE ?`,
+		"%"+strings.ReplaceAll(lowerID, "-", "%")+"%", "%"+strings.ReplaceAll(lowerID, "-", "%")+"%"), "nothing of any form is left in the audit copies")
+}
+
+func TestErase_TheLookupOfTheStoredFormsFailingIsReturned(t *testing.T) {
+	f := newEraseFixture(t)
+	f.order(t, "ext-1", upperID, "staff-1")
+	boom := failSQL(f.db, "regexp_replace")
+	_, err := f.erase(t, lowerID)
+	assert.ErrorIs(t, err, boom)
+	assert.EqualValues(t, 1, f.count(t, `SELECT count(*) FROM service_orders WHERE customer_id = ?`, upperID))
+}
+
 func TestErase_KeepsTheRowsTheMatchLeavesAlone(t *testing.T) {
 	f := newEraseFixture(t)
 	mine := f.order(t, "ext-1", "cust-1", "staff-1")
