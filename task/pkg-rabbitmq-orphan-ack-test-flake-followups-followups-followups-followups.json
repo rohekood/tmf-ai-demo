@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T05:13:40Z",
@@ -21,5 +21,11 @@
       "decision": "Dropped the grace+3s upper-bound assertion; kept the GreaterOrEqual(grace) lower bound and the waitFor select as the only deadlock guard.",
       "rationale": "The waitFor select already fails the test if Close never returns, so the extra Less bound added only wall-clock flakiness. Rejected deriving the bound from waitFor: it would duplicate the select."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/pkg-rabbitmq-orphan-ack-test-flake-followups-followups-followups-followups",
+    "pr_number": 1319,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1319",
+    "pushed_at": "2027-01-02T05:15:00Z"
+  }
 }
