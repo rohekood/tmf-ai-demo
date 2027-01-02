@@ -13,8 +13,8 @@
       "done": true
     },
     {
-      "step": "Make sure the tmf-gitops task enable-service-ordering sets ERASURE_REF_KEY (from the customer-management-erasure Secret, clusters/dev/secrets/README.md) and APP_ENV: LoadConsumerKeys refuses to start outside dev/test/local without the key",
-      "done": false
+      "step": "MOVED to service-ordering-enable-erasure-gitops-items: Make sure the tmf-gitops task enable-service-ordering sets ERASURE_REF_KEY (from the customer-management-erasure Secret, clusters/dev/secrets/README.md) and APP_ENV: LoadConsumerKeys refuses to start outside dev/test/local without the key",
+      "done": true
     },
     {
       "step": "Cover non-canonical stored customer ids: orders written before this PR may hold an upper-case, braced or unhyphenated uuid (order-management does not canonicalise customerId) and the erase searches only the canonical and the raw trimmed event form; add a case-insensitive/canonical SQL match (or a check that no such rows exist) with a test",
@@ -50,6 +50,12 @@
       "recorded_by": "task-worker",
       "decision": "The tmf-gitops item (enable-service-ordering sets ERASURE_REF_KEY from the customer-management-erasure Secret and APP_ENV, and now also env.erasureQueue) cannot be done in this repository, and this task did not create a raise-gitops task, so it is left unticked and carried by a new task service-ordering-enable-erasure-gitops-items.",
       "rationale": "The existing raise-gitops-service-ordering-erasure-items-followups already lists env.erasure and env.appEnv but not the new env.erasureQueue switch and is not this PR's to edit. No gitops PR is opened here and no MOVED marker is used; the new task is ordered after the chart task and the topology item."
+    },
+    {
+      "timestamp": "2027-01-02T11:27:21Z",
+      "recorded_by": "orchestrator",
+      "decision": "Owner decided 2027-01-02: MOVED / later-task items are ticked and the task closes; item 2 (tmf-gitops enable-service-ordering sets ERASURE_REF_KEY and APP_ENV) carried by service-ordering-enable-erasure-gitops-items.",
+      "rationale": "The 08:11:30Z review's only blocking finding was that item 2 lacked the MOVED hand-off form. It now reads 'MOVED to service-ordering-enable-erasure-gitops-items: ' plus its original text verbatim, and is ticked. service-ordering-enable-erasure-gitops-items (created in this PR, open) carries the work: env.erasure (ERASURE_REF_KEY from the customer-management-erasure Secret) and env.appEnv on the enable-service-ordering release, plus env.erasureQueue. The task is not closed here because review.verdict is still needs_work; a fresh review and pr-decision pass must record an accept first."
     }
   ],
   "git": {
