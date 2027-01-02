@@ -2,7 +2,13 @@
   "title": "Follow-ups from umbrella-chart-lock-refresh review",
   "description": "Non-blocking findings from the review of PR #939 (task umbrella-chart-lock-refresh).",
   "status": "inprogress",
-  "stage": "implementing",
+  "stage": "in_review",
+  "git": {
+    "branch": "task/umbrella-chart-lock-refresh-followups",
+    "pr_number": 1320,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1320",
+    "pushed_at": "2027-01-02T05:14:15Z"
+  },
   "milestone": "M3",
   "area": "releases/charts, scripts",
   "depends_on": [
