@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Mutation (health ignores broker closed state) fails the test after the 30s bounded poll with last code/body reported; reverted. -race -count=5 passed (102s); golangci-lint 0 issues; gofmt/vet clean. Longer timeouts affect only container startup in TestMain and the rabbit Run. One non-blocking follow-up filed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T06:05:42Z",
+    "verdict": "merge",
+    "notes": "Skimmed diff (test-only). Re-ran go test -race -p 1 -count=3 on internal/transport/http: pass (71.7s). golangci-lint 0 issues; board validator clean. Race analysis: testify v1.12.1 Eventually runs one condition goroutine at a time and hands the result back over a channel, so on the success path the writes to code/body happen-before the reads; the race is only possible on the already-failing timeout path, covered by the filed follow-up."
   }
 }
