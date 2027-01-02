@@ -34,6 +34,8 @@ type RabbitMQHandler struct {
 	deleteProductOfferingUC      ports.DeleteProductOfferingUseCase
 	getProductOfferingUC         ports.GetProductOfferingUseCase
 	listProductOfferingsUC       ports.ListProductOfferingsUseCase
+	// republishOfferingsUC serves cmd.catalog.offering.republish; nil leaves the command unbound.
+	republishOfferingsUC ports.RepublishProductOfferingsUseCase
 }
 
 func NewRabbitMQHandler(
@@ -84,6 +86,13 @@ func NewRabbitMQHandler(
 	}
 }
 
+// WithRepublishOfferings enables cmd.catalog.offering.republish (an operator command that re-emits
+// evt.catalog.offering.updated for the stored offerings, to fill a replica that missed them).
+func (h *RabbitMQHandler) WithRepublishOfferings(uc ports.RepublishProductOfferingsUseCase) *RabbitMQHandler {
+	h.republishOfferingsUC = uc
+	return h
+}
+
 // BindHandlers subscribes all command and query handlers to their respective consumers.
 // Both consumers must already be connected to the catalog_events exchange.
 func (h *RabbitMQHandler) BindHandlers(cmdConsumer, queryConsumer rabbitmq.Consumer) error {
@@ -103,6 +112,12 @@ func (h *RabbitMQHandler) BindHandlers(cmdConsumer, queryConsumer rabbitmq.Consu
 		{"cmd.catalog.offering.create", h.handleCreateProductOffering},
 		{"cmd.catalog.offering.update", h.handleUpdateProductOffering},
 		{"cmd.catalog.offering.delete", h.handleDeleteProductOffering},
+	}
+	if h.republishOfferingsUC != nil {
+		cmds = append(cmds, struct {
+			topic string
+			fn    rabbitmq.ConsumerHandler
+		}{"cmd.catalog.offering.republish", h.handleRepublishProductOfferings})
 	}
 	for _, c := range cmds {
 		if err := cmdConsumer.Subscribe(c.topic, c.fn); err != nil {
@@ -492,5 +507,36 @@ func (h *RabbitMQHandler) handleDeleteProductOffering(ctx context.Context, paylo
 		return nil
 	}
 	h.reply(ctx, map[string]string{"status": "deleted", "id": p.ID})
+	return nil
+}
+
+// republishTimeout bounds one republish run, which writes an outbox row per offering in its own
+// transaction (the 5 s of a single-entity command is too short for the whole catalog).
+const republishTimeout = 2 * time.Minute
+
+// handleRepublishProductOfferings serves cmd.catalog.offering.republish, payload
+// {"usagePricesOnly": bool} (empty or {} republishes every offering). The reply is
+// {"republished": <count>} or the error envelope.
+func (h *RabbitMQHandler) handleRepublishProductOfferings(ctx context.Context, payload []byte) error {
+	var p struct {
+		UsagePricesOnly bool `json:"usagePricesOnly"`
+	}
+	if len(payload) > 0 {
+		if err := json.Unmarshal(payload, &p); err != nil {
+			return fmt.Errorf("unmarshal: %w", err)
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, republishTimeout)
+	defer cancel()
+
+	result, err := h.republishOfferingsUC.Execute(ctx, ports.RepublishProductOfferingsInput{UsagePricesOnly: p.UsagePricesOnly})
+	if err != nil {
+		slog.ErrorContext(ctx, "Error executing RepublishProductOfferings", "error", err, "republished", result.Republished)
+		h.replyError(ctx, err)
+		return nil
+	}
+	slog.InfoContext(ctx, "Republished product offerings", "republished", result.Republished, "usagePricesOnly", p.UsagePricesOnly)
+	h.reply(ctx, result)
 	return nil
 }

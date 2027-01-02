@@ -31,6 +31,14 @@ func (m *MockOfferingRepo) Get(ctx context.Context, id string) (*domain.ProductO
 	return nil, args.Error(1)
 }
 
+func (m *MockOfferingRepo) GetForUpdate(ctx context.Context, id string) (*domain.ProductOffering, error) {
+	args := m.Called(ctx, id)
+	if args.Get(0) != nil {
+		return args.Get(0).(*domain.ProductOffering), args.Error(1)
+	}
+	return nil, args.Error(1)
+}
+
 func (m *MockOfferingRepo) List(ctx context.Context, filters map[string]any) ([]*domain.ProductOffering, error) {
 	args := m.Called(ctx, filters)
 	if args.Get(0) != nil {

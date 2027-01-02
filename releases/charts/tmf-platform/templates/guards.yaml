@@ -63,6 +63,32 @@
 {{- end }}
 {{- end }}
 
+{{- /*
+  Rating prices usage records through Pricing's usage price endpoint (rating.env.pricing.url) as itself, with a
+  client-credentials token of the scope usage:price. The url needs a Service to call: a release-local pricing with
+  pricing.service.enabled (or rating.env.pricing.external=true for a pricing of another release or namespace), and
+  with the pricing NetworkPolicy on it must admit the rating pods (pricing.networkPolicy.ingress.ratingPods, or
+  ingress.from). Conversely ratingPods=true names a caller that calls nothing without the url.
+*/ -}}
+{{- $rtg := .Values.rating | default dict }}
+{{- $rtgPr := ($rtg.env | default dict).pricing | default dict }}
+{{- $prc := .Values.pricing | default dict }}
+{{- $prcIngress := ($prc.networkPolicy | default dict).ingress | default dict }}
+{{- if and $rtg.enabled $rtgPr.url (not $rtgPr.external) }}
+{{- if not $prc.enabled }}
+{{- fail "rating.env.pricing.url is set but pricing.enabled=false: this release renders no pricing Service for rating to call (enable pricing, or set rating.env.pricing.external=true if the url points at a pricing of another release or namespace)" }}
+{{- end }}
+{{- if not ($prc.service | default dict).enabled }}
+{{- fail "rating.env.pricing.url is set but pricing.service.enabled=false: pricing renders no Service for the usage price endpoint (set pricing.service.enabled=true with pricing.env.authIssuerUrl and authAudience)" }}
+{{- end }}
+{{- if and ($prc.networkPolicy | default dict).enabled (not $prcIngress.ratingPods) (not $prcIngress.from) }}
+{{- fail "rating.env.pricing.url is set and pricing.networkPolicy.enabled=true, but the policy admits no rating (neither pricing.networkPolicy.ingress.ratingPods=true nor ingress.from): it would deny rating's calls" }}
+{{- end }}
+{{- end }}
+{{- if and $prcIngress.ratingPods (not (and $rtg.enabled $rtgPr.url)) }}
+{{- fail "pricing.networkPolicy.ingress.ratingPods=true needs rating.enabled=true and rating.env.pricing.url (rating is the caller it admits; use ingress.from for one of another release)" }}
+{{- end }}
+
 {{- if index .Values "product-inventory" "enabled" }}
 {{- $env := (index .Values "product-inventory").env | default dict }}
 {{- if not (and $env.authIssuerUrl $env.authAudience) }}

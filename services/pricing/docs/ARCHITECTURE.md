@@ -257,8 +257,9 @@ priced only at its next edit (which republishes the event).
 `evt.catalog.offering.updated` on every successful update, whether or not a value changed, and the
 offering is stamped with a fresh `lastUpdate` (so the replica's order check accepts it); both are
 pinned by a test (`TestHandleUpdateCustomer_Flows`, `TestUpdateOffering_ResavingUnchangedStillPublishesWithAFreshLastUpdate`).
-Runbook: re-save every customer (PATCH with its current name) and every offering (PATCH with its
-current name) through the API; each emits the event and fills the replica.
+Runbook: re-save every customer (PATCH with its current name) through the API; each emits the event and
+fills the replica. For offerings run `scripts/republish-offerings.sh` (all offerings, or
+`--usage-prices-only`) instead of re-saving each one.
 
 ## 3. Stale-price protection
 `evt.cart.session.updated` carries the cart (`id`, `customerId`, `version`, `items`).
@@ -318,7 +319,7 @@ transactional outbox and relayed by the outbox worker to `ex.domain.commerce`, w
 
 ## 6. Operations
 * Config: `DB_URL` (required), `RABBITMQ_URL`, `PRICING_VAT_RATE` (service default 0, see 2; the compose file and the chart set the demo value 0.24), `PRICING_TAX_RATES` (rate table per tax category, default empty; the demo value is `reduced=0.10,zero=0`), `PRICING_PENDING_CART_TTL` (how long a pending cart waits before it is pruned, default 720h, see 3a), `PRICING_ERASURE_QUEUE` and `ERASURE_REF_KEY` (the GDPR erase, off while the queue is unset, see 7), `HTTP_PORT` (probe server and usage price endpoint, default 8080), `AUTH_ISSUER_URL` and `AUTH_AUDIENCE` (the usage price endpoint's token issuer, both or neither, see 2a; `CUSTOMER_ID_CLAIM_KEY` and `APP_ENV` as in `pkg/apiauth`), `DB_*` pool.
-* Backfill of usage prices: like the other replicas (section 3a), an offering's usage prices arrive with its next `evt.catalog.offering.*`; offerings that existed before this slice need a re-save (PATCH with the current name) to fill `usage_prices`, until then they answer `404`. Migration 000008's down file drops the table (`-- LOSSY`: a rollback past it needs the re-save again).
+* Backfill of usage prices: an offering's usage prices arrive with its next `evt.catalog.offering.*`, and offerings that existed before migration 000008 answer `404 no usage price` until then. Run `scripts/republish-offerings.sh --usage-prices-only` once after deploying this slice (and after restoring a database): it sends `cmd.catalog.offering.republish` (product-catalog-management, section 3.5 of its ARCHITECTURE.md), which re-emits `evt.catalog.offering.updated` with a fresh `lastUpdate` for every offering that has a usage price, and this service's consumer fills `usage_prices` from them. It is idempotent, so a repeat is harmless, and it needs no re-save of the offerings. Migration 000008's down file drops the table (`-- LOSSY`: a rollback past it needs the republish again).
 * Rating reaches the endpoint at `PRICING_URL` (the pricing release's Service, `http://<release>-pricing:8080`, chart `service.enabled`) with a client-credentials token of the scope `usage:price`.
 * Probes: `/healthz` (liveness), `/readyz` and `/health` (database and broker).
 * Known limits: a cart that Pricing could not price is priced when the missing replica row

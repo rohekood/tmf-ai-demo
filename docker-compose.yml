@@ -583,6 +583,13 @@ services:
       - PRICING_TAX_RATES=${PRICING_TAX_RATES:-reduced=0.10,zero=0}
       # How long a cart waits unpriced for its replica rows before it is pruned (Go duration; 720h is the default).
       - PRICING_PENDING_CART_TTL=720h
+      # The usage price endpoint Rating calls (POST /tmf-api/pricing/v1/usagePrice on the probe port
+      # 8080, reached as http://pricing:8080 inside the compose network, not published on the host)
+      # validates the bearer token (scope usage:price) against these two: both or neither, and
+      # without them the endpoint answers 503. Dev-auth runs AUTH_ISSUER_URL=http://token-issuer:9000/
+      # (refused when APP_ENV=production or in Kubernetes).
+      - AUTH_ISSUER_URL=${AUTH_ISSUER_URL:-https://${AUTH0_DOMAIN:-rohekood.eu.auth0.com}/}
+      - AUTH_AUDIENCE=${AUTH0_AUDIENCE:-http://localhost/api}
     depends_on:
       postgres:
         condition: service_healthy
@@ -766,6 +773,16 @@ services:
     environment:
       - DB_URL=postgres://postgres:password@postgres:5432/tmf_rating_db?sslmode=disable
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
+      # Usage records (POST .../usage) are priced by Pricing's usage price endpoint, which answers a
+      # bearer token only: Rating asks as itself (OAuth2 client credentials, scope usage:price) and
+      # refuses to start without a credential when PRICING_URL is set. Unset PRICING_URL and usage
+      # records answer 503 (order charges need no Pricing). Dev-auth runs:
+      # AUTH_TOKEN_URL=http://token-issuer:9000/token (any client id, no secret); Auth0: the token
+      # endpoint of the tenant and the id and secret of a machine-to-machine application.
+      - PRICING_URL=${PRICING_URL:-http://pricing:8080}
+      - AUTH_TOKEN_URL=${AUTH_TOKEN_URL:-https://${AUTH0_DOMAIN:-rohekood.eu.auth0.com}/oauth/token}
+      - PRICING_CLIENT_ID=${PRICING_CLIENT_ID:-rating}
+      - PRICING_CLIENT_SECRET=${PRICING_CLIENT_SECRET:-}
       # The REST API validates the bearer token (signature from the issuer's JWKS, issuer, audience,
       # expiry) and the service does not start without these two. For dev-auth runs
       # AUTH_ISSUER_URL=http://token-issuer:9000/ (refused when APP_ENV=production or in Kubernetes).
@@ -776,6 +793,9 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      # Usage records are priced by Pricing (PRICING_URL above).
+      pricing:
+        condition: service_started
 
   billing-invoicing:
     # TMF678 Customer Bill Management / Invoicing, first slice: an on-demand bill run turns the

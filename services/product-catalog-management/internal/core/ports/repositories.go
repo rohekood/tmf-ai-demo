@@ -32,6 +32,10 @@ type ProductSpecificationRepository interface {
 type ProductOfferingRepository interface {
 	Create(ctx context.Context, offering *domain.ProductOffering) error
 	Get(ctx context.Context, id string) (*domain.ProductOffering, error)
+	// GetForUpdate reads the offering and locks its row (SELECT ... FOR UPDATE) until the
+	// surrounding transaction ends, so a read-modify-write on it cannot lose a concurrent change.
+	// It needs a transaction in the context.
+	GetForUpdate(ctx context.Context, id string) (*domain.ProductOffering, error)
 	List(ctx context.Context, filters map[string]any) ([]*domain.ProductOffering, error)
 	Update(ctx context.Context, offering *domain.ProductOffering) error
 	Delete(ctx context.Context, id string) error

@@ -54,6 +54,22 @@ spec:
       to:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+    {{- if .Values.env.pricing.url }}
+    - to:
+        {{- with .Values.networkPolicy.egress.pricing.to }}
+        {{- toYaml . | nindent 8 }}
+        {{- else }}
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: pricing
+              app.kubernetes.io/instance: {{ .Release.Name }}
+        {{- end }}
+      ports:
+        {{- range .Values.networkPolicy.egress.pricing.ports }}
+        - protocol: TCP
+          port: {{ . }}
+        {{- end }}
+    {{- end }}
     - ports:
         {{- range .Values.networkPolicy.egress.auth.ports }}
         - protocol: TCP

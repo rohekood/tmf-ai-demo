@@ -1,0 +1,64 @@
+{
+  "title": "Follow-ups from gap-025-pricing-usage-price-api-followups: enable usage pricing in the cluster and wire the republish test into CI",
+  "description": "Work split off gap-025-pricing-usage-price-api-followups (the chart, compose, auth scope, republish command and contract test for Rating's usage pricing) that belongs to tmf-gitops, the Auth0 tenant or a workflow file, or that waits for open PR #1091. The repository side is delivered: rating chart env.pricing (PRICING_URL, AUTH_TOKEN_URL, PRICING_CLIENT_ID and a PRICING_CLIENT_SECRET secretKeyRef, egress to the pricing pods), umbrella guards, pricing chart 0.4.0, cmd.catalog.offering.republish with scripts/republish-offerings.sh. Gitops manifests are not edited from this board: close the gitops items by linking the merged tmf-gitops PR (tmf-gitops #41 carries the Pricing enablement and waits on the owner).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository), .github/workflows, services/rating/docs",
+  "depends_on": [
+    "gap-025-pricing-usage-price-api-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Auth0: add the permission usage:price to the platform API (the audience rating.env.authAudience names), create a machine-to-machine application for Rating authorised with ONLY usage:price (no charge:*, bill:*, billrun:* or other scope), and record its client id; see the Pricing row of docs/architecture/API_AUTH.md",
+      "done": false
+    },
+    {
+      "step": "Secret key PRICING_CLIENT_SECRET holding that application's client secret in the Secret Rating reads (rating-secrets in the dev cluster, SOPS in rainoko/enercon-gitops, never kubectl create; rating.env.pricing.secretName/clientSecretKey name it), created before rating.env.pricing.url is set (a secretKeyRef to a missing key keeps the pod from starting)",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops values in clusters/dev/release/apps/tmf-platform.yaml once tmf-gitops #41 enables Pricing: pricing.service.enabled=true with pricing.env.authIssuerUrl and authAudience (the same issuer and audience as rating), rating.env.pricing.url=http://<release>-pricing:8080 with tokenUrl (https://<tenant>/oauth/token) and clientId; the umbrella refuses a url without the Pricing Service. Set the url only after every rating pod runs the image that stores usage charges (an older pod's charge list would show usage rows)",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops network policy: the dev chart networkPolicy values stay off and policy is enforced in clusters/dev/release/infra/network-policies/tmf.yaml, so add Rating's egress to the pricing pods on 8080, Pricing's ingress from the rating pods on 8080, and Rating's and Pricing's HTTPS 443 egress to the issuer (Pricing fetches its JWKS, Rating the token endpoint); narrow the 443 destinations to the issuer's addresses or an egress proxy where the environment knows them (the charts accept an empty `to` by default)",
+      "done": false
+    },
+    {
+      "step": "After the product-catalog-management image that contains cmd.catalog.offering.republish and Pricing with migration 000008 are running, run scripts/republish-offerings.sh --usage-prices-only once against the broker's management API and check that the reply's republished count matches the offerings with usage prices and that POST /tmf-api/pricing/v1/usagePrice answers 200 (not 404 'no usage price') for one of them; record it in the rollout note",
+      "done": false
+    },
+    {
+      "step": "Add scripts/republish-offerings.test.sh to the 'Script self-tests' step of .github/workflows/ci.yml (a humanMergePaths file, so the owner merges it); scripts/seed/seed-catalog.test.sh and the other seed self-tests are not wired there either, consider them in the same change",
+      "done": false
+    },
+    {
+      "step": "services/rating/docs/ARCHITECTURE.md (after open PR #1091, which edits it, merges): document the chart and compose wiring of usage pricing (env.pricing.url/tokenUrl/clientId/clientSecret, the PRICING_* variables in compose, the egress to Pricing, the umbrella guards) next to the existing PRICING_URL text in section 4",
+      "done": false
+    },
+    {
+      "step": "Review finding (PR #1299): cmd.catalog.offering.republish runs up to 2 minutes inside the catalog's command consumer, so other catalog commands queue behind it; and the script's default MGMT_AUTH guest:guest is the dev broker user. Decide whether a large catalog needs batching or a separate queue, and document that the command needs the management-API credential of an operator only (never a service credential), in the catalog ARCHITECTURE.md 3.5",
+      "done": false
+    },
+    {
+      "step": "Review finding (PR #1299): gap-025-rating-usage-followups has an item (wire PRICING_URL/AUTH_TOKEN_URL/PRICING_CLIENT_* into compose and the rating chart) that PR #1299 delivered; its owner or the orchestrator closes it against that PR (this PR must not edit that task's checklist)",
+      "done": false
+    },
+    {
+      "step": "Review finding (PR #1299): docs/KUBERNETES.md network policy paragraph has one very long line after the egress.auth edit (reflow to the file's ~100 column wrap)",
+      "done": false
+    },
+    {
+      "step": "Review finding (PR #1299, round 2): TestRepublishOfferings_WritesTheOutboxEventsWithAFreshLastUpdate cleans the outbox with DELETE FROM outbox_event_models but the table is outbox_events, so the cleanup is a no-op and the test fails under go test -count=2 (stale off-* rows accumulate; the new off-race test adds to them). Fix the table name (or use the model) and add a cleanup to the new test",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T02:57:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 1 to 5 are the cluster-side work of gap-025-pricing-usage-price-api-followups items 2 to 4 (Auth0 scope and application, secret, gitops values, network policy, running the republish); items 6 and 7 are the workflow wiring and the rating docs deferred behind #1091.",
+      "rationale": "The orchestrator said not to touch tmf-gitops and to record cluster-side work as follow-up items; .github/workflows is an owner-merged path; #1091 edits services/rating/docs/ARCHITECTURE.md. The gitops task enable-pricing (tmf-gitops #41) exists, so no gitops task is created."
+    }
+  ]
+}

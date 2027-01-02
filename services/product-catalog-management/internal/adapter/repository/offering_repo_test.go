@@ -1,6 +1,7 @@
 package repository_test
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestOfferingRepository_CRUD(t *testing.T) {
@@ -64,4 +66,60 @@ func TestOfferingRepository_CRUD(t *testing.T) {
 
 	// Delete
 	assert.NoError(t, repo.Delete(ctx, id))
+}
+
+func TestOfferingRepository_GetForUpdate(t *testing.T) {
+	db := setupTestDB(t)
+	repo := repository.NewProductOfferingRepo(db)
+	id := uuid.New().String()
+	now := time.Now().UTC().Truncate(time.Second)
+	ctx := txCtx(t, db)
+	require.NoError(t, repo.Create(ctx, &domain.ProductOffering{ID: id, Name: "Locked", LastUpdate: now}))
+
+	t.Run("returns the row", func(t *testing.T) {
+		got, err := repo.GetForUpdate(ctx, id)
+		require.NoError(t, err)
+		assert.Equal(t, "Locked", got.Name)
+	})
+	t.Run("unknown id is ErrNotFound", func(t *testing.T) {
+		_, err := repo.GetForUpdate(ctx, "nope")
+		assert.ErrorIs(t, err, domain.ErrNotFound)
+	})
+	t.Run("without a transaction there is no lock to take", func(t *testing.T) {
+		_, err := repo.GetForUpdate(context.Background(), id)
+		assert.ErrorIs(t, err, repository.ErrNoTransaction)
+	})
+	t.Run("a writer of the row waits until the locking transaction ends", func(t *testing.T) {
+		require.NoError(t, inTx(db, func(ctx context.Context) error {
+			return repo.Create(ctx, &domain.ProductOffering{ID: id + "-w", Name: "W", LastUpdate: now})
+		}))
+		locked := make(chan struct{})
+		release := make(chan struct{})
+		holder := make(chan error, 1)
+		go func() {
+			holder <- inTx(db, func(ctx context.Context) error {
+				if _, err := repo.GetForUpdate(ctx, id+"-w"); err != nil {
+					return err
+				}
+				close(locked)
+				<-release
+				return nil
+			})
+		}()
+		<-locked
+		written := make(chan error, 1)
+		go func() {
+			written <- inTx(db, func(ctx context.Context) error {
+				return repo.Update(ctx, &domain.ProductOffering{ID: id + "-w", Name: "W2", LastUpdate: now})
+			})
+		}()
+		select {
+		case err := <-written:
+			t.Fatalf("the write did not wait for the lock (err=%v)", err)
+		case <-time.After(500 * time.Millisecond):
+		}
+		close(release)
+		require.NoError(t, <-holder)
+		require.NoError(t, <-written)
+	})
 }

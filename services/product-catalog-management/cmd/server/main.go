@@ -200,6 +200,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	deleteProductOfferingUC := offering.NewDeleteProductOfferingUseCase(offeringRepo, outboxPublisher, tm)
 	getProductOfferingUC := offering.NewGetProductOffering(offeringRepo, specRepo, categoryRepo)
 	listProductOfferingsUC := offering.NewListProductOfferings(offeringRepo)
+	republishOfferingsUC := offering.NewRepublishProductOfferingsUseCase(offeringRepo, outboxPublisher, tm)
 
 	// 7. Init Handlers
 	rabbitHandler := handler.NewRabbitMQHandler(
@@ -224,7 +225,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		deleteProductOfferingUC,
 		getProductOfferingUC,
 		listProductOfferingsUC,
-	)
+	).WithRepublishOfferings(republishOfferingsUC)
 
 	// 7.2 Init RPC Handler for pricing queries
 	rpcHandler := handler.NewCatalogRPCHandler(offeringRepo, sharedPublisher, logger)

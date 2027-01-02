@@ -175,7 +175,13 @@ networkPolicy:
     rabbitmq:
       to: []
       ports: [5672, 5671]
-    # The issuer's JWKS (HTTPS, fetched to verify token signatures); Auth0 has no fixed IP.
+    # The issuer's JWKS (HTTPS, fetched to verify the signature of Rating's tokens); Auth0 has no
+    # fixed IP, so the default `to: []` (any destination on 443) is ACCEPTED, not overlooked: the
+    # rule carries no secret and no customer data (a public key set is fetched), and the pod is
+    # already denied every other port, so the exposure is an outbound 443 connection. Narrow it
+    # per environment where the issuer has known addresses (a self-hosted issuer, or an egress
+    # proxy or gateway in front of Auth0): set `to` to its ipBlock or pod/namespace selectors in
+    # that environment's values (tmf-gitops), the same way postgres and rabbitmq are pinned.
     auth:
       to: []
       ports: [443]
