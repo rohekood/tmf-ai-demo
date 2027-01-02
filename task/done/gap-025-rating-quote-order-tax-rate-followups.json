@@ -1,0 +1,61 @@
+{
+  "title": "Follow-ups from gap-025-rating-quote-order-tax-rate review",
+  "description": "Non-blocking findings from the review of PR #780 (https://github.com/rohekood/tmf-ai-demo/pull/780), parent task gap-025-rating-quote-order-tax-rate.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/quote, services/pocv, services/rating",
+  "depends_on": [
+    "gap-025-rating-quote-order-tax-rate"
+  ],
+  "checklist": [
+    {
+      "step": "Decide and build a real path for orders of quotes accepted before the rate existed (they dead-letter in q.rating.dlq and an operator must rate them by hand; replay cannot help): e.g. a Rating operator endpoint/procedure that takes the rate from the catalog tax category, or a one-off quote items backfill via Pricing; record the decision",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T08:04:45Z",
+      "recorded_by": "task-worker",
+      "decision": "Orders of quotes accepted before the VAT rate existed are rated through an operator endpoint in Rating, POST /tmf-api/rating/v1/orderRating (scope order:rate): the body is the dead-lettered evt.order.management.completed payload plus taxRates {itemKey: rate} for the recurring prices. Rating fills only recurring entries that carry no rate, then rates, stores and announces exactly like the consumer (idempotent per order/item/type, audited to the operator). No migration, no new consumer, no change to quote or pocv.",
+      "rationale": "TMF648 QuoteItem prices and TMF622 ProductOrderItem prices carry the tax rate with the price, so the honest place for the rate is the price of the order, and a stored quote is not rewritten after the customer accepted it: rejected a one-off quote items backfill via Pricing. VAT is due at the rate in force when the supply is billed, so the catalog tax category read at rating time is a valid source; the owner rule is never to default to 0%, so the operator supplies the rate explicitly and a rate is never overridden when an entry carries one. Rejected: Rating asking Pricing by offering (Pricing has no such endpoint; adding one touches services/pricing, recorded as follow-up gap-025-rating-order-tax-rate-from-pricing); a DLQ-side auto-fix (the order carries no rate, replay cannot help)."
+    },
+    {
+      "timestamp": "2027-01-02T08:04:45Z",
+      "recorded_by": "task-worker",
+      "decision": "The order:rate scope is enforced in Rating only; granting it to operators in the token issuer is configuration outside this task (same as usage:write). The endpoint answers 403 to every token until then, so nothing changes for existing callers.",
+      "rationale": "scripts/, pkg/ and charts are out of scope for this task; the endpoint is additive and off for everyone without the scope."
+    },
+    {
+      "timestamp": "2027-01-02T08:24:44Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework round 1: the orderRating endpoint takes only orderId and taxRates and reads customer, items and prices from Order Management (TMF622 GET productOrder/{id}); see the decision in gap-025-rating-quote-order-tax-rate-followups-followups. It is off (501) without ORDER_MANAGEMENT_URL; completed orders only; an order with charges is a 409. The architecture doc now says order:rate must be granted.",
+      "rationale": "Review blocking findings: caller-supplied prices let an order:rate holder mint billable charges. TMF622 ProductOrder is the system of record; rejected storing the dead-lettered event (drift, new table and migration)."
+    },
+    {
+      "timestamp": "2027-01-02T08:30:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Review round 2: the DLQ runbook now says to post only {orderId, taxRates} with orderId from the dead-lettered message, with a curl example; no other doc described the old body (grepped docs, runbooks, READMEs, charts). Also, an order with several customer relatedParty entries is refused by the Order Management client with ErrInvalidRating, a 400 (same class as an order without a customer), and ARCHITECTURE.md says orderRating is a custom operator endpoint, not a TMF operation.",
+      "rationale": "400 rather than 422: like a missing customer, the order cannot be rated as it is; 422 is kept for an order the rating core cannot price. Rejected: picking the first customer (charges the wrong party silently)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-rating-quote-order-tax-rate-followups",
+    "pr_number": 1370,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1370",
+    "pushed_at": "2027-01-02T08:07:57Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T08:35:26Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1370",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 blocker fixed: the DLQ runbook now says to post only {orderId, taxRates} (orderId from the dead-lettered message) with a curl example; verified against the handler (201 stored, 200 [] for a racing consumer, 400 bad body, 404, 409, 422, 501) and no other doc describes the old body (grepped docs, charts, READMEs). Several customer parties: the Order Management client refuses with ErrInvalidRating (400), documented; mutation back to 'take the first' fails TestCompletedOrder_AnOrderWithSeveralCustomersIsRefused, reverted. ARCHITECTURE.md states orderRating is a custom non-TMF operator endpoint. Rounds 0 and 1 hold. Coverage gate services/rating 100%, go test -race -p 1 -count=1 ./... all pass, golangci-lint 0 issues, go vet and gofmt clean. One non-blocking item (runbook purge rules for 409 and 501) added to -followups-followups. GitHub CI was still pending at review time; the same tests ran locally."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T08:37:46Z",
+    "verdict": "merge",
+    "notes": "Rebased onto origin/main (9 behind). Read full diff: body is {orderId,taxRates} with DisallowUnknownFields; customer, items, quantities and prices come only from Order Management (TMF622 GET productOrder), several customers refused, 501 when ORDER_MANAGEMENT_URL unset, 409 for not completed/rated. Doc says order:rate scope must be granted, with grant tracked in the follow-up task. Mutation: removed DisallowUnknownFields, TestPostOrderRating_RefusesABodyThatSuppliesTheCustomerOrThePrices failed; reverted. go test -race -p 1 -count=1 ./... in services/rating all ok; golangci-lint 0 issues; board validator no violations; follow-up JSON present; services/order-management untouched."
+  }
+}
