@@ -35,6 +35,10 @@
     {
       "step": "services/rating/internal/adapter/orders/client.go takes the first relatedParty with role customer and ignores any further one: an order with several customer parties should be refused (ErrInvalidRating or unavailable) rather than rated for an arbitrary one; add a test",
       "done": true
+    },
+    {
+      "step": "services/rating/docs/ARCHITECTURE.md DLQ runbook (section 5, step 2): say also that a 409 (the order has charges already) means the message can be purged, and that a 501 means ORDER_MANAGEMENT_URL is not set, so the endpoint is off and the message must stay; the runbook now names only 201 and 200 as purge points",
+      "done": false
     }
   ],
   "questions": [],

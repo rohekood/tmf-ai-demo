@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-rating-quote-order-tax-rate review",
   "description": "Non-blocking findings from the review of PR #780 (https://github.com/rohekood/tmf-ai-demo/pull/780), parent task gap-025-rating-quote-order-tax-rate.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/quote, services/pocv, services/rating",
   "depends_on": [
@@ -47,17 +47,10 @@
     "pushed_at": "2027-01-02T08:07:57Z"
   },
   "review": {
-    "reviewed_at": "2027-01-02T08:29:04Z",
+    "reviewed_at": "2027-01-02T08:35:26Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1370",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Runbook step in ARCHITECTURE.md section 5 (DLQ replay, step 2) still says 'copy the message body, add taxRates, post it'. The endpoint now takes only {orderId, taxRates} and answers 400 to any other member, so an operator following the runbook gets a 400. Reword to: post {orderId, taxRates} (orderId from the dead-lettered message).",
-        "file": "services/rating/docs/ARCHITECTURE.md",
-        "line": 147
-      }
-    ],
-    "notes": "Round 1 blockers are fixed and verified: body is exactly {orderId, taxRates} (DisallowUnknownFields; handler and run() tests prove forged customerId/items/prices are 400 and never reach Order Management); customer, items and prices come only from the OM order (TMF622 productOrder relatedParty role customer + productOrderItem, matching OM's own representation); 404/409/400/502/501 mapped; config requires AUTH_TOKEN_URL, AUTH_AUDIENCE and client id with ORDER_MANAGEMENT_URL, unset gives 501; token scope order:read:any; no token in errors; OrderRated check plus ON CONFLICT with the race test; order-management untouched. Mutations caught: skipping OrderRated fails TestRateOrderWithTaxRates_Refuses, a hard-coded customer fails TestCompletedOrder_Reads.... Tests -race -p 1 pass, coverage gate 100%, golangci-lint 0 issues, gofmt/vet clean. Only blocking item is the stale runbook line. CI was still pending at review time."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 blocker fixed: the DLQ runbook now says to post only {orderId, taxRates} (orderId from the dead-lettered message) with a curl example; verified against the handler (201 stored, 200 [] for a racing consumer, 400 bad body, 404, 409, 422, 501) and no other doc describes the old body (grepped docs, charts, READMEs). Several customer parties: the Order Management client refuses with ErrInvalidRating (400), documented; mutation back to 'take the first' fails TestCompletedOrder_AnOrderWithSeveralCustomersIsRefused, reverted. ARCHITECTURE.md states orderRating is a custom non-TMF operator endpoint. Rounds 0 and 1 hold. Coverage gate services/rating 100%, go test -race -p 1 -count=1 ./... all pass, golangci-lint 0 issues, go vet and gofmt clean. One non-blocking item (runbook purge rules for 409 and 501) added to -followups-followups. GitHub CI was still pending at review time; the same tests ran locally."
+  }
 }
