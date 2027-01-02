@@ -25,5 +25,11 @@
       "decision": "cmd/server/main_test.go needs no change: it already boots one shared Postgres per package run (pgOnce in newDB) and gives each test its own database, as startPG does.",
       "rationale": "The cmd/server and internal/infrastructure/postgres test binaries are separate packages, so one container cannot be shared between them without a cross-package harness, which I rejected as disproportionate and fragile (the two binaries run in different processes). The package already has the one-container-per-package shape the item asks about."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-qualification-session-expiry-retention-followups-followups",
+    "pr_number": 1357,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1357",
+    "pushed_at": "2027-01-02T07:28:50Z"
+  }
 }
