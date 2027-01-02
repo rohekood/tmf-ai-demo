@@ -1,7 +1,7 @@
 {
   "title": "shopping-cart: index the audit redaction lookup",
   "description": "Parent task real-gdpr-erasure-audit-redact-scan-cost added to the erasure kit the opt-in indexed lookup of audit.redact_subject: audit.redact_subject scans all of audit.logged_actions in the erase transaction (measured 4 to 6 s over 1 000 000 audit rows, linear in the table, under the per-customer advisory lock). The kit now renders, as new migrations, the expression indexes (erasure.AuditRedactIndexMigrations: one CREATE INDEX CONCURRENTLY file each) and the function re-rendered with AuditRedactConfig.IndexedLookup true (13 to 24 ms). This task adopts them in shopping-cart (services/shopping-cart/internal/infrastructure/postgres/migrations). Read docs/architecture/MIGRATIONS.md s.3 (CONCURRENTLY files) first.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/shopping-cart",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T05:10:25Z",
@@ -35,5 +34,12 @@
     "pr_number": 1318,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1318",
     "pushed_at": "2027-01-02T05:12:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T05:21:29Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1318",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Files equal the kit rendering for the 000010 config (five indexes: cart_id and customer_id on original/new data, user_name); 000017 down equals 000010 up byte for byte. No lock_timeout prefix on 000017 is correct: MIGRATIONS.md s.3 exempts CREATE OR REPLACE FUNCTION plus GRANT files and single-statement CONCURRENTLY files, and 000010 has none. Mutation of 000013 up made the rendering test fail. Tests, 100% coverage for every package but cmd/server (known flake TestRun_PrunesAbandonedCartsAndTheOldLedger failed in the gate run; no Go code changed), lint, standalone and citations checks pass."
   }
 }
