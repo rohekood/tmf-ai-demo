@@ -56,5 +56,11 @@
       "rationale": "Idempotency only needs the id; state would let a create-only credential watch fulfilment progress of a guessed externalId, and externalId is what the caller sent. Existence (200 vs 201) still shows; hiding it would need 201 for a repeat or 409, which breaks the caller's idempotent retry, so it is accepted and documented in docs/architecture/API_AUTH.md and docs/interfaces/service-ordering.json. Test mutation-checked (re-adding state fails TestAnIdempotentRepeatOfACreateIsReadableOnlyWithTheReadScope). Rejected: 409 (breaks safe retries)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-service-ordering-api-auth-followups",
+    "pr_number": 1290,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1290",
+    "pushed_at": "2027-01-02T01:38:15Z"
+  }
 }
