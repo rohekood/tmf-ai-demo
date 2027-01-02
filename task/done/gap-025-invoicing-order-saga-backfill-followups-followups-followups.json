@@ -44,5 +44,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Rework round 1: TestBackfill_TheCursorSurvivesARunWhoseSagasCannotBeRead pins the OrderSagas-error path. Mutation (s.backfillBatch(accountID, nil) before the return in the error branch) fails it with 'a failed read neither advances nor drops the cursor'; reverted. billing-invoicing usecase and adapter/tokenrefresh pass with -race -p 1 -count=1; coverage gate 100%; golangci-lint 0 issues. Earlier full-module pass stands. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T01:30:24Z",
+    "verdict": "merge",
+    "notes": "Re-ran billing-invoicing usecase and adapter/tokenrefresh with -race -p 1 -count=1 (pass), coverage gate 100%, golangci-lint 0 issues, board validator clean. Skimmed full diff. Mutation: removed the new backfillBatch(accountID, nil) drop; TestBackfill_TheCursorIsDroppedWhenNoOrderIsLeftToLookUp failed; reverted. Both checklist items met as worded (cursor dropped when nothing pending; barrier 5s to 30s)."
   }
 }
