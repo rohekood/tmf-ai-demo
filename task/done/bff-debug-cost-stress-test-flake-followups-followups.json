@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from bff-debug-cost-stress-test-flake-followups review",
   "description": "Non-blocking findings from the review of PR #997 (task bff-debug-cost-stress-test-flake-followups).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/self-service/bff",
   "depends_on": [
@@ -13,11 +13,17 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/bff-debug-cost-stress-test-flake-followups-followups",
     "pr_number": 1274,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1274",
     "pushed_at": "2027-01-02T00:35:32Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T00:42:56Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1274",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "t.Cleanup(s.Stop) registered right after construction; Stop is idempotent (closed flag, detachLocked returns nil when no consumer) and safe without Start. Test uses in-memory subFake, no broker container, so cleanup ordering is moot. No assertion weakened. TestDebugSubscriber* -race -count=10 pass; coverage gate 100%; golangci-lint 0 issues; gofmt clean."
   }
 }
