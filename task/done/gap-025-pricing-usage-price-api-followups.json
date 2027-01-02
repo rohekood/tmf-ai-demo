@@ -116,6 +116,12 @@
       "recorded_by": "orchestrator",
       "decision": "Rebased on main (tmf-platform umbrella 0.74.0 after #1260, plus #1332 pricing and #1334 appointment). Umbrella moves from 0.69.0 to 0.78.0 (0.69.0 to 0.77.0 are taken or reserved); pricing 0.4.0 and rating 0.4.0 stay, as main's pricing chart is still 0.3.1 (#1332 changed only migrations and code) and rating is 0.2.0. No migration renumbering: this PR adds no pricing migration (main's pricing ends at 000017). Chart.lock refreshed with the docs/KUBERNETES.md section 6 temp-copy recipe; scripts/check-helm-charts.sh, the default umbrella helm template render and the coverage gate for services/product-catalog-management and services/rating (100%) pass.",
       "rationale": "Main's umbrella moved to 0.74.0 and other open chart PRs hold 0.75.0 to 0.77.0, so this PR takes the next free umbrella version."
+    },
+    {
+      "timestamp": "2027-01-02T07:36:44Z",
+      "recorded_by": "orchestrator",
+      "decision": "Rebased on main (tmf-platform umbrella 0.80.0 after #1258, service-ordering chart 0.1.1). Umbrella moves from 0.78.0 to 0.81.0 (0.82.0 to 0.85.0 go to the other open chart PRs rebased in the same pass); pricing 0.4.0 and rating 0.4.0 stay, as main's pricing chart is still 0.3.1 and rating 0.2.0, and main bumped no sub-chart this PR touches. No migration renumbering (this PR adds none). Chart.lock refreshed with the docs/KUBERNETES.md section 6 temp-copy recipe; scripts/check-helm-charts.sh and the default umbrella helm template render pass. The coverage gate was not re-run: the rebase resolved only umbrella Chart.yaml/Chart.lock conflicts and main changed no Go file in services/rating, services/pricing or services/product-catalog-management.",
+      "rationale": "Main's umbrella moved to 0.80.0, so this PR takes the next free umbrella version; #1091 takes rating 0.5.0 so the rating chart never goes backwards whichever merges second."
     }
   ],
   "git": {
