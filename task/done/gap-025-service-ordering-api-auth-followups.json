@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-service-ordering-api-auth review",
   "description": "Non-blocking findings from the review of PR #844 (https://github.com/rohekood/tmf-ai-demo/pull/844) for gap-025-service-ordering-api-auth.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/service-ordering, releases/charts",
   "depends_on": [
@@ -56,7 +56,6 @@
       "rationale": "Idempotency only needs the id; state would let a create-only credential watch fulfilment progress of a guessed externalId, and externalId is what the caller sent. Existence (200 vs 201) still shows; hiding it would need 201 for a repeat or 409, which breaks the caller's idempotent retry, so it is accepted and documented in docs/architecture/API_AUTH.md and docs/interfaces/service-ordering.json. Test mutation-checked (re-adding state fails TestAnIdempotentRepeatOfACreateIsReadableOnlyWithTheReadScope). Rejected: 409 (breaks safe retries)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-service-ordering-api-auth-followups",
     "pr_number": 1290,
@@ -64,16 +63,10 @@
     "pushed_at": "2027-01-02T01:38:15Z"
   },
   "review": {
-    "reviewed_at": "2027-01-02T01:43:44Z",
+    "reviewed_at": "2027-01-02T01:45:13Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1290",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "services/service-ordering/docs/ARCHITECTURE.md still says the idempotent POST repeat without read scope answers with `id`, `href`, `state` and `externalId`; the code, API_AUTH.md and docs/interfaces/service-ordering.json now say id and href only. Update the sentence (and search the service docs for other copies).",
-        "file": "services/service-ordering/docs/ARCHITECTURE.md",
-        "line": 186
-      }
-    ],
-    "notes": "Everything else verified: item 1 evidence (chart deployment.yaml AUTH_* from env.authIssuerUrl/authAudience; check-helm-charts.sh lines 343-349 and 467-468); TMF641 PATCH returns the updated ServiceOrder; read:any caller still gets full order; 201 path unchanged; full service-ordering module race tests pass; coverage gate 100%; golangci-lint 0 issues; gofmt/vet clean; external doc citations ok; board validator clean; mutation (re-adding state) fails the test; merge-tree with PR #1269 conflict-free. CI has only Analyze jobs pending, no Go job seen."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Rework round 1 verified: ARCHITECTURE.md lines 187 and 202 now say id and href only; no other copy of the old wording in docs/ or the service docs; diff 2521b3ab..c9b1efb1 is docs and task JSON only; check-external-doc-citations ok (254); board validator run. Code unchanged since the previous full green run (race tests, 100% coverage, lint, vet, gofmt, mutation check). No non-blocking findings, so no follow-up task. Only Analyze jobs were visible on CI (pending) at review time."
   }
 }
