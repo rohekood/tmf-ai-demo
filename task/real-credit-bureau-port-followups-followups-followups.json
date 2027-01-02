@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T05:24:10Z",
@@ -35,5 +35,11 @@
       "decision": "Checkout smoke waits for the third test-card radio to render (Playwright waitFor, 10s) before counting them.",
       "rationale": "The cards render after /api/payment/config resolves, so the immediate count raced on a loaded host. Waiting on the real UI condition is deterministic; a sleep was rejected. Verified with one broader and four repeated filtered smoke runs (checkout*/held), all passing; the flake itself could not be reproduced on demand."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-credit-bureau-port-followups-followups-followups",
+    "pr_number": 1324,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1324",
+    "pushed_at": "2027-01-02T05:24:26Z"
+  }
 }
