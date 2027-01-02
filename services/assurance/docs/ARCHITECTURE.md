@@ -23,8 +23,11 @@ ex.domain.order    evt.order.management.held       -> q.assurance.order   -> ope
 REST               POST/GET/PATCH troubleTicket (the same use cases)
 ex.domain.order    evt.order.management.created | .fulfilment.changed | .cancelled -> q.assurance.order.sla -> B2B order clock
                    (dead letters: q.assurance.order.sla.dlx -> q.assurance.order.sla.dlq; B2B = Customer Management query.customer.get)
+customer.events    evt.customer.deleted            -> q.assurance.customer.erasure -> erase the customer's tickets (section 10; off unless ASSURANCE_ERASURE_QUEUE is set)
+                   (dead letters: q.assurance.customer.erasure.dlx -> q.assurance.customer.erasure.dlq)
 SLA monitor        every ASSURANCE_SLA_INTERVAL: open ticket / unfulfilled B2B order past its due date -> breached (one tx with its outbox row)
 outbox relay       -> ex.domain.assurance  evt.troubleticket.created | .resolved | .sla.breached | evt.order.sla.breached
+                   -> privacy.events       evt.privacy.customer.erased (the erase's confirmation)
 ```
 
 ## 1. What opens a ticket (decision)
@@ -172,7 +175,7 @@ Bearer JWT through `pkg/apiauth` (`docs/architecture/API_AUTH.md`), secure by de
 ## 6. Configuration and running
 `DB_URL`, `RABBITMQ_URL`, `AUTH_ISSUER_URL` and `AUTH_AUDIENCE` (required; section 4.1), `HTTP_PORT` (default 8080; REST under `/tmf-api/`, probes
 `/healthz`, `/readyz`, `/health` and `GET /metrics` on the same port), `ASSURANCE_OUTBOX_RETENTION`, `ASSURANCE_SLA_RULES` and
-`ASSURANCE_ORDER_SLA_RULES` and `ASSURANCE_SLA_INTERVAL` (sections 8 and 9), the `DB_*` pool settings. The service also makes an RPC
+`ASSURANCE_ORDER_SLA_RULES` and `ASSURANCE_SLA_INTERVAL` (sections 8 and 9), `ASSURANCE_ERASURE_QUEUE` (unset: the erasure consumer is off; section 10), the `DB_*` pool settings. The service also makes an RPC
 to Customer Management (`query.customer.get` on `customer.events`, own broker connection) to classify a customer (section 9). Compose: service `assurance`, port 8097, database `tmf_assurance_db` (from
 `scripts/db-init.sql`, fresh postgres volume only). Chart and gitops mirror of the topology:
 `gap-025-assurance-chart` (tmf-gitops work is on hold: the items are recorded there).
@@ -335,3 +338,56 @@ decided, and what was not:
 * Not here: erasure of `order_slas.customer_id` (`real-gdpr-erasure-assurance-order-sla`; pending rows, the retry of an erased customer
   and the audit redaction: `real-gdpr-erasure-assurance-order-sla-pending`), a notification of the breach, a
   TMF623 REST resource (as in section 8, the rules are configuration).
+
+## 10. GDPR erasure (`real-gdpr-erasure-assurance`)
+Contract: `docs/architecture/PERSONAL_DATA.md` section 4; event shapes `docs/interfaces/customer-erasure.json`.
+A trouble ticket is the operators' work item (TMF621: the related party is optional, the ticket is about the order), so on
+erasure it is **kept as an operational record** and only what names a person goes: the free text an operator typed
+(`name`, `description`, `resolution`, `status_change_reason`, cleared to `''`) and the customer link (`customer_id`, replaced
+by one fresh `erased-<uuid>` per erase). Status, dates, severity, type, source, the order, service order and saga ids and the
+resolution code stay, so the SLA clock, the breach monitor and the resume events work as before.
+
+* **Consumer.** `evt.customer.deleted` (`{"id": ...}`) on the exchange `customer.events`, on the durable queue named by
+  `ASSURANCE_ERASURE_QUEUE` (`q.assurance.customer.erasure`, dead-letter exchange `q.assurance.customer.erasure.dlx`, DLQ `.dlq`,
+  binding `customer.events -> q.assurance.customer.erasure : evt.customer.deleted`, all in `scripts/rabbitmq/definitions.json` and
+  pinned by `cmd/server/topology_test.go`). A malformed body is dead-lettered without retries, a database failure is retried
+  (`erasure.Handler`). **The consumer is off while the variable is unset** (a warning is logged at start and no ledger is
+  checked): the chart, compose and gitops must set it together with `ERASURE_REF_KEY` (and `APP_ENV` outside production) and
+  declare the queue, because production declares queues passively (`real-gdpr-erasure-assurance-followups`). With the
+  consumer on, the service does not start without `ERASURE_REF_KEY` (`erasure.LoadConsumerKeys`).
+* **One transaction** (`usecase.EraseCustomer`, as `system.assurance`, under the customer's advisory lock): the customer's
+  tickets are row-locked first (an in-flight status change or breach holds its ticket's row and writes its outbox row before it
+  commits, so the erase waits for it and its scrub sees that row; the breach monitor skips a locked row); the `outbox_events` rows
+  whose payload names the customer (`troubleTicket.customerId`) or one of its tickets (`troubleTicket.id`, which finds the events
+  that carry the free text without the customer id) lose their payload (`{"redacted": true}`) and, when still `PENDING` or `FAILED`,
+  become `DEAD`, which the relay never selects; published rows younger than `ASSURANCE_OUTBOX_RETENTION` lose their payload only,
+  older ones are the pruner's; the stored headers (the acting user) of those rows are removed. Then the tickets are cleared as
+  above, the customer's `audit.logged_actions` rows are redacted in place (`audit.redact_subject`, migration `000009`: a redacted
+  `trouble_tickets` row keeps ids, status, severity, type, source, dates and the resolution code, and drops the free text; the
+  customer id becomes the tombstone), the customer goes to `erased_customers` (migration `000008`, only HMACs) and
+  `evt.privacy.customer.erased` is queued in the outbox without a user (the relay publishes it to `privacy.events`). Outcome
+  `erased` when anything changed, else `nothing_found`; a second delivery changes nothing and confirms again. Counts:
+  `trouble_tickets`, `audit.logged_actions`, `outbox_events`.
+* **Audit user (owner decision 2026-12-29).** `audit.redact_subject` is rendered with the actor pseudonymisation on: an
+  `audit.user_name` equal to the customer (an exact match) becomes the tombstone id on every audit row. Tickets are opened by
+  operators and events, not by the customer, so this covers a token whose subject is the customer id.
+* **Late writes** (PERSONAL_DATA.md 4.5). `OpenTicket` checks the ledger under the customer's lock in the transaction that
+  stores the ticket (`ports.ErasureGuard`). For an erased customer a **manual** ticket (REST `POST`) is refused with `409`
+  `customerErased` (its free text would name the person again); the ticket of an **event** (a failed service order, a held order)
+  is a work item of the operators that still has to be worked, so it is **stored as the erase leaves a ticket** (tombstone id,
+  no free text), and its `evt.troubleticket.created` carries no customer. Without the consumer (no keys) no ledger is read.
+* **Canonical id.** The customer id is canonicalised (`erasure.CanonicalCustomerID`) when a ticket is created, for the
+  `customerId` filter of the listing and by the erase, so an erase by one form of a uuid finds the tickets written under
+  another. Tickets stored before this change under a non-canonical form (manual tickets only; the events carry
+  `uuid.NewString` ids) are not found by it.
+* **Migrations 000008 and 000009.** Both set `lock_timeout = '5s'`. 000008's down file drops the ledger (`-- LOSSY`): rolling
+  back past it needs a backup first (`docs/architecture/MIGRATIONS.md`, `docs/BACKUP_RESTORE.md`); 000009's down drops the
+  two audit functions. The older image still works after the up (tables and functions are only added). The SQL is the kit's
+  templates rendered once (`TestMigrationsAreTheKitsTemplates` fails when the template changes); the whitelist is pinned
+  against the table's columns (`TestAuditWhitelistCoversTheNonPersonalColumns`).
+* **Not here.** `order_slas` (section 9): the open clock's `customer_id`, the pending rows and their retry, the
+  `evt.order.sla.breached` outbox payloads and the order clock's ledger check are `real-gdpr-erasure-assurance-order-sla` and
+  `real-gdpr-erasure-assurance-order-sla-pending`. The audit rows of `order_slas` are already redacted by `customer_id`
+  (`audit.redact_subject` matches an unlisted table by it and keeps no key), so those tasks need no audit change beyond
+  listing the table. The scan of `audit.logged_actions` by `audit.redact_subject` is not indexed
+  (`real-gdpr-erasure-assurance-followups`, as the other services' `audit-redact-index` tasks).

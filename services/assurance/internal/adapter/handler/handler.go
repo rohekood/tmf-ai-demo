@@ -176,6 +176,9 @@ func writeFailure(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, "notFound", "no such resource")
 	case errors.Is(err, domain.ErrInvalidTransition):
 		writeError(w, http.StatusConflict, "invalidTransition", err.Error())
+	case errors.Is(err, domain.ErrCustomerErased):
+		// Its own code: no ticket can name an erased customer, and retrying would not help.
+		writeError(w, http.StatusConflict, "customerErased", err.Error())
 	default:
 		slog.Error("trouble ticket request failed", "error", err)
 		writeError(w, http.StatusInternalServerError, "internalError", "internal error")

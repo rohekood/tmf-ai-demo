@@ -179,11 +179,12 @@ func TestCreateTicket_Refusals(t *testing.T) {
 		status int
 		code   string
 	}{
-		"not json":       {"{", nil, http.StatusBadRequest, "badRequest"},
-		"two documents":  {`{} {}`, nil, http.StatusBadRequest, "badRequest"},
-		"too large":      {`{"name":"` + strings.Repeat("x", 1<<20) + `"}`, nil, http.StatusRequestEntityTooLarge, "payloadTooLarge"},
-		"invalid":        {`{"name":""}`, domain.ErrInvalidRequest, http.StatusBadRequest, "invalidBody"},
-		"internal error": {`{"name":"x"}`, errBoom, http.StatusInternalServerError, "internalError"},
+		"not json":        {"{", nil, http.StatusBadRequest, "badRequest"},
+		"two documents":   {`{} {}`, nil, http.StatusBadRequest, "badRequest"},
+		"too large":       {`{"name":"` + strings.Repeat("x", 1<<20) + `"}`, nil, http.StatusRequestEntityTooLarge, "payloadTooLarge"},
+		"invalid":         {`{"name":""}`, domain.ErrInvalidRequest, http.StatusBadRequest, "invalidBody"},
+		"erased customer": {`{"name":"x","customerId":"c"}`, domain.ErrCustomerErased, http.StatusConflict, "customerErased"},
+		"internal error":  {`{"name":"x"}`, errBoom, http.StatusInternalServerError, "internalError"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			rec := call(serve(&fakeSvc{err: tc.err}), http.MethodPost, handler.TicketPath, tc.body)

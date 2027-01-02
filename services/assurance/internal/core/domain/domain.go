@@ -193,7 +193,7 @@ func NewTicket(r TicketRequest, now time.Time) Ticket {
 	return Ticket{
 		ID: uuid.NewString(), Name: r.Name, Description: r.Description, Severity: r.Severity, TicketType: r.TicketType,
 		Source: r.Source, SourceKey: r.SourceKey, Status: StatusAcknowledged,
-		OrderID: r.OrderID, ServiceOrderID: r.ServiceOrderID, SagaID: r.SagaID, CustomerID: r.CustomerID,
+		OrderID: r.OrderID, ServiceOrderID: r.ServiceOrderID, SagaID: r.SagaID, CustomerID: CanonicalCustomerID(r.CustomerID),
 		CreatedAt: stamp(now), UpdatedAt: stamp(now),
 	}
 }

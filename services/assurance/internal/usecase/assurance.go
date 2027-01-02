@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"tmf/pkg/erasure"
 	"tmf/services/assurance/internal/core/domain"
 	"tmf/services/assurance/internal/core/ports"
 )
@@ -17,6 +18,8 @@ type Service struct {
 	pub  ports.EventPublisher
 	now  func() time.Time
 	sla  domain.SLARules
+	// guard answers whether a customer was erased (nil: no guard, the erasure consumer is off).
+	guard ports.ErasureGuard
 }
 
 // Option configures a Service.
@@ -27,6 +30,12 @@ func WithClock(now func() time.Time) Option { return func(s *Service) { s.now = 
 
 // WithSLARules replaces the SLA rule table (default domain.DefaultSLARules).
 func WithSLARules(r domain.SLARules) Option { return func(s *Service) { s.sla = r } }
+
+// WithErasureGuard makes OpenTicket check the tombstone ledger for the customer of a ticket
+// (docs/architecture/PERSONAL_DATA.md 4.5): a manual ticket for an erased customer is refused
+// (domain.ErrCustomerErased) and the ticket of an event is stored as the erase leaves one, under a
+// tombstone id with no free text.
+func WithErasureGuard(g ports.ErasureGuard) Option { return func(s *Service) { s.guard = g } }
 
 // New returns the service over its repository, transaction manager and event publisher.
 func New(repo ports.Repository, tm ports.TransactionManager, pub ports.EventPublisher, opts ...Option) *Service {
@@ -41,7 +50,11 @@ var _ ports.Assurance = (*Service)(nil)
 
 // OpenTicket stores the ticket as acknowledged together with evt.troubleticket.created, in one
 // transaction. A source key is unique: a repeated event returns the stored ticket, in whatever
-// status it has reached by then, and records nothing.
+// status it has reached by then, and records nothing. For a customer whose erase has run (the
+// guard, which also takes the customer's lock so an erase racing this ticket either removes it or
+// is seen) a manual ticket is refused with domain.ErrCustomerErased, and the ticket of an event
+// (a failed service order, a held order: a work item of the operators, TMF621) is stored
+// anonymised, as the erase leaves a ticket, so the fallout still gets worked.
 func (s *Service) OpenTicket(ctx context.Context, r domain.TicketRequest) (domain.Ticket, bool, error) {
 	if err := r.Validate(); err != nil {
 		return domain.Ticket{}, false, err
@@ -51,6 +64,9 @@ func (s *Service) OpenTicket(ctx context.Context, r domain.TicketRequest) (domai
 	err := s.tm.Run(ctx, func(ctx context.Context) error {
 		var err error
 		t := domain.NewTicket(r, s.now())
+		if err := s.applyErasure(ctx, r.Source, &t); err != nil {
+			return err
+		}
 		t.StartClock(s.sla)
 		ticket, created, err = s.repo.CreateTicket(ctx, t)
 		if err != nil || !created {
@@ -67,6 +83,22 @@ func (s *Service) OpenTicket(ctx context.Context, r domain.TicketRequest) (domai
 		slog.InfoContext(ctx, "trouble ticket already open for the source key", "ticketId", ticket.ID, "sourceKey", ticket.SourceKey, "status", ticket.Status)
 	}
 	return ticket, created, nil
+}
+
+// applyErasure anonymises the ticket of an erased customer, or refuses a manual one.
+func (s *Service) applyErasure(ctx context.Context, source string, t *domain.Ticket) error {
+	if s.guard == nil || t.CustomerID == "" {
+		return nil
+	}
+	erased, err := s.guard.IsErased(ctx, t.CustomerID)
+	if err != nil || !erased {
+		return err
+	}
+	if source == domain.SourceManual {
+		return domain.ErrCustomerErased
+	}
+	t.Anonymise(erasure.NewTombstoneID())
+	return nil
 }
 
 // Transition moves the ticket under its row lock, so two requests take turns, and records
@@ -111,5 +143,6 @@ func (s *Service) GetTicket(ctx context.Context, id string) (domain.Ticket, erro
 }
 
 func (s *Service) ListTickets(ctx context.Context, f domain.TicketFilter) ([]domain.Ticket, int64, error) {
+	f.CustomerID = domain.CanonicalCustomerID(f.CustomerID)
 	return s.repo.ListTickets(ctx, f)
 }

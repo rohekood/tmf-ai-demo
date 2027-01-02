@@ -5,6 +5,7 @@ import (
 	"context"
 	"time"
 
+	"tmf/pkg/erasure"
 	"tmf/services/assurance/internal/core/domain"
 )
 
@@ -141,4 +142,37 @@ type OrderSLA interface {
 	// EndOrderClock ends the order's open clock as fulfilled or cancelled; an order without a clock
 	// (not B2B) or with an ended one changes nothing. It reports whether a clock ended.
 	EndOrderClock(ctx context.Context, orderID, status string) (ended bool, err error)
+}
+
+// ErasureGuard answers whether a customer was erased (docs/architecture/PERSONAL_DATA.md 4.5), for
+// the writes that could recreate what the erase removed.
+type ErasureGuard interface {
+	// IsErased reports whether the tombstone ledger holds the customer. It takes the customer's lock
+	// until the end of the transaction, so a ticket that read "not erased" cannot commit after an
+	// erase that already looked for the customer's tickets. It needs a transaction.
+	IsErased(ctx context.Context, customerID string) (bool, error)
+}
+
+// ErasureStore holds the data operations of the erase of a customer. Every method needs a
+// transaction (TransactionManager.Run): the erase is one local transaction (4.3).
+type ErasureStore interface {
+	ErasureGuard
+	// LockCustomer takes the customer's lock until the end of the transaction, before anything is
+	// read or written for the erase.
+	LockCustomer(ctx context.Context, customerID string) error
+	// Anonymise scrubs the outbox rows naming the customer, removes the free text and the customer
+	// link of the customer's tickets and redacts the audit rows (4.6, 4.8, 4.9), in that order.
+	// tombstone is the erased-<uuid> id of this run. It is idempotent.
+	Anonymise(ctx context.Context, customerID, tombstone string) (domain.ErasureResult, error)
+	// RecordErased writes the customer to the tombstone ledger (4.5).
+	RecordErased(ctx context.Context, customerID string) error
+	// QueueConfirmation stores evt.privacy.customer.erased in the outbox (4.10), without a user.
+	QueueConfirmation(ctx context.Context, c erasure.Confirmation) error
+}
+
+// ErasureUseCase is what the evt.customer.deleted consumer needs.
+type ErasureUseCase interface {
+	// EraseCustomer erases the customer and queues the confirmation, in one transaction. It is
+	// idempotent: a second call changes nothing and confirms again.
+	EraseCustomer(ctx context.Context, customerID string) error
 }
