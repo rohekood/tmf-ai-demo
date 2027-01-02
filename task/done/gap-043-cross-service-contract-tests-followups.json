@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-043-cross-service-contract-tests review",
   "description": "Non-blocking findings from the review of gap-043-cross-service-contract-tests (PR #813, https://github.com/rohekood/tmf-ai-demo/pull/813).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "pkg, services/self-service/bff, services/pocv, services/shopping-cart, services/product-catalog-management",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T04:19:24Z",
@@ -55,21 +54,10 @@
     "pushed_at": "2027-01-02T04:19:51Z"
   },
   "review": {
-    "reviewed_at": "2027-01-02T04:20:38Z",
+    "reviewed_at": "2027-01-02T04:46:10Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1305",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "BLOCKING: services/order-management/internal/usecase/contract_test.go:64 reads services/self-service/docs/contracts/saga-status-completed.json at runtime (repoFile); the PR deletes that file, so TestReplyMatchesTheDocumentedContract now fails (verified: open ../../../../services/self-service/docs/contracts/saga-status-completed.json: no such file). The task decision claiming 'the test does not read the file' is wrong. Point the read at testdata/contracts/saga/reply.pocv.saga.status.completed.json (a one-line test path change; the comment on line 29 then also needs the new path), or keep the file readable at the old path. scripts/ci-module-inputs.txt already drops the order-management/self-service-docs rule, so with the new path the '* testdata/' rule covers the trigger.",
-        "file": "services/order-management/internal/usecase/contract_test.go",
-        "line": 64
-      },
-      {
-        "summary": "BLOCKING: services/self-service/docs/ANALYSIS_ORDERING.md:746 still links contracts/saga-status-completed.json, now a dead link; point it at testdata/contracts/saga/reply.pocv.saga.status.completed.json.",
-        "file": "services/self-service/docs/ANALYSIS_ORDERING.md",
-        "line": 746
-      }
-    ],
-    "notes": "Not reached after the blocking finding: coverage gate, UI tests, lint, script tests (CI was still pending). Verified: pkg/contract tests pass; mutation (disable the optional-key allowance) makes 3 subtests fail; optional design is not vacuous (a missing non-optional key still fails, a listed key keeps its type check, an optional key does not excuse keys below it)."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1. Both blockers fixed: nothing under services/order-management is edited (the old completed-saga copy is restored and TestLegacySagaStatusCompletedCopyMatchesTheContractFixture fails when it diverges, proven by mutation); the ANALYSIS_ORDERING link resolves. The new follow-up order-management-saga-contract-fixture-path is well formed; decisions are append-only. Verified: coverage gate for pkg, services/pocv, services/self-service/bff at 100%; UI coverage gate 100%; golangci-lint clean on the three modules; ci-plan, ci-changed-modules and check-e2e-module-inputs pass; order-management TestReplyMatchesTheDocumentedContract passes (read-only). No non-blocking findings."
   }
 }
