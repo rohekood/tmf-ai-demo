@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-028-mock-images-ci-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-028-mock-images-ci-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1325).",
+  "status": "open",
+  "milestone": "M2",
+  "area": ".github/workflows",
+  "depends_on": [
+    "gap-028-mock-images-ci-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "The per-mock caller jobs in .github/workflows/mock-providers-ci.yml are now duplicated (<name> and <name>-pr with identical inputs); consider a YAML-anchor-free guard such as a CI check (or comment-enforced test) that the pair's 'with:' blocks stay identical, or fold the inputs into one reusable wrapper, to avoid drift.",
+      "done": false
+    },
+    {
+      "step": "Make actionlint available in the reviewer/dev toolchain (it was not installed locally, so the workflow lint was only confirmed by the earlier reviewer and CI).",
+      "done": false
+    }
+  ]
+}

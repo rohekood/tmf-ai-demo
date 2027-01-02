@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-028-mock-images-ci-followups review",
   "description": "Non-blocking findings from the review of gap-028-mock-images-ci-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1119).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": ".github/workflows",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T05:24:20Z",
@@ -31,5 +30,12 @@
     "pr_number": 1325,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1325",
     "pushed_at": "2027-01-02T05:24:27Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T05:50:10Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1325",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "CI run 53253868324: mock-billing-pr and mock-gis-pr build-and-push passed; job log shows GITHUB_TOKEN permissions Contents/Metadata/Packages read, build-push-action push: false, no login step run. Pin SHA ad51787 is the v8.1.4 tag. pull_request vs != pull_request conditions are complementary. Non-blocking findings tracked in gap-028-mock-images-ci-followups-followups-followups."
   }
 }
