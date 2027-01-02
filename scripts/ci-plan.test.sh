@@ -159,6 +159,49 @@ crlf_ui_case dir-lookalike services/self-service/docs/contracts-old/saga.json fa
 crlf_ui_case file testdata/a.b/cases.json true
 crlf_ui_case file-lookalike testdata/a.b/cases.json.bak false
 
+# A trailing blank before the CR (`ui <path> \r`) is not a filter: the plan must not reject it.
+blank="$tmp/blank"
+mkdir -p "$blank/scripts"
+cp "$here/ci-plan.sh" "$here/ci-changed-modules.sh" "$blank/scripts/"
+printf 'go 1.22\n\nuse (\n\t./pkg\n)\n' >"$blank/go.work"
+printf 'ui docs/ui-in/ \r\n' >"$blank/scripts/ci-module-inputs.txt"
+git -C "$blank" init -q -b main
+git -C "$blank" config user.email t@example.com
+git -C "$blank" config user.name t
+git -C "$blank" config commit.gpgsign false
+git -C "$blank" add -A
+git -C "$blank" commit -q -m base
+mkdir -p "$blank/docs/ui-in"
+echo x >"$blank/docs/ui-in/a.json"
+git -C "$blank" add -A
+git -C "$blank" commit -q -m change
+got="$(EVENT=pull_request BASE="$(git -C "$blank" rev-parse main~1)" "$blank/scripts/ci-plan.sh" 2>&1 | grep '^ui=')"
+if [ "$got" != 'ui=true' ]; then echo "FAIL: ui-rule-trailing-blank-crlf: got $got"; failures=$((failures + 1)); else echo "ok: ui-rule-trailing-blank-crlf"; fi
+
+# A ui rule takes no filter: a `go-only` there would be ignored and over-trigger, so the plan fails
+# closed (also for a push, where ci-changed-modules.sh does not read the rules).
+for bad in 'ui services/self-service/docs/contracts/ go-only' 'ui services/self-service/docs/contracts/ go-only\r'; do
+  for ev in pull_request push; do
+    badr="$tmp/badui"
+    mkdir -p "$badr/scripts"
+    cp "$here/ci-plan.sh" "$here/ci-changed-modules.sh" "$badr/scripts/"
+    printf 'go 1.22\n\nuse (\n\t./pkg\n)\n' >"$badr/go.work"
+    printf '%s\n' "$bad" >"$badr/scripts/ci-module-inputs.txt"
+    git -C "$badr" init -q -b main
+    git -C "$badr" config user.email t@example.com
+    git -C "$badr" config user.name t
+    git -C "$badr" config commit.gpgsign false
+    git -C "$badr" add -A
+    git -C "$badr" commit -q -m base
+    if EVENT="$ev" BASE="$(git -C "$badr" rev-parse main)" "$badr/scripts/ci-plan.sh" >/dev/null 2>&1; then
+      echo "FAIL: ui-rule-with-filter ($ev) must fail"; failures=$((failures + 1))
+    else
+      echo "ok: ui-rule-with-filter ($ev)"
+    fi
+    rm -rf "$badr"
+  done
+done
+
 # The repository's real rules file declares the two external inputs of the UI tests (no fixture lines).
 real="$tmp/real"
 mkdir -p "$real/scripts"
