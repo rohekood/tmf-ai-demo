@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-customer-engagement-unclassified-replay-followups review",
   "description": "Non-blocking findings from the review of PR 933 (https://github.com/rohekood/tmf-ai-demo/pull/933) of gap-025-customer-engagement-unclassified-replay-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/customer-engagement",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T00:03:25Z",
@@ -41,5 +40,12 @@
     "pr_number": 1266,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1266",
     "pushed_at": "2027-01-02T00:03:51Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T00:09:38Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1266",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests-only PR. Full customer-engagement suite with -race green; both touched tests stable at -count=10; coverage gate 100%; golangci-lint 0 issues. Mutations: always re-looking up under the lock fails the concurrent test (call looked up more than once); using the unlocked read instead of the lock fails the new erasure test. Item 3 evidence holds on origin/main: dead-letter-operator-ui depends_on resend-operator-ui."
   }
 }
