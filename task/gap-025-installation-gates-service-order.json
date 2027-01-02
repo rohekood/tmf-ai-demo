@@ -70,5 +70,11 @@
       "rationale": "Assigned umbrella version for this PR in the rebase batch; avoids a version clash with the other in-flight PRs."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-installation-gates-service-order",
+    "pr_number": 1269,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1269",
+    "pushed_at": "2027-01-02T00:19:22Z"
+  }
 }
