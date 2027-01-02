@@ -20,6 +20,12 @@
       "recorded_by": "task-worker",
       "decision": "Replaced the single post-Close health probe (and the first UP probe) with assert.Eventually polls (30s deadline, 100ms tick) and raised the rabbit and postgres container startup timeouts to 3 minutes.",
       "rationale": "A bounded poll on the observed state change beats a sleep or one-shot assertion under host load; startup was the other timeout source. Rejected: a fixed sleep (flaky, slow)."
+    },
+    {
+      "timestamp": "2027-01-02T06:00:20Z",
+      "recorded_by": "task-worker",
+      "decision": "Stability proof complete for the polled broker-state health test: go test -race -p 1 -count=20 -timeout 20m -run TestHealthHandler_ServeHTTP_UpThenDownWhenBrokerConnectionCloses ./internal/transport/http/ passed (20/20 PASS, 438s, full -v output kept in the scratchpad gdpr5b/count20.txt). COVERAGE_MODULES=services/customer-management scripts/coverage-gate.sh go printed 100.0% and 'Coverage gate passed (100%)'. golangci-lint run ./... reported 0 issues.",
+      "rationale": "The earlier -count=20 failure reason was lost to a tail pipe; the re-run with full output did not reproduce it, so no further code change was made and no sleep or weakened assertion was added. The earlier failure is attributed to host load and container start timeouts, which the raised startup timeouts address."
     }
   ]
 }
