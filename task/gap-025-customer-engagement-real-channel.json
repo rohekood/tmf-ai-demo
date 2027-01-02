@@ -79,5 +79,11 @@
       "rationale": "The chart change needs the umbrella bump and Chart.lock refresh and the Secret goes through SOPS in enercon-gitops (owner merges); both are useless until the provider is chosen. The compose stack could not be brought up on this loaded host, and the claim is not made that it was smoked. Three follow-up tasks carry them: gap-025-customer-engagement-smtp-chart, raise-gitops-customer-engagement-smtp, gap-025-customer-engagement-smtp-compose-smoke."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-customer-engagement-real-channel",
+    "pr_number": 1275,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1275",
+    "pushed_at": "2027-01-02T00:35:50Z"
+  }
 }
