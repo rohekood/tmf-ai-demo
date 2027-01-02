@@ -184,7 +184,7 @@ Bearer JWT through `pkg/apiauth` (`docs/architecture/API_AUTH.md`), secure by de
 
   An idempotent `POST serviceOrder` for an `externalId` that has an order answers `200` with the stored order only
   to a holder of `serviceorder:read:any`; any other caller (the fulfilment identity holds create without read) gets
-  `200` with `id`, `href`, `state` and `externalId` alone, so a repeat is not a way to read an order.
+  `200` with `id` and `href` alone, so a repeat is not a way to read an order.
   A missing scope is `403` with `error="insufficient_scope"`, answered before the path id, the query or the
   body is looked at. The scopes are granted to the fulfilment client and the operators' role by an
   administrator (`gap-010-jwt-roles-scopes-authorization` defines the role model); a customer token holds none.
@@ -199,7 +199,7 @@ Bearer JWT through `pkg/apiauth` (`docs/architecture/API_AUTH.md`), secure by de
 
 | Method and path | |
 | :--- | :--- |
-| `POST /tmf-api/serviceOrdering/v4/serviceOrder` | store: 201 new (acknowledged), 200 for an `externalId` that has an order (the stored order for `serviceorder:read:any`, else `id`, `href`, `state`, `externalId` only), 400 invalid |
+| `POST /tmf-api/serviceOrdering/v4/serviceOrder` | store: 201 new (acknowledged), 200 for an `externalId` that has an order (the stored order for `serviceorder:read:any`, else `id` and `href` only), 400 invalid |
 | `GET .../serviceOrder`, `GET .../serviceOrder/{id}` | `?externalId=&orderId=&state=&offset=&limit=`; `X-Total-Count`; an `{id}` that is not a canonical lower-case UUID is a 404 before any lookup |
 | `PATCH .../serviceOrder/{id}` | `{state, reason?, cancellationReason?}`: 200, 400 unknown target state or a failure without reason, 404, 409 forbidden move |
 | `POST .../cancelServiceOrder` | 201 with the CancelServiceOrder task, state `done` (the cancel is applied synchronously; the task is not stored, so it has no href or GET route; the order's `cancelled` state is on `GET serviceOrder/{id}`); `serviceOrder.id` or the `externalId` extension; 404, 400, 409 once in progress |
