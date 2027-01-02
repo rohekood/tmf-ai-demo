@@ -21,7 +21,7 @@
       "done": false
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T01:15:00Z",
@@ -35,5 +35,11 @@
       "decision": "Item 3 (owner review of the DECLINE_TEXT wording) is handed off as MOVED to the new task owner-order-status-decline-wording, carried there verbatim and unticked.",
       "rationale": "Customer-facing wording is a product call TM Forum does not settle and the worker must not guess new wording. It does not block the code items, so a separate owner task that depends_on this one lets this PR proceed. The MOVED item is left unticked here per docs/TASK_BOARD_CONVENTIONS.md (tick policy is pending owner-board-moved-item-tick-policy)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-saga-payment-decline-reason-followups",
+    "pr_number": 1287,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1287",
+    "pushed_at": "2027-01-02T01:26:32Z"
+  }
 }
