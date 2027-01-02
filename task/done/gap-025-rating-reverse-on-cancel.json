@@ -58,6 +58,12 @@
       "recorded_by": "task-worker",
       "decision": "Reverted services/order-management/docs/ARCHITECTURE.md to origin/main, so the PR has no change under services/order-management/. The correction of its two stale sentences moved to task/gap-025-rating-reverse-on-cancel-followups.json, created by the reviewer. docs/interfaces/order-management.json stays edited.",
       "rationale": "order-management is untagged, so touching it would cut its first release (review finding). Rejected: keeping the doc fix here, because it would trigger that release. This supersedes the earlier decision about editing that file; the earlier entry is left as is because decisions are append-only."
+    },
+    {
+      "timestamp": "2027-01-02T11:00:25Z",
+      "recorded_by": "orchestrator (rebase)",
+      "decision": "Rebased onto origin/main cd49614c1 (main had gained the operator re-rating path RateOrderWithTaxRates / OrderRated / WithTaxRates in rating). Conflicts in services/rating/internal/core/ports/ports.go, core/domain/domain_test.go and usecase/rating_test.go were both-sides additions and were resolved by keeping main's code and tests and adding this PR's reversal port methods and tests beside them. Migration 000005_charge_reversals stays 000005: main's rating migrations still end at 000004.",
+      "rationale": "Keep main's changes plus the PR's intent. Coverage gate (services/rating 100%) and golangci-lint (0 issues) re-run on the rebased branch."
     }
   ],
   "git": {
