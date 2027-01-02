@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-service-inventory-chart review",
   "description": "Non-blocking findings from the review of PR #858 (https://github.com/rohekood/tmf-ai-demo/pull/858) of gap-025-service-inventory-chart.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "releases/charts, task board",
   "depends_on": [
@@ -38,11 +38,17 @@
       "rationale": "Verified on the rebased branch: task/done/gap-025-service-inventory-api-auth-chart-env.json has status closed; the deployment template wires AUTH_ISSUER_URL and AUTH_AUDIENCE; guards.yaml fails service-inventory.enabled=true without them; scripts/check-helm-charts.sh prints 'helm charts OK'; the gitops item is in task/done/raise-gitops-service-inventory-chart-items.json. origin/main umbrella is still 0.58.0 (below 0.67.1), so the 0.70.0 fallback does not apply."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-service-inventory-chart-followups",
     "pr_number": 1292,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1292",
     "pushed_at": "2027-01-02T02:04:37Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T03:57:10Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1292",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Verified with helm: tmf-platform render with service-inventory.enabled=true and no auth env fails in guards.yaml:150; with authIssuerUrl/authAudience it renders AUTH_ISSUER_URL and AUTH_AUDIENCE in the deployment. helm lint --strict and scripts/check-helm-charts.sh pass. api-auth-chart-env is closed in task/done/. values.yaml comment re-wrapped. service-inventory 0.1.1, umbrella 0.67.1 unique vs main (0.58.0) and open PRs. Chart.lock consistent. Chart-only, no code; only CodeQL checks were pending at review time."
   }
 }
