@@ -29,6 +29,12 @@
       "recorded_by": "task-worker",
       "decision": "No new tmf-ai-demo code or chart task is raised.",
       "rationale": "Reading the charts and service found them consistent. The one external dependency, no product-configurator-v* image yet, is already tracked by the gitops task's image precondition; the release workflow exists (.github/workflows/product-configurator-ci.yml via _service-ci-template.yml, #1011) and tags on the next push to main touching services/product-configurator."
+    },
+    {
+      "timestamp": "2027-01-02T11:25:44Z",
+      "recorded_by": "orchestrator",
+      "decision": "Owner decided 2027-01-02: MOVED / later-task items are ticked and the task closes; both MOVED items (shopping-cart.env.configuratorUrl wiring and the cart/configurator networkPolicy pair) carried by raise-gitops-cart-configurator-wiring-followups.",
+      "rationale": "The pr-decision override (review comment: untick the two MOVED items because gitops main does not meet them) is answered by the owner's board policy of 2027-01-02: a MOVED item stays ticked and the receiving task raise-gitops-cart-configurator-wiring-followups, which holds both items verbatim and unticked, carries the work. Both items are already ticked, so no checklist change is needed. review.verdict is left as pr-decision recorded it (needs_work); a fresh pr-decision pass is needed to record an accept before this task can close."
     }
   ],
   "review": {
