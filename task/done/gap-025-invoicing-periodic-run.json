@@ -82,6 +82,12 @@
       "recorded_by": "orchestrator",
       "decision": "Rebased on main (tmf-platform umbrella 0.74.0 after #1260, plus #1332 and #1334). Umbrella stays 0.75.0's successor 0.76.0 (still free and above main's 0.74.0); billing-invoicing stays 0.6.0 (main's is still 0.5.0). No migration renumbering: main's billing-invoicing migrations still end at 000012, so this PR's 000013_bill_cycle_runs stays the next version. Chart.lock refreshed with the docs/KUBERNETES.md section 6 temp-copy recipe; scripts/check-helm-charts.sh, the default umbrella helm template render and the coverage gate for services/billing-invoicing (100%) pass.",
       "rationale": "Main's umbrella moved to 0.74.0, which conflicted with the PR's Chart.yaml; 0.76.0 is still this PR's free umbrella version and its migration number is still free, so only the rebase and lock check were needed."
+    },
+    {
+      "timestamp": "2027-01-02T07:44:06Z",
+      "recorded_by": "orchestrator",
+      "decision": "Rebased on main (tmf-platform umbrella 0.80.0 after #1258, service-ordering chart 0.1.1). Umbrella moves to 0.84.0 (0.81.0 to 0.83.0 and 0.85.0 go to the other open chart PRs rebased in the same pass); billing-invoicing 0.6.0 stays, as main's billing-invoicing chart is still 0.5.0 and main bumped no sub-chart this PR touches. Migration 000013_bill_cycle_runs keeps its number: main's billing-invoicing migrations still end at 000012. Chart.lock refreshed with the docs/KUBERNETES.md section 6 temp-copy recipe; scripts/check-helm-charts.sh and the default umbrella helm template render pass. Main changed services/billing-invoicing Go files this PR also touches (cmd/server/main.go, invoicing_repo_test.go; merged without conflict), so the coverage gate was re-run for services/billing-invoicing: 100%.",
+      "rationale": "Main's umbrella moved to 0.80.0, so this PR takes the next free umbrella version."
     }
   ],
   "git": {
