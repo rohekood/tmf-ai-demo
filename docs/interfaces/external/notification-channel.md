@@ -27,7 +27,7 @@ Request (`domain.Message`, `services/customer-engagement/internal/core/domain/do
 |---|---|---|
 | ID | string (UUID) | message id; the **idempotency key** |
 | Type | string | `orderCreated`, `orderCompleted`, `orderHeld`, `orderCancelled`, `orderRejected`, `billIssued` (`domain.go:259-265`) |
-| ChannelType | string | the channel; today always `log` (`domain.go:344`, `NewMessage`; `domain.go:397`, `NewBillMessage`) |
+| ChannelType | string | the channel; today always `log` (`ChannelLog`, `domain.go:344`, `NewMessage`; `domain.go:397`, `NewBillMessage`) |
 | Subject | string | short subject |
 | Content | string | plain-text body, for example `Your order <id> is completed.` (`domain.go:331-342`), or for a bill `Your bill <billId> for 2026-12 is ready. Total 349.78 EUR, amount due 217.80 EUR. Bill date 2026-12-25T10:00:00Z.` (`NewBillMessage`, `domain.go:395-400`) |
 | CustomerID | string | opaque customer id, at most 128 characters; **the only receiver the message holds** |
@@ -135,8 +135,8 @@ provider's sandbox:
 - Any delivery: it only logs, and cannot fail, so the failure path (`RecordSendFailure`, the
   `failed` state) is tested only with other doubles.
 - Receiver resolution, channel preference and consent: no contact is looked up.
-- A channel choice: `ChannelType` is fixed to `log` (`domain.go:344`, `:397`) and shown to clients as
-  `messageType` (`services/customer-engagement/internal/adapter/handler/dto.go:44`). Real channels need a per-customer value.
+- A channel choice: `ChannelType` is fixed to `ChannelLog` (`domain.go:344`, `:397`) and shown to clients as
+  `messageType` (field `MessageType`, `services/customer-engagement/internal/adapter/handler/dto.go:44`). Real channels need a per-customer value.
 - Authentication, deadlines (it ignores the context), rate limiting.
 - A delivery id and delivery status callbacks (delivered, bounced): `Send` returns only an error.
 - Typed definite failures that skip the retries.

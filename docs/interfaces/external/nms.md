@@ -66,8 +66,10 @@ the call at `activation.go:317`). Here the call's outcome decides the service or
 * success (`nil`): the configuration is gone; the deactivation completes and the service order goes on to release the resources;
 * a definite refusal, `fmt.Errorf("%w: <reason>", domain.ErrRejected)` (`activation.go:318-321`): the deactivation is recorded as failed with the
   reason, the delete service order fails and **keeps its resources** (a configuration that may still run must not free its port);
-* any other error (unreachable, timeout, 5xx): the command is retried by the consumer; at the retry ceiling it is dead-lettered and the
-  deactivation stays requested.
+* any other error (unreachable, timeout, 5xx): the command is retried by the consumer and, past the consumer's ceiling, dead-lettered; the
+  deactivation stays `requested` and the service's resumer keeps retrying it until the retry budget (section 5) is used up, when it is
+  recorded as failed (`network unavailable, gave up retrying`, `services/service-activation/internal/usecase/activation.go:306-330`),
+  the delete service order fails and keeps its resources.
 A provider must therefore return `nil` for a `ref` it does not know or has already taken back (the idempotency rule of section 3 is what makes
 the redelivery of a deactivation safe), and `ErrRejected` only for a refusal that retrying cannot change.
 
@@ -86,13 +88,16 @@ real adapter, recorded here so it cannot be forgotten: the provider confirms in 
 is supported and says how long it takes (so the 8 s call deadline of section 5 can be checked against it), and contract test 7 below
 passes in its sandbox.
 
-**Operator action when a deactivation is dead-lettered.** A deactivation that keeps failing with a transient error is retried up to the
-consumer's ceiling and then dead-lettered (`q.service.activation.dlq`); the deactivation stays `requested`, no result event is
-published, so the delete service order never ends and the termination order's fulfilment stays `inProgress`. The operator finds it with
+**Operator action when a deactivation cannot reach the provider.** A deactivation that keeps failing with a transient error is retried up
+to the consumer's ceiling and then dead-lettered (`q.service.activation.dlq`); it stays `requested` and the resumer goes on retrying it, so
+while the budget (`SERVICE_ACTIVATION_RETRY_BUDGET`, 6h) lasts the delete service order does not end and the termination order's
+fulfilment stays `inProgress`. The operator finds it with
 `GET /tmf-api/productOrderingManagement/v4/productOrder?kind=termination&fulfilmentState=open&createdBefore=<an hour ago>` (Order
-Management, scope `order:read:any`), reads the failed message in `q.service.activation.dlq`, fixes the provider and replays the message
-(shovel the dead letter back to `q.service.activation`); a replay is safe because `Rollback` is idempotent. If the configuration was in
-fact removed by hand, the replay completes at once.
+Management, scope `order:read:any`) and fixes the provider: the resumer then completes the deactivation by itself. Once the budget is used
+up the deactivation is recorded as failed, `evt.service.deactivation.failed` is published and the delete service order fails and keeps its
+resources, so the operator acts on that event (and on the failed order), not only on the dead letter. Replaying a dead-lettered message
+(shovel it from `q.service.activation.dlq` back to `q.service.activation`) is only useful within the budget, and is safe because `Rollback`
+is idempotent; if the configuration was in fact removed by hand, the replay completes at once.
 
 ## 3. Idempotency
 
@@ -115,7 +120,7 @@ id: a command is retried after a transient failure and a second replica may appl
 | Unreachable, timeout, 5xx, throttled, unknown | any other error (not wrapping `ErrRejected`) | Command is retried by the consumer (`activation.go:119-121`); once the retry budget (section 5) is used up the activation fails as unavailable |
 | Rollback failure | `Rollback`: any error | Logged, activation recorded with `rolledBack=false`; not retried |
 | Rollback of a terminated product's configuration refused | `Rollback`: `fmt.Errorf("%w: <reason>", domain.ErrRejected)` | Deactivation recorded as failed (`evt.service.deactivation.failed`), the delete service order fails and keeps its resources; not retried |
-| Rollback of a terminated product's configuration, provider unreachable | `Rollback`: any other error | Command retried by the consumer; dead-lettered at the ceiling |
+| Rollback of a terminated product's configuration, provider unreachable | `Rollback`: any other error | Command retried by the consumer and the resumer; once the retry budget (section 5) is used up the deactivation fails as unavailable (`evt.service.deactivation.failed`) and the delete service order keeps its resources |
 
 The reason in `ErrRejected` is shown to staff and stored, so it must not contain personal data or
 secrets. A provider must not use `ErrRejected` for a transient condition: that would fail the
