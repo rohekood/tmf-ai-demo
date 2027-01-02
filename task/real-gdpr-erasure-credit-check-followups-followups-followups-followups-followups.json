@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-gdpr-erasure-credit-check-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #1167 (task real-gdpr-erasure-credit-check-followups-followups-followups-followups).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/customer-management",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "services/customer-management internal/transport/http health_test.go: stabilise TestHealthHandler_ServeHTTP_UpThenDownWhenBrokerConnectionCloses, which timed out under host load in the coverage gate (passes on rerun); wait on the broker state change with a bounded poll or generous deadline instead of a fixed timing, and prove it with repeated runs under load",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "in_review",
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T05:49:04Z",
+      "recorded_by": "task-worker",
+      "decision": "Replaced the single post-Close health probe (and the first UP probe) with assert.Eventually polls (30s deadline, 100ms tick) and raised the rabbit and postgres container startup timeouts to 3 minutes.",
+      "rationale": "A bounded poll on the observed state change beats a sleep or one-shot assertion under host load; startup was the other timeout source. Rejected: a fixed sleep (flaky, slow)."
     }
   ]
 }

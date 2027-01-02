@@ -33,7 +33,7 @@ func TestMain(m *testing.M) {
 		Image:        "postgres:15",
 		Env:          map[string]string{"POSTGRES_USER": "test", "POSTGRES_PASSWORD": "password", "POSTGRES_DB": "testdb"},
 		ExposedPorts: []string{"5432/tcp"},
-		WaitingFor:   wait.ForLog("database system is ready to accept connections").WithOccurrence(2).WithStartupTimeout(30 * time.Second),
+		WaitingFor:   wait.ForLog("database system is ready to accept connections").WithOccurrence(2).WithStartupTimeout(3 * time.Minute),
 	}
 
 	postgresC, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
@@ -130,7 +130,7 @@ func TestHealthHandler_ServeHTTP_DBConnected(t *testing.T) {
 func TestHealthHandler_ServeHTTP_UpThenDownWhenBrokerConnectionCloses(t *testing.T) {
 	ctx := context.Background()
 	rabbit, err := rabbitContainer.Run(ctx, "rabbitmq:3-management",
-		testcontainers.WithWaitStrategy(wait.ForLog("Server startup complete").WithStartupTimeout(60*time.Second)))
+		testcontainers.WithWaitStrategy(wait.ForLog("Server startup complete").WithStartupTimeout(3*time.Minute)))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = rabbit.Terminate(ctx) })
 
@@ -150,14 +150,24 @@ func TestHealthHandler_ServeHTTP_UpThenDownWhenBrokerConnectionCloses(t *testing
 		return rr.Code, body
 	}
 
-	code, body := probe()
-	assert.Equal(t, http.StatusOK, code)
-	assert.Equal(t, "UP", body["status"])
-	assert.Equal(t, "connected", body["details"].(map[string]any)["rabbitmq"])
+	// Poll with a bounded deadline on each broker state instead of asserting once: under host
+	// load the state is observed slightly late, and a single probe made the test flaky.
+	awaitProbe := func(wantCode int, wantStatus, wantRabbit string) {
+		t.Helper()
+		var code int
+		var body map[string]any
+		ok := assert.Eventually(t, func() bool {
+			code, body = probe()
+			details, _ := body["details"].(map[string]any)
+			return code == wantCode && body["status"] == wantStatus && details["rabbitmq"] == wantRabbit
+		}, 30*time.Second, 100*time.Millisecond)
+		if !ok {
+			t.Fatalf("health never reached %s/%s: last code=%d body=%v", wantStatus, wantRabbit, code, body)
+		}
+	}
+
+	awaitProbe(http.StatusOK, "UP", "connected")
 
 	require.NoError(t, conn.Close())
-	code, body = probe()
-	assert.Equal(t, http.StatusServiceUnavailable, code)
-	assert.Equal(t, "DOWN", body["status"])
-	assert.Equal(t, "disconnected", body["details"].(map[string]any)["rabbitmq"])
+	awaitProbe(http.StatusServiceUnavailable, "DOWN", "disconnected")
 }
