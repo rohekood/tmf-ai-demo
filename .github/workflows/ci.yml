@@ -302,6 +302,7 @@ jobs:
           scripts/check-rabbitmq-gitops-sync.test.sh
           scripts/pg-backup.test.sh
           scripts/review-held-order.test.sh
+          scripts/shellcheck.test.sh
 
       # Every builder stage must use a Go toolchain compatible with go.work (the self-test is above).
       - name: Dockerfile Go version

@@ -48,6 +48,12 @@
       "recorded_by": "pr-reviewer",
       "decision": "Ticked item 4 (MOVED to ci-shellcheck-devcontainer-setup-history-reword) at accept so this task can close. The item is handed off verbatim and unticked to that task, which carries the real work and depends_on owner-board-moved-item-tick-policy.",
       "rationale": "Follows the practice of recent reviews on this board (MOVED hand-off items ticked at accept with a decision); the owner's tick-policy question owner-board-moved-item-tick-policy stays open and this decision can be revisited under its outcome. The deliverable for this task (the hand-off) exists: target task verified to carry the original text verbatim and unticked. Rejected: leaving it unticked (the task could never close) and editing the closed parent's checklist (forbidden)."
+    },
+    {
+      "timestamp": "2027-01-02T02:27:26Z",
+      "recorded_by": "task-worker",
+      "decision": "Wired scripts/shellcheck.test.sh into the Scripts job's 'Script self-tests' step in .github/workflows/ci.yml, after review-held-order.test.sh.",
+      "rationale": "scripts/ci-summary.test.sh requires every scripts/*.test.sh to be named in ci.yml; CI failed 'wiring: ci.yml does not run shellcheck.test.sh'. The test uses stubbed shellcheck/docker on a restricted PATH, so the job needs no extra shellcheck install (the pinned-image shellcheck step already exists). Rejected: exempting the test from the wiring check, which would weaken it."
     }
   ],
   "git": {
