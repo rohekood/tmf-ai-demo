@@ -1,7 +1,7 @@
 {
   "title": "GDPR erasure: billing-invoicing scrubs customer ids from outbox payloads and audit",
   "description": "Priority: P2. Bills and bill lines hold no customer column (they reference a billing account id), so the ledger needs no unlinking here once account-payment anonymises the account. The evt.bill.issued outbox payload does carry customerId (services/billing-invoicing/internal/adapter/publisher/events.go:18) and PENDING, FAILED or DEAD rows are never pruned. Evidence: docs/architecture/PERSONAL_DATA.md section 3.9. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/billing-invoicing",
   "skill": "service-architecture-review",
@@ -27,7 +27,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T04:25:30Z",
@@ -67,16 +66,10 @@
     "pushed_at": "2027-01-02T04:29:45Z"
   },
   "review": {
-    "reviewed_at": "2027-01-02T04:42:10Z",
+    "reviewed_at": "2027-01-02T04:43:19Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1306",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "The followups task does not carry the MOVED item verbatim: its step has text appended inside the item ('... recorded in the service docs (delivered by real-gdpr-erasure-billing-invoicing-ledger; tick when that task lands the confirmation and the docs)'). docs/TASK_BOARD_CONVENTIONS.md 'Handing an item off: MOVED' point 2 requires the original text and full scope. Restore the step to exactly the original text, unticked, and put the note about the ledger task in that task's description or a decisions entry instead.",
-        "file": "task/real-gdpr-erasure-billing-invoicing-followups.json",
-        "line": 34
-      }
-    ],
-    "notes": "Re-review of 87c4e896. Verified OK: MOVED item reads 'MOVED to real-gdpr-erasure-billing-invoicing-followups: <original verbatim>' (it is ticked, done:true: current practice, owner tick policy open, not blocking); decision appended, earlier decisions untouched; only the two own task files changed, no other task edited; board validator passes (1313 files). No code changed since c04120d1 (diff is task JSON only), so the earlier sound code review stands. Only blocker: the appended note in the followups step."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3 (board-only): followups last step is byte-equal to the original step 2 and unticked; note is in the description only; MOVED prefix exact with the decisions entry; no other task edited; no code changed since c04120d1 (reviewed sound). A ticked MOVED hand-off is current practice, not blocking (owner policy open)."
   }
 }
