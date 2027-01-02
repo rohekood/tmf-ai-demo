@@ -65,5 +65,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Fresh review. Earlier needs_work findings resolved: item 3 has no MOVED prefix and the moved-item-tick-revisit task is gone (no file on branch). All three items have their deliverable (two superseding/correction decisions appended, append-only respected; item 3 closed by the owner's 2027-01-02 decision recorded as a decision). Board-only diff (one task JSON), no Go code so tests/coverage gate do not apply; validate-task-board clean. No visible surface. CI checks were still pending at review time. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T11:43:09Z",
+    "verdict": "merge",
+    "notes": "Rebased onto origin/main (was 175 behind); board-only diff (2 task files) re-read; validate_tasks.py clean; checklist items are record-corrections/MOVED ticks per owner 2027-01-02 rule."
   }
 }
