@@ -1306,22 +1306,22 @@ func TestRun_ErasesACustomerEndToEnd(t *testing.T) {
 func TestLoadRetention_DefaultsAndValues(t *testing.T) {
 	s, err := loadRetention(func(string) string { return "" })
 	require.NoError(t, err)
-	assert.Equal(t, retentionSettings{cartGrace: 7 * 24 * time.Hour, interval: time.Hour, batch: 500}, s)
+	assert.Equal(t, retentionSettings{cartGrace: 7 * 24 * time.Hour, interval: time.Hour, batch: 500, maxPerPass: 10000}, s)
 
 	s, err = loadRetention(func(k string) string {
 		return map[string]string{
 			"SHOPPING_CART_ABANDONED_GRACE": "48h", "SHOPPING_CART_PRUNE_INTERVAL": "10m",
-			"SHOPPING_CART_PRUNE_BATCH": "20", "ERASURE_LEDGER_RETENTION": "2160h",
+			"SHOPPING_CART_PRUNE_BATCH": "20", "SHOPPING_CART_PRUNE_MAX_PER_PASS": "70", "ERASURE_LEDGER_RETENTION": "2160h",
 		}[k]
 	})
 	require.NoError(t, err)
-	assert.Equal(t, retentionSettings{cartGrace: 48 * time.Hour, interval: 10 * time.Minute, batch: 20, ledgerRetention: 2160 * time.Hour}, s)
+	assert.Equal(t, retentionSettings{cartGrace: 48 * time.Hour, interval: 10 * time.Minute, batch: 20, maxPerPass: 70, ledgerRetention: 2160 * time.Hour}, s)
 }
 
 func TestLoadRetention_RejectsWhatItCannotUse(t *testing.T) {
 	for name, bad := range map[string]string{
 		"SHOPPING_CART_ABANDONED_GRACE": "0s", "SHOPPING_CART_PRUNE_INTERVAL": "soon",
-		"SHOPPING_CART_PRUNE_BATCH": "0", "ERASURE_LEDGER_RETENTION": "-1h",
+		"SHOPPING_CART_PRUNE_BATCH": "0", "SHOPPING_CART_PRUNE_MAX_PER_PASS": "0", "ERASURE_LEDGER_RETENTION": "-1h",
 	} {
 		_, err := loadRetention(func(k string) string {
 			if k == name {
