@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T06:27:11Z",
@@ -29,5 +29,11 @@
       "decision": "A retry ticket dropped by the live-order guard gets no extra feedback (no ticket note, no metric); it stays a Warn log naming the ticket, the failed order and the live order, now pinned by a test.",
       "rationale": "TMF641 ServiceOrder errorMessage, jeopardyAlert and state changes describe the order itself; a dropped ticket has no order, and the TMF641 ServiceOrderStateChangeEvent/ServiceOrderJeopardyAlertEvent of the live retry already reports its progress and failure (which raises a fallout ticket). Writing back to the ticket would need a Trouble Ticket (TMF621) note API this service does not own; a metric or stored note would need schema or new plumbing (no migrations allowed while PR 1333 is open). Rejected: a ticket note (cross-service, outside TMF641) and a drop-counter metric (no consumer)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-service-ordering-termination-after-retry-followups-followups-followups",
+    "pr_number": 1343,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1343",
+    "pushed_at": "2027-01-02T06:27:22Z"
+  }
 }
