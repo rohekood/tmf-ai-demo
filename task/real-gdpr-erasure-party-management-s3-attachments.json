@@ -26,7 +26,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2027-01-02T07:43:00Z",
@@ -64,5 +64,23 @@
     "pr_number": 1363,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1363",
     "pushed_at": "2027-01-02T07:43:42Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T07:53:01Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1363",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "The mock store is chosen when APP_ENV is unset, and in the deployed cluster it is unset: tmf-gitops clusters/dev/release/apps/tmf-platform.yaml sets no appEnv for party-management (it sets staging only for customer-management and self-service). config.go treats only the exact value production as production, so the deployed pod gets the Mock, which reports success without deleting anything; the erase is confirmed and the ledger completes with the object still in the bucket. That is the outcome decision 3 rejects. The repository rule is the opposite (chart values.yaml: 'Empty: not set in the pod, i.e. production'; erasure.IsDevEnvironment allows only dev, development, test, local), and APP_ENV=prod is also mapped to the mock. Fix: allow the mock only when erasure.IsDevEnvironment(APP_ENV) or PARTY_MANAGEMENT_ATTACHMENT_STORE_ALLOW_MOCK=true; add tests for unset, prod, staging, Production. Then the deployed cluster gets the refusing store, which is the safe default (customers without attachments still confirm immediately; only those with external objects wait, retried hourly); record in the release notes that staging/dev gitops must set the ALLOW_MOCK env (env.extra) until a real adapter exists, and raise that to the owner via a gitops follow-up.",
+        "file": "services/party-management/internal/config/config.go",
+        "line": 54
+      },
+      {
+        "summary": "Migration number. main's latest party-management migration is 000021; this PR takes 000034 and leaves 000022-000033 (PR 1173's numbers) as a gap. Owner/orchestrator rule for this review: no gap for another open PR; the number is main's latest + 1 (000022), and PR 1173 renumbers when it merges second (MIGRATIONS.md s.2: the second PR renumbers before merging). Note MIGRATIONS.md s.2 itself says gaps are fine, so if the orchestrator prefers that reading this item can be overruled; the decision entry 4 must then stay as is. Rename both files to 000022_attachment_deletions.{up,down}.sql, update TestMigrations17And19RoundTrip and any reference in docs (attachment-storage.md, ARCHITECTURE.md, runbook, release notes).",
+        "file": "services/party-management/internal/infrastructure/postgres/migrations/000034_attachment_deletions.up.sql",
+        "line": 1
+      }
+    ],
+    "notes": "Coverage gate for services/party-management: 100.0% (run once, clean). go test -race -p 1 -count=1 ./... all ok. golangci-lint 0 issues. check-external-doc-citations ok (253). Board validator clean. Poller is a DB poller (no queue), new table only, so the older image and RABBITMQ_PASSIVE_DECLARE are unaffected. Retry is bounded per pass (20 rows, 30 s per call, backoff 1 min to 1 h); a store that hangs is the weak case (see follow-ups). Customers without external attachments confirm immediately (externalDeletionsPending false). Production reasoning: a refusing store in the deployed cluster is the safe default, not a regression of a working erase (the old erase only logged a manual step and reported a left count), but only once the mock is not picked for an unset APP_ENV."
   }
 }

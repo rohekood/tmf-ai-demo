@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-party-management-s3-attachments review",
+  "description": "Non-blocking findings from the review of PR 1363 (task real-gdpr-erasure-party-management-s3-attachments).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/party-management",
+  "depends_on": [
+    "real-gdpr-erasure-party-management-s3-attachments"
+  ],
+  "checklist": [
+    {
+      "step": "A store that hangs: a batch of 20 calls at 30 s each (10 min) exceeds attachmentBatchTxTimeout (5 min), so the transaction is rolled back, the attempts and backoff of the calls already answered are lost and the same rows are asked again at the next 30 s tick, with row locks and a transaction held open across network calls. Record each outcome in its own short transaction (or cap the batch so that batch size x call timeout stays under the transaction timeout) and test a store that blocks until its context ends.",
+      "done": false
+    },
+    {
+      "step": "attachment-storage.md, the runbook and the release notes say a refused or failed deletion keeps the erase pending and raises the 72 hour alert, but tmf-gitops expectedServices does not list party-management (its confirmation carries the party ref, ERASURE_RUNBOOK 8.1), so the ledger of customer-management does not wait on it. Check which ledger and alert apply to the held party-management confirmation and correct the wording, or add a real alert on attachment_deletions rows older than 72 h.",
+      "done": false
+    },
+    {
+      "step": "Open a tmf-gitops PR (owner merges) that sets PARTY_MANAGEMENT_ATTACHMENT_STORE_ALLOW_MOCK=true for party-management in the dev cluster, or decide to let erasures with attachments stay held there until a real adapter exists.",
+      "done": false
+    }
+  ]
+}
