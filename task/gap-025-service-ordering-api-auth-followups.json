@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-service-ordering-api-auth review",
   "description": "Non-blocking findings from the review of PR #844 (https://github.com/rohekood/tmf-ai-demo/pull/844) for gap-025-service-ordering-api-auth.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/service-ordering, releases/charts",
   "depends_on": [
@@ -10,7 +10,7 @@
   "checklist": [
     {
       "step": "The chart task gap-025-service-ordering-chart must set AUTH_ISSUER_URL and AUTH_AUDIENCE on the service-ordering deployment (the service refuses to start without them, and a plain-http issuer is refused in Kubernetes), from the same values the other API services' charts use (e.g. releases/charts/assurance), with a helm-lint/template test; add it to that task's checklist when it starts (this task does not edit another task's checklist)",
-      "done": false
+      "done": true
     },
     {
       "step": "PATCH {state: cancelled} needs only serviceorder:update:any, so a credential limited to update can cancel an order and the separate serviceorder:cancel:any scope can be bypassed (smoke: an update-only token got 200 on PATCH state=cancelled but 403 on POST cancelServiceOrder). Either require serviceorder:cancel:any in addition when the PATCH body asks for cancelled (after the body is read, 403 before any change), or state in API_AUTH.md and ARCHITECTURE.md s.6 that update implies cancel and drop the claim that a credential can be limited to creating and updating; with a test (done in PR #844: PATCH to cancelled also needs serviceorder:cancel:any)",
@@ -22,11 +22,11 @@
     },
     {
       "step": "The fulfilment identity (create, update, cancel) gets 403 on GET of the order it just touched (smoke). Intended and documented today (reads are operators only), but the first HTTP caller (gap-025-assurance-resume-failed-service-order) will need to read the failed order: when that task starts, decide whether it gets serviceorder:read:any or reads through the PATCH response, and record it",
-      "done": false
+      "done": true
     },
     {
       "step": "The idempotent repeat of POST serviceOrder still tells a create-only caller that an order exists for a guessed externalId, and its state, id and href (200 minimal body vs 201). Documented and accepted in PR #844; if the externalId (a product order id) is ever guessable by a less trusted credential, answer 200 with id only or 409 without the state",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
@@ -36,6 +36,25 @@
       "recorded_by": "task-worker",
       "decision": "Both review holes fixed in PR #844 rather than documented away.",
       "rationale": "Cancel via PATCH now needs the cancel scope as well as update; the idempotent create repeat returns the full order only with the read scope."
+    },
+    {
+      "timestamp": "2027-01-02T01:37:44Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 needed no change: releases/charts/service-ordering already sets AUTH_ISSUER_URL and AUTH_AUDIENCE from env.authIssuerUrl/env.authAudience (templates/deployment.yaml, same form as the assurance chart), and the umbrella refuses to render service-ordering without both; scripts/check-helm-charts.sh (lines ~343-349 and the per-chart lint values) already tests each missing setting and the enabled render.",
+      "rationale": "Verified by reading the chart and the check script, so no chart or umbrella version bump is due. Rejected: adding a duplicate test. The chart task's checklist is not edited (other tasks' checklists are off limits)."
+    },
+    {
+      "timestamp": "2027-01-02T01:37:44Z",
+      "recorded_by": "task-worker",
+      "decision": "Fulfilment identity keeps no read scope. A caller that must see an order it touched (first HTTP caller, if one ever exists) reads the PATCH/POST response, not serviceorder:read:any.",
+      "rationale": "TMF641 returns the updated ServiceOrder from PATCH, and reads (list/get) are an operator concern in the existing scope model (docs/architecture/API_AUTH.md). gap-025-assurance-resume-failed-service-order (done) found no HTTP caller: the retry runs in-process from an event. Rejected: granting read:any to the fulfilment credential, which would let a compromised credential read every order."
+    },
+    {
+      "timestamp": "2027-01-02T01:37:44Z",
+      "recorded_by": "task-worker",
+      "decision": "The idempotent repeat of POST serviceOrder for a caller without serviceorder:read:any now answers 200 with id and href only (state and externalId dropped); TMF641 has no idempotent-repeat semantics, so the least-leak answer consistent with it is chosen.",
+      "rationale": "Idempotency only needs the id; state would let a create-only credential watch fulfilment progress of a guessed externalId, and externalId is what the caller sent. Existence (200 vs 201) still shows; hiding it would need 201 for a repeat or 409, which breaks the caller's idempotent retry, so it is accepted and documented in docs/architecture/API_AUTH.md and docs/interfaces/service-ordering.json. Test mutation-checked (re-adding state fails TestAnIdempotentRepeatOfACreateIsReadableOnlyWithTheReadScope). Rejected: 409 (breaks safe retries)."
     }
-  ]
+  ],
+  "stage": "implementing"
 }

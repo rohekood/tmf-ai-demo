@@ -156,7 +156,7 @@ func TestAnIdempotentRepeatOfACreateIsReadableOnlyWithTheReadScope(t *testing.T)
 
 	rec := callAs(h, token("fulfilment", handler.ScopeCreate), http.MethodPost, handler.OrderPath, createBody)
 	assert.Equal(t, http.StatusOK, rec.Code)
-	assert.JSONEq(t, `{"id":"`+orderID+`","href":"`+handler.OrderPath+`/`+orderID+`","state":"inProgress","externalId":"po-1"}`, rec.Body.String())
+	assert.JSONEq(t, `{"id":"`+orderID+`","href":"`+handler.OrderPath+`/`+orderID+`"}`, rec.Body.String())
 
 	rec = callAs(h, token("op", handler.ScopeCreate, handler.ScopeRead), http.MethodPost, handler.OrderPath, createBody)
 	assert.Equal(t, http.StatusOK, rec.Code)

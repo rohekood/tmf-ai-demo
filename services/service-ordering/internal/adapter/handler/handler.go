@@ -105,8 +105,9 @@ func hasScope(w http.ResponseWriter, r *http.Request, scope string) bool {
 }
 
 // createOrder stores the service order: 201 for a new order (acknowledged), 200 when the external
-// id already has one: the stored order for a holder of ScopeRead, otherwise only its id, href,
-// state and externalId (the creating identity holds no read scope, so a repeat is no way to read).
+// id already has one: the stored order for a holder of ScopeRead, otherwise only its id and
+// href (the creating identity holds no read scope, so a repeat is no way to read: not the state
+// either, which would tell it how far fulfilment of a guessed externalId has got).
 func (h *REST) createOrder(w http.ResponseWriter, r *http.Request) {
 	var in serviceOrderDTO
 	if !decodeBody(w, r, &in) {
@@ -123,7 +124,7 @@ func (h *REST) createOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if p, _ := apiauth.PrincipalFrom(r.Context()); !p.HasScope(ScopeRead) {
-		writeJSON(w, http.StatusOK, createdRefDTO{ID: o.ID, Href: OrderPath + "/" + o.ID, State: o.State, ExternalID: o.ExternalID})
+		writeJSON(w, http.StatusOK, createdRefDTO{ID: o.ID, Href: OrderPath + "/" + o.ID})
 		return
 	}
 	writeJSON(w, http.StatusOK, fromOrder(o))
