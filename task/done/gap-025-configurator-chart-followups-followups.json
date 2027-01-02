@@ -53,6 +53,12 @@
       "recorded_by": "task-worker",
       "decision": "Item 3 text now starts with 'MOVED to gap-025-raise-gitops-configurator-wiring-wording: ' followed by main's original text unchanged; it stays ticked as handed off.",
       "rationale": "Review rework: the handed-off item must carry the MOVED prefix. Rejected rewording or unticking: the text must stay byte-identical to main and the hand-off is the resolution."
+    },
+    {
+      "timestamp": "2027-01-02T01:57:17Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-bumped tmf-platform umbrella to 0.58.4 after rebase onto main (0.58.0).",
+      "rationale": "Assigned version in the rebase batch; Chart.lock regenerated from a temp copy (shopping-cart 0.7.1 over main's 0.7.0)."
     }
   ],
   "git": {
