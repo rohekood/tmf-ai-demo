@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-product-termination-refund-policy-followups review",
   "description": "Non-blocking findings of the review of real-product-termination-refund-policy-followups (PR #812, https://github.com/rohekood/tmf-ai-demo/pull/812). Parent task: task/done/real-product-termination-refund-policy-followups.json.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "task board, services/billing-invoicing",
   "depends_on": [
@@ -29,11 +29,17 @@
       "rationale": "run() has about 20 test call sites and the signature change would touch files unrelated to this task; the hazard is documented at the var. Rejected: changing run's signature now (large churn, risk of conflict with other billing-invoicing work). The new guard test sits in invoicing_repo_test.go and was proved by three mutations (drop IS NULL, drop the RowsAffected check, drop both): each fails it."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/real-product-termination-refund-policy-followups-followups",
     "pr_number": 1346,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1346",
     "pushed_at": "2027-01-02T06:44:17Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T06:53:21Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1346",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Only depends_on changed on the payout task. Guard test kills each mutation alone (drop IS NULL, drop RowsAffected check, both). Documenting the clock hazard meets the item ('note ... or pass'). Local race tests, 100% coverage gate, golangci-lint pass."
   }
 }
