@@ -92,6 +92,18 @@ func TestACustomerCannotRunABillRunNorCanAReaderOfEveryAccount(t *testing.T) {
 	}
 }
 
+func TestATokenIssuedToACustomerIsRefusedTheBillRunEvenWithTheScope(t *testing.T) {
+	tok := customerToken("c1", handler.ScopeBillRunCreateAny, handler.ScopeBillReadAny)
+	for _, c := range calls[4:6] {
+		svc := &fakeSvc{}
+		rec := doAs(serve(svc), tok, c.method, c.path, c.body)
+		require.Equal(t, http.StatusForbidden, rec.Code, c.path)
+		assert.Contains(t, rec.Header().Get("WWW-Authenticate"), "insufficient_scope")
+		assert.Contains(t, rec.Body.String(), "not a token issued to a customer")
+		assert.Zero(t, svc.calls, "nothing was billed or allocated")
+	}
+}
+
 func TestABillRunIsAnOperatorsAndItsAuditUserIsTheTokenSubject(t *testing.T) {
 	svc := &fakeSvc{run: domain.BillRunResult{Period: "2026-12", State: domain.RunNothingToBill}}
 	rec := doAs(serve(svc), token("auth0|operator", handler.ScopeBillRunCreateAny), http.MethodPost, handler.BillRunPath, runBody)

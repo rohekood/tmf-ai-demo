@@ -245,12 +245,21 @@ pseudonymise.
 |---|---|---|---|---|
 | `charges` (`rating/000001_init_schema.up.sql:7`) | `customer_id`, `order_id`, `item_key`, amounts | D3 | none | anonymise |
 | `audit.logged_actions` | trigger `000002_audit.up.sql:62` | D6 | none | redact |
-| `bills` (`billing-invoicing/000001_init_schema.up.sql:8`) | `billing_account_id` (a UUID; **no customer column**), period, amounts | D3 | none | nothing to unlink here: reached from the person only through account-payment's account, which is anonymised |
-| `bill_lines` (`:25`) | `order_id`, `charge_id`, `description` (offering text) | D3 | none | nothing |
+| `bills` (`billing-invoicing/000001_init_schema.up.sql:8`), `credit_notes` (`000006_credit_notes.up.sql:7`) | `billing_account_id` **is the customer id** (Rating's charges, Billing's bill run and `evt.bill.issued` name a customer's one billing account by the customer id, and the API authorises a customer token on it: API_AUTH.md, Billing's scopes); there is no separate customer column, so the id is the link. Period, amounts | D3 | none | customer-keyed data: `real-gdpr-erasure-billing-invoicing` must treat rows whose `billing_account_id` is the erased customer as the person's (anonymise the key, as for `charges.customer_id`, or delete under the ledger's legal retention), not as data reachable only through account-payment's account. The same key sits in `payment_allocations`, `terminated_items`, `bill_collections` and `bill_dunning` |
+| `bill_lines` (`:25`) | `order_id`, `charge_id`, `description` (offering text) | D3 | none | follows its bill (reached through `bill_id`) |
 | `outbox_events` (`000004_outbox_events.up.sql:7`) | `evt.bill.issued` payload carries `customerId` (`internal/adapter/publisher/events.go:18`) | D7 | PUBLISHED pruned after 7 days (`cmd/server/main.go:45`) | scrub |
 | `audit.logged_actions` | triggers `000002_audit.up.sql:62,65` | D6 | none | redact (account ids only) |
 
 Neither consumes the event.
+
+**The bill run's `X-User-ID` (decided, `gap-025-invoicing-api-auth-followups`).** The bill run and the
+payment allocation are operator-only (`billrun:create:any`), and a token issued to a customer (one that
+carries the customer claim) is refused `403` even when it holds the scope. The token `sub` that Billing
+puts on `evt.bill.issued`'s `X-User-ID` header (relayed to customer-engagement) and in the audit rows is
+therefore always a staff or service identity, never the customer, so the header rule of 4.9 and 4.10 (an outbox
+row never carries the data subject as its user) holds without relaying the system user instead, and
+`audit.redact_subject` has nothing to match on the rows of a bill run. The erase still scrubs
+the payload's `customerId` and, as for every outbox row naming the customer, drops the `user` header.
 
 ### 3.10 pocv (the checkout saga)
 
