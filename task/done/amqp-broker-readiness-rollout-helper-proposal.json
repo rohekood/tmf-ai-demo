@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1. Items 1 and 2 read exactly 'MOVED to amqp-broker-readiness-rollout-decision-handoff: <original>' (compared with main) and are ticked as hand-offs; the target task carries both byte-identical and unticked, depends_on resolves. Item 3 ticked with the decision recorded. Decisions append-only (main had none). Only two task files changed; no other task's checklist edited. Board validator passes (1273 files). Board-only PR, no code or visible surface, so no tests/smoke apply; CI jobs were still pending at review time (CodeQL analyses only)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T00:02:02Z",
+    "verdict": "merge",
+    "notes": "Board-only PR. Re-ran board validator (1273 files, no violations). Items 1 and 2 are exactly 'MOVED to amqp-broker-readiness-rollout-decision-handoff: <main original>' and ticked; target carries both byte-identical and unticked, depends_on resolves. Item 3 ticked; three awaitBroker copies exist in services/qualification (cmd/server, cmd/mock-gis, amqpconn) and pkg/rabbitmq is a shared area. Decisions append-only (main had none). Only the two task files changed (plus removal of the open-board copy)."
   }
 }
