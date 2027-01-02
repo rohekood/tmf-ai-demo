@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-032-dockerfile-go-version-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-032-dockerfile-go-version-followups-followups-followups-followups (PR #1376, https://github.com/rohekood/tmf-ai-demo/pull/1376).",
+  "status": "open",
+  "milestone": "M3",
+  "area": ".github/dependabot.yml",
+  "depends_on": [
+    "gap-032-dockerfile-go-version-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "The npm entry has only a storybook group, so every other npm dependency gets its own PR and open-pull-requests-limit: 1 serialises them all behind one slot (the Go entries avoid this with a '*' minor/patch group). Add a catch-all minor/patch group (keeping storybook first so it takes precedence) or record the intended trickle",
+      "done": false
+    },
+    {
+      "step": "Record (e.g. in a comment in dependabot.yml) that open-pull-requests-limit applies to version updates only; security updates use a separate limit (10), so limit 1 cannot starve them",
+      "done": false
+    }
+  ]
+}

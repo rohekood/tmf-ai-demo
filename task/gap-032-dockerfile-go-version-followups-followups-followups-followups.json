@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T08:45:00Z",
@@ -43,5 +42,12 @@
     "pr_number": 1376,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1376",
     "pushed_at": "2027-01-02T08:45:11Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T08:45:43Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1376",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "PR content accepted, no blocking findings. Task stays inprogress: the first checklist item (run check-dependabot-coverage.sh as a CI step) is unticked and needs a separate change to ci.yml/scripts. Storybook no-restriction reasoning is sound; security PRs have a separate limit (10) not governed by open-pull-requests-limit. Yaml valid, check-dependabot-coverage.sh OK, board validator clean. Non-blocking findings tracked in the -followups task."
   }
 }
