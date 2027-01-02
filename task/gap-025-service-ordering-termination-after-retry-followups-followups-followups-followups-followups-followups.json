@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T10:10:34Z",
@@ -21,5 +21,11 @@
       "decision": "advisoryLockWaiting takes classid/objid/objsubid from a real LockExternalID call (read back from pg_locks for the holding backend in the test's database), instead of recomputing hashtextextended in the test.",
       "rationale": "Rejected re-deriving the key with hashtextextended('service_orders:<id>', 0) split into high/low 32 bits in the test: that copies the prefix and hashing and would drift silently from LockExternalID. Reading the key the code actually locks cannot drift. Waiters are counted only in the same database and on that key."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-service-ordering-termination-after-retry-followups-followups-followups-followups-followups-followups",
+    "pr_number": 1383,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1383",
+    "pushed_at": "2027-01-02T10:10:55Z"
+  }
 }
