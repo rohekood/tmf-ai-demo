@@ -1,0 +1,18 @@
+{
+  "title": "Follow-ups from gap-025-qualification-gis-reason-followups review",
+  "description": "Non-blocking findings from the review of PR 1300 (https://github.com/rohekood/tmf-ai-demo/pull/1300), parent task gap-025-qualification-gis-reason-followups.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/self-service",
+  "depends_on": [
+    "gap-025-qualification-gis-reason-followups"
+  ],
+  "checklist": [
+    {
+      "step": "The BFF's qualificationResult.unavailabilityReason (order_handlers.go:132) is never filled from the session, so QualifyPage.tsx:173 always shows the generic 'The service is not available at the provided address.' fallback; decide (and record a decision citing TMF679 eligibilityUnavailabilityReason) whether the session-level reason should be derived from the offers' constraints or the field and fallback dropped, then implement with a contract test on the shared fixture",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

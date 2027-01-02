@@ -75,6 +75,7 @@ The customer enters a service address. The UI sends a qualification request to t
 
 - **Success**: `QualificationSession` created with 24-hour TTL. UI receives `sessionId` + list of `QualifiedOffers` each with `offeringId`, `offeringName`, `price {amount, currency, taxIncluded}`, and `eligibility`.
 - **Unqualified**: Address outside service area, address not recognised (GIS reason `INVALID_ADDRESS`, for example a missing street), or no capacity. UI shows the reason.
+  The constraint text reaches the UI unchanged: [`contracts/qualification-session-invalid-address.json`](contracts/qualification-session-invalid-address.json) is asserted by the qualification usecase test, the BFF handler tests and `QualifyPage.contract.test.tsx`.
 - **Error**: Dependency failure. UI shows retry prompt.
 
 ### 1.5 Business Rules

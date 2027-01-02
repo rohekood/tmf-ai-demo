@@ -259,6 +259,7 @@ real_case bff-walks-helm-charts releases/charts/bff/values.yaml services/self-se
 real_case account-payment-reads-customer-management services/customer-management/internal/domain/x.go services/account-payment,services/customer-management
 real_case ui-external-attachment-fixture testdata/attachment-url/cases.json services/party-management
 real_case bff-reads-saga-fixtures services/self-service/docs/contracts/saga-status-completed.json services/self-service/bff,services/pocv,services/order-management
+real_case qualification-reads-session-fixture services/self-service/docs/contracts/qualification-session-invalid-address.json services/qualification,services/self-service/bff
 real_case order-management-reads-pocv-doc services/pocv/docs/ARCHITECTURE.md services/order-management
 real_case quote-reads-shopping-cart services/shopping-cart/internal/core/domain/cart.go services/quote,services/shopping-cart
 real_case import-guards-walk-services services/rating/internal/x.go pkg,services/pocv,services/rating

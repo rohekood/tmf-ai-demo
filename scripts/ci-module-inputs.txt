@@ -15,10 +15,11 @@
 # account-payment's customer_contract_test.go scans customer-management's sources for evt.customer.stateChange.
 services/account-payment services/customer-management/
 
-# The saga-status fixtures live in the self-service docs; the BFF (services/self-service/bff), pocv (via the services/ rule below) and
-# order-management tests read them. order-management also reads pocv's ARCHITECTURE.md.
+# The saga-status and qualification-session fixtures live in the self-service docs; the BFF (services/self-service/bff), pocv (via the services/ rule below),
+# qualification and order-management tests read them. order-management also reads pocv's ARCHITECTURE.md.
 services/self-service/bff services/self-service/docs/contracts/
 services/order-management services/self-service/docs/contracts/
+services/qualification services/self-service/docs/contracts/
 services/order-management services/pocv/docs/ARCHITECTURE.md
 
 # The BFF's TestHelmChartsNeverEnableLocalIssuer walks every file of every chart.

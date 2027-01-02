@@ -1,0 +1,69 @@
+{
+  "title": "Follow-ups from gap-025-qualification-gis-reason review",
+  "description": "Non-blocking findings from the review of PR 1241 (https://github.com/rohekood/tmf-ai-demo/pull/1241), parent task gap-025-qualification-gis-reason.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/qualification, services/geo-address, services/self-service",
+  "depends_on": [
+    "gap-025-qualification-gis-reason"
+  ],
+  "checklist": [
+    {
+      "step": "MOVED to geo-address-docs-pending-first-release: services/geo-address/docs/ARCHITECTURE.md (~line 404, section 3) still says qualification drops the reason and both show as 'Address outside service area'; update it to say INVALID_ADDRESS gets its own constraint 'Address not recognised: check street, number, zip and city' (geo-address is untagged, so not in the parent PR)",
+      "done": true
+    },
+    {
+      "step": "QualifyPage test added by the parent only feeds the new text through a mock and so passes without any UI or BFF code; add a BFF-level or contract test that the qualification constraint reaches the UI unchanged, or drop the claim that the UI is covered",
+      "done": true
+    },
+    {
+      "step": "Decision wording: TMF679 carries the reason in eligibilityUnavailabilityReason (not 'alteration/eligibilityUnavailabilityReason'); correct it in the parent's decision record via a new decision, and check the constraint text is also what the TMF679 mapping emits if one exists",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T03:05:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 (services/geo-address/docs/ARCHITECTURE.md) is handed off to the new task geo-address-docs-pending-first-release, carried verbatim and unticked there; it is ticked here as a hand-off.",
+      "rationale": "geo-address is untagged and any commit under it could cut its first release, which the owner holds; the new task waits for the owner's geo-address first-release decision. Rejected: editing the doc in this PR (could trigger the release)."
+    },
+    {
+      "timestamp": "2027-01-02T03:05:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 delivered as a shared-fixture contract: services/self-service/docs/contracts/qualification-session-invalid-address.json (the query.qual.session.get reply for INVALID_ADDRESS) is asserted by three tests: services/qualification/internal/usecase/session_contract_test.go (the real use case marshals to the fixture's status and offers, with the constraint as literal wire text), services/self-service/bff/internal/transport/http/qualification_constraint_contract_test.go (POST /api/qualification/check forwards the offers and GET /api/qualification/session/{id} forwards the whole body unchanged) and QualifyPage.contract.test.tsx (the real useCheckQualification hook and QualifyPage render the fixture's constraint text, stubbing only the HTTP client). scripts/ci-module-inputs.txt gets 'services/qualification services/self-service/docs/contracts/' (with a ci-changed-modules.test.sh case) so a fixture change runs the qualification job, as for the saga fixtures.",
+      "rationale": "Follows the existing saga-status contract pattern. Mutation-checked: rewriting the text in OfferingCard (UI test fails), in the BFF offers forwarding and in the BFF session forwarding (both BFF tests fail) and shortening domain.ConstraintInvalidAddress (qualification test fails) each turned a test red; all reverted. Rejected: dropping the claim that the UI is covered (the chain is cheap to prove), and a mocked-hook QualifyPage test (passes without any UI or BFF code)."
+    },
+    {
+      "timestamp": "2027-01-02T03:05:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3: the TMF679 field that carries why an item is not qualified is eligibilityUnavailabilityReason, not 'alteration/eligibilityUnavailabilityReason'. This corrects the parent's 2027-01-01T21:47:00Z decision (append-only, so recorded here; the parent's own 2027-01-01T22:12:00Z correction says the same).",
+      "rationale": "Checked whether a TMF679 mapping in this repository emits the constraint text: qualification has no TMF679 HTTP mapping (it answers query.qual.session.get over RabbitMQ with qualifiedOffers[].constraints, and the session body has no eligibilityUnavailabilityReason). The only eligibilityUnavailabilityReason in the repository is services/geo-address's check API (internal/adapter/handler/dto.go), with code INVALID_ADDRESS or OUT_OF_FOOTPRINT and its own operator-facing label (for instance 'the address is invalid; street is required'); qualification consumes the reason code over the GIS RPC and writes its own customer-facing constraint text, so the two texts are different by design and are not compared. Separately noted, not changed here: the BFF's qualificationResult.unavailabilityReason is never filled from the session (the session carries none), so QualifyPage shows the per-offer constraint and not a session-level reason."
+    },
+    {
+      "timestamp": "2027-01-02T11:29:00Z",
+      "recorded_by": "task-worker",
+      "decision": "After the update-branch merge, TestCheckQualification_ForwardsTheConstraintTextUnchanged failed with 500 'Failed to resolve party': main's #1369 made POST /api/qualification/check resolve a verified caller's customer via the party and customer search RPCs before publishing, and this test's CallRPC mock answered every RPC with the session fixture. The test now wraps its mock in callerPeers (the shared helper that answers the party/customer lookups) and returns the fixture only for query.qual.session.get, failing on any other RPC.",
+      "rationale": "Keeps main's token-scoped customer lookup untouched and the PR's contract assertion (the BFF forwards the fixture's offers and constraint text unchanged) intact; only the test double changes. Rejected: skipping the caller (anonymous request), which would no longer exercise the signed-in path the UI uses."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-qualification-gis-reason-followups",
+    "pr_number": 1300,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1300",
+    "pushed_at": "2027-01-02T03:08:17Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T03:16:25Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1300",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage gate (qualification, bff) 100% and UI gate 100% run locally; golangci-lint clean on both modules, eslint clean, ci-changed-modules self-test passes. Mutations (shortened ConstraintInvalidAddress; OfferingCard uppercasing the text) turned the qualification and UI contract tests red; reverted. No geo-address code/doc edited; the moved item is verbatim and unticked in geo-address-docs-pending-first-release. Non-blocking finding tracked in gap-025-qualification-gis-reason-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T11:49:28Z",
+    "verdict": "merge",
+    "notes": "Rebased onto origin/main (was 2 behind); re-ran bff coverage gate (100.0%, race, -p 1), golangci-lint 0 issues, gofmt and vet clean; the only change since the earlier decision is qualification_constraint_contract_test.go now answering the caller lookup through callerPeers, and it still asserts the fixture constraint text and offers are forwarded unchanged (DeepEqual vs contract fixture) in both POST check and GET session tests; both pass alone; validate_tasks.py clean."
+  }
+}
