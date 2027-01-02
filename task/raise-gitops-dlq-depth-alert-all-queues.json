@@ -1,0 +1,26 @@
+{
+  "title": "Raise the all-queues DLQ depth alert and runbook link on the tmf-gitops board",
+  "description": "Handed off from gap-006-dlq-operability-and-topology (item 3). The work lives in the tmf-gitops repository, whose main takes only owner-merged PRs. It is already on the tmf-gitops board as rabbitmq-queue-metrics-dlq-alerts (scrape of the broker's /metrics/detailed queue_coarse_metrics family and one PrometheusRule over every .*\\.dlq queue, with a runbook_url; it depends on monitoring-stack-prometheus-operator, not yet merged). The runbook it must link is the 'Replaying dead letters' section of pkg/rabbitmq/README.md, written by gap-006-dlq-operability-and-topology. This task tracks the hand-off: the item stays open until the alert is on tmf-gitops main. No gitops PR was opened from tmf-ai-demo because the gitops task already exists and is blocked on the monitoring stack.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-006-dlq-operability-and-topology"
+  ],
+  "checklist": [
+    {
+      "step": "MOVED item text, verbatim from gap-006-dlq-operability-and-topology: Add a queue-depth alert (and metric) for every <queue>.dlq in the gitops monitoring manifests, with a runbook link",
+      "done": false
+    },
+    {
+      "step": "The tmf-gitops task rabbitmq-queue-metrics-dlq-alerts sets the rule's runbook_url to the 'Replaying dead letters' section of pkg/rabbitmq/README.md in tmf-ai-demo",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR that merges the alert here and close this task",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
