@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-service-ordering-termination-after-retry-followups-followups review",
   "description": "Non-blocking findings from the review of PR 1311 (https://github.com/rohekood/tmf-ai-demo/pull/1311) of gap-025-service-ordering-termination-after-retry-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/service-ordering",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T06:27:11Z",
@@ -35,5 +34,12 @@
     "pr_number": 1343,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1343",
     "pushed_at": "2027-01-02T06:27:22Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T06:34:52Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1343",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Ran race tests for all of services/service-ordering (pass), coverage gate 100%, golangci-lint 0 issues, gofmt/vet clean. Mutation: removing LockExternalID in RetryFailedOrder was caught in 5 of 6 runs of the new test (5x loop); the Warn-log test pins the drop. Decision checked: TMF641 serviceOrder errorMessage/jeopardyAlert/state describe the order itself and TMF641 has no channel back to a TMF621 ticket resolver, so log-only is reasonable. One non-blocking follow-up: make the concurrent test overlap deterministically."
   }
 }
