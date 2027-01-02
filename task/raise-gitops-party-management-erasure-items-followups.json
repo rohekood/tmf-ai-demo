@@ -1,0 +1,26 @@
+{
+  "title": "Follow-ups for party-management GDPR erasure in tmf-gitops (broker publish rights, production window, corrected expectedServices check)",
+  "description": "Follow-up of raise-gitops-party-management-erasure-items, which hands these items off (MOVED). Item 2 (broker user publish rights on privacy.events) overlaps raise-gitops-per-service-broker-users, which owns per-service broker users; that task's checklist is not edited here, so this task carries the party-management requirement and must be done with or after it. Item 4 is the production maintenance window and backup for migration 000018 (dev already runs party-management 0.7.7). The third item replaces the original wrong item 'customer-management's ERASURE_EXPECTED_SERVICES includes party-management': per docs/ERASURE_RUNBOOK.md 8.1 and services/customer-management/internal/privacy/confirm.go (AddConfirmation keyed by customer_ref), party-management's confirmation carries the party ref, so listing it would leave every request unfinished; the right check is that it is NOT listed.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "tmf-gitops",
+  "depends_on": [
+    "raise-gitops-party-management-erasure-items"
+  ],
+  "checklist": [
+    {
+      "step": "The party-management broker user may publish to privacy.events; scripts/check-rabbitmq-gitops-sync.sh still passes",
+      "done": false
+    },
+    {
+      "step": "The release of party-management 0.5.0 is scheduled in a maintenance window after a database backup (migration 000018 rewrites ids; rollback means restoring the backup)",
+      "done": false
+    },
+    {
+      "step": "customer-management's ERASURE_EXPECTED_SERVICES does NOT list party-management (its confirmation carries the party ref, not the customer ref; docs/ERASURE_RUNBOOK.md 8.1; services/customer-management/internal/privacy/confirm.go AddConfirmation is keyed by customer_ref); tmf-gitops expectedServices matches (shopping-cart only). The original item asking to list it was wrong",
+      "done": false
+    }
+  ],
+  "decisions": [],
+  "questions": []
+}
