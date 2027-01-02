@@ -52,8 +52,8 @@
     "notes": "Verified with helm: tmf-platform render with service-inventory.enabled=true and no auth env fails in guards.yaml:150; with authIssuerUrl/authAudience it renders AUTH_ISSUER_URL and AUTH_AUDIENCE in the deployment. helm lint --strict and scripts/check-helm-charts.sh pass. api-auth-chart-env is closed in task/done/. values.yaml comment re-wrapped. service-inventory 0.1.1, umbrella 0.67.1 unique vs main (0.58.0) and open PRs. Chart.lock consistent. Chart-only, no code; only CodeQL checks were pending at review time."
   },
   "pr_decision": {
-    "confirmed_at": "2027-01-02T03:58:55Z",
+    "confirmed_at": "2027-01-02T05:06:13Z",
     "verdict": "merge",
-    "notes": "Re-ran scripts/check-helm-charts.sh (helm charts OK); rendered tmf-platform with service-inventory.enabled=true: fails at guards.yaml:150 without authIssuerUrl/authAudience, renders AUTH_ISSUER_URL/AUTH_AUDIENCE with them; helm dependency build leaves Chart.lock unchanged (consistent, service-inventory 0.1.1); skimmed the chart-only diff (comment re-wrap, version bumps); umbrella 0.67.1 is above main 0.58.1 and unique among open PRs; board validator clean. Only CodeQL checks pending."
+    "notes": "Re-confirmed after mechanical rebase onto main 0.58.5: diff vs origin/main is still the reviewed chart-only change (service-inventory 0.1.1 values comment re-wrap, umbrella 0.67.1, regenerated Chart.lock, task move); scripts/check-helm-charts.sh passes (helm charts OK); helm dependency build leaves Chart.lock unchanged, so it is consistent with Chart.yaml (service-inventory 0.1.1); board validator reports no violations."
   }
 }
