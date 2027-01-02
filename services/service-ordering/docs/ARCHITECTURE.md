@@ -622,7 +622,7 @@ The down file of `000009` is `-- LOSSY:` (it drops `activation_compensations`: t
 | :--- | :--- |
 | result `completed` of a `requested` (or an `abandoned`) compensation | `completed` (Info log): the configuration is down |
 | result `failed` of a `requested` compensation | `failed` with Service Activation's reason, an Error log and **one** `evt.service.order.jeopardy.alert.created` queued in the same transaction; a redelivery finds it settled and raises nothing |
-| `requested` for longer than the fulfilment timeout (`SERVICE_ORDERING_FULFILMENT_TIMEOUT`, 30m default) | the fulfilment monitor's tick sends it again (`RetryCompensations`): same externalId, so Service Activation answers one key once, `attempts` + 1, wait restarts |
+| `requested` for longer than the fulfilment timeout (`SERVICE_ORDERING_FULFILMENT_TIMEOUT`, 30m default) | the fulfilment monitor's tick sends it again (`RetryCompensations`): same externalId, so Service Activation runs one key once and, if it already has the result, **announces that result again** without asking the network (service-activation ARCHITECTURE.md s.9), which recovers a result event that was lost; `attempts` + 1, wait restarts |
 | still unanswered a timeout after the `MaxCompensationAttempts`th (5th) send | `abandoned` (reason `service activation gave no result after 5 attempts`), Error log and the alert. The bound keeps a dead Service Activation from being asked for ever; the alert is what makes a human look |
 
 *Decision (how an operator or Assurance sees it).* TM Forum has no state for this: the service order is final (`failed`,
@@ -641,7 +641,7 @@ list of configurations still on the network.
 *Shape against TMF641.* The repository vendors no TMF641 OpenAPI, so the shape follows TMF641 v4 `ServiceOrderJeopardyAlert`
 (`id`, `href`, `alertDate`, `exception`, `jeopardyType`, `message`, `name`, `serviceOrder`: `ServiceOrderRef`) and the
 repository's ref convention (`{id, @referredType}`, as `specRef`). `href` is omitted (optional in TMF; events carry opaque ids
-and the publisher does not know the REST base path), as are `@type`/`@baseType`. `serviceOrderItemId`, `activationExternalId`,
+and the publisher does not know the REST base path), as are `@type`/`@baseType`. *Decision:* no consumer needs them: Assurance resolves the order by `serviceOrder.id` (every consumer in this repository holds ids, not hrefs), so no public base path is configured. A consumer that one day needs `href` adds the setting and both hrefs with a test then. `TestJeopardyAlertKeysMatchTheDocumentedPayload` pins the alert's Go struct against the payload keys in `docs/interfaces/service-ordering.json`. `serviceOrderItemId`, `activationExternalId`,
 `state` and `attempts` are extensions TMF does not have: a consumer needs them to find the configuration and the retry state.
 Nothing consumes the event yet (no queue is bound), so the rename from `alertType`/`serviceOrderId` needs no shim.
 *What is not done here.* No queue is bound for the alert yet, so the broker drops it and the operator sees the Error

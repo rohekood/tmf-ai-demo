@@ -314,10 +314,16 @@ jobs:
           scripts/check-rabbitmq-gitops-sync.test.sh
           scripts/pg-backup.test.sh
           scripts/review-held-order.test.sh
+          scripts/check-migration-lossy-marker.test.sh
 
       # Every builder stage must use a Go toolchain compatible with go.work (the self-test is above).
       - name: Dockerfile Go version
         run: scripts/check-dockerfile-go-version.sh
+
+      # A down migration that drops data must start with `-- LOSSY:` (docs/architecture/MIGRATIONS.md s.4;
+      # the self-test is above, the unmarked legacy files are in scripts/migration-lossy-baseline.txt).
+      - name: Migration LOSSY markers
+        run: scripts/check-migration-lossy-marker.sh
 
       # Every file:line citation in docs/interfaces/external/*.md must still point at real code.
       - name: External interface doc citations

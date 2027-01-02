@@ -43,12 +43,41 @@ func TestDeactivate_TakesTheConfigurationBackAndAnnouncesIt(t *testing.T) {
 	assert.Equal(t, domain.EvtServiceDeactivationCompleted, r.pub.deactivated[0].EventKey())
 	assert.Equal(t, d, r.repo.deactivations[d.ID])
 
-	// A redelivery changes and announces nothing.
+	// A redelivery changes nothing and asks the network nothing, but announces the same result
+	// again: the caller sends the command again because its copy of the event was lost.
 	again, err := r.uc.Deactivate(context.Background(), deactivation())
 	require.NoError(t, err)
 	assert.Equal(t, d.ID, again.ID)
 	assert.Len(t, r.net.rolledBack, 1)
-	assert.Len(t, r.pub.deactivated, 1)
+	require.Len(t, r.pub.deactivated, 2)
+	assert.Equal(t, d, r.pub.deactivated[1])
+	assert.Equal(t, d, r.repo.deactivations[d.ID], "the stored result is unchanged")
+}
+
+func TestDeactivate_ARedeliveryOfAFailedResultAnnouncesTheFailureAgain(t *testing.T) {
+	r := newRig()
+	first, err := r.uc.Deactivate(context.Background(), deactivation()) // no activation: failed
+	require.NoError(t, err)
+	require.Equal(t, domain.StateFailed, first.State)
+
+	again, err := r.uc.Deactivate(context.Background(), deactivation())
+
+	require.NoError(t, err)
+	assert.Equal(t, domain.StateFailed, again.State)
+	require.Len(t, r.pub.deactivated, 2)
+	assert.Equal(t, domain.EvtServiceDeactivationFailed, r.pub.deactivated[1].EventKey())
+}
+
+func TestDeactivate_AnnouncingAgainFailsTheRedelivery(t *testing.T) {
+	r := newRig()
+	r.activated(t)
+	_, err := r.uc.Deactivate(context.Background(), deactivation())
+	require.NoError(t, err)
+	r.pub.err = errBoom
+
+	_, err = r.uc.Deactivate(context.Background(), deactivation())
+
+	assert.ErrorIs(t, err, errBoom, "the command is redelivered until the event is queued")
 }
 
 func TestDeactivate_NothingToTakeDownIsAFailedResult(t *testing.T) {

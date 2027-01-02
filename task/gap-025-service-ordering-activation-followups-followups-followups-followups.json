@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from gap-025-service-ordering-activation-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #1298 (https://github.com/rohekood/tmf-ai-demo/pull/1298), parent task gap-025-service-ordering-activation-followups-followups-followups.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/service-ordering",
+  "depends_on": [
+    "gap-025-service-ordering-activation-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "scripts/check-migration-lossy-marker.sh matches only DROP TABLE, DROP COLUMN and DELETE FROM; TRUNCATE (and UPDATE ... SET col = NULL that discards data) in a down file also loses data and passes unmarked. Decide whether to add TRUNCATE to the pattern (with a self-test case) and record the decision",
+      "done": false
+    },
+    {
+      "step": "Service Activation now re-announces a final deactivation on every redelivery with no bound; a poison redelivery loop would queue an outbox row per delivery. Add a usecase or consumer test (or a note in service-activation ARCHITECTURE.md s.9) showing that the consumer's retry limit/DLQ caps the repeats, and confirm the delete-order item completion in Service Ordering treats a repeated deactivation result as a no-op (not only the compensation path) with a test",
+      "done": false
+    },
+    {
+      "step": "scripts/check-migration-lossy-marker.sh matches DROP/TABLE line by line, so a statement split across lines (`DROP` newline `TABLE t;`, or `DELETE` newline `FROM t`) is not seen as lossy and passes unmarked. Match on the comment-stripped text as a whole (for example tr newlines to spaces before grep) and add a self-test case",
+      "done": false
+    }
+  ]
+}

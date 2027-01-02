@@ -142,7 +142,10 @@ When a product is terminated, Service Ordering takes each of its resource facing
 `q.service.activation` carries it (one more binding, pinned by `cmd/server/topology_test.go`); `HandleDeactivate` is the handler.
 * **A separate aggregate.** A `Deactivation` and its table `deactivations` (migration `000004`, audited like the others), not a state of
   an activation: the activation's history stays what it was and a delete order's key (`<delete order id>:<item id>`) cannot collide with
-  an activation's. Idempotent on `externalId`: a redelivery returns the stored result and announces nothing again.
+  an activation's. Idempotent on `externalId`: a redelivery returns the stored result, asks the network nothing and **announces
+  the result again** (the same event, queued anew through the outbox), because Service Ordering sends a compensating deactivation again
+  when its copy of the result event was lost (`gap-025-service-ordering-activation-followups-followups-followups`); its consumer treats a
+  repeated result as a no-op. An activation's redelivery still announces nothing.
 * **Flow** (`usecase.Service.Deactivate`). Store the deactivation (`requested`); find the original activation by `activationExternalId`
   (`<original service order id>:<item id>`); take its `configurationRef` back with `Network.Rollback` (outside any transaction, the same
   port the post-activation test failure uses; the mock NMS implements it); record the result and the outbox row in one transaction under
