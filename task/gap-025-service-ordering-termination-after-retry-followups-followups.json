@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-service-ordering-termination-after-retry-followups review",
   "description": "Non-blocking findings from the review of PR 1059 (https://github.com/rohekood/tmf-ai-demo/pull/1059) of gap-025-service-ordering-termination-after-retry-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/service-ordering",
   "depends_on": [
@@ -10,11 +10,20 @@
   "checklist": [
     {
       "step": "Fix services/service-ordering/docs/ARCHITECTURE.md (Deactivate bullet, 'target_external_id = the original activation's'): activation_requests has no target_external_id column (no migration defines it); TargetExternalID exists only on the in-memory domain.Activation and the published command. Reword so the doc states where the target lives (the deactivation's command payload / activation_requests external id)",
-      "done": false
+      "done": true
     },
     {
       "step": "liveFulfilment picks one target (newest live order). When an OLDER retry completed (services exist) and a NEWER retry from a second ticket also completes, only the newest order's activations are deactivated and the older completed retry's services stay alive. Decide (and record) whether termination must take down every completed order of the product order, or whether Assurance can never place a second retry once one completed; add a test for the chosen rule",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T05:00:04Z",
+      "recorded_by": "task-worker",
+      "decision": "Termination does not need to take down several completed orders: RetryFailedOrder places no retry while another order of the product order is live (acknowledged, inProgress or completed); termination keeps targeting the one live order (newest as a fallback for data stored earlier).",
+      "rationale": "TMF641 serviceOrderItem action add creates one service per order item and TMF638 service inventory holds the one current instance; TMF622 maps a product order item to one product. A second retry beside a live order would create a duplicate service and allocate resources twice, and a TMF641 delete item names one service, so termination could never be complete with two. Rejected: deactivating every completed order, which needs several deactivations per delete item (activation_requests is unique on service_order_id+item_id, so a migration) to undo a state that should not exist. Tests: retry_test.go TestRetryFailedOrder_NotBesideALiveOrder; existing two-live-retry termination tests kept for legacy data."
     }
   ]
 }

@@ -80,11 +80,40 @@ func TestRetryFailedOrder_IsIdempotentPerTicket(t *testing.T) {
 func TestRetryFailedOrder_AnotherTicketIsAnotherRetry(t *testing.T) {
 	s, failed := failedOrder(t)
 	require.NoError(t, s.svc.RetryFailedOrder(context.Background(), domain.RetryCommand{TicketID: retryTicket, ServiceOrderID: failed.ID}))
+	first, _ := retryOf(s.repo, retryTicket)
+	first.State = domain.StateFailed // the first retry ended: another ticket may retry again
+	s.repo.orders[first.ID] = first
 	require.NoError(t, s.svc.RetryFailedOrder(context.Background(), domain.RetryCommand{TicketID: retryTicket2, ServiceOrderID: failed.ID}))
 
-	_, first := retryOf(s.repo, retryTicket)
-	_, second := retryOf(s.repo, retryTicket2)
-	assert.True(t, first && second)
+	_, firstPlaced := retryOf(s.repo, retryTicket)
+	_, secondPlaced := retryOf(s.repo, retryTicket2)
+	assert.True(t, firstPlaced && secondPlaced)
+}
+
+// TMF641 / TMF638: a product order item is one service and the inventory holds its one current
+// instance, so a second retry beside a live (or completed) order would create a second service.
+func TestRetryFailedOrder_NotBesideALiveOrder(t *testing.T) {
+	for _, state := range []string{domain.StateAcknowledged, domain.StateInProgress, domain.StateCompleted} {
+		t.Run(state, func(t *testing.T) {
+			s, failed := failedOrder(t)
+			require.NoError(t, s.svc.RetryFailedOrder(context.Background(), domain.RetryCommand{TicketID: retryTicket, ServiceOrderID: failed.ID}))
+			first, _ := retryOf(s.repo, retryTicket)
+			first.State = state
+			s.repo.orders[first.ID] = first
+			orders, events := len(s.repo.orders), len(s.pub.events)
+
+			require.NoError(t, s.svc.RetryFailedOrder(context.Background(), domain.RetryCommand{TicketID: retryTicket2, ServiceOrderID: failed.ID}))
+
+			_, placed := retryOf(s.repo, retryTicket2)
+			assert.False(t, placed)
+			assert.Len(t, s.repo.orders, orders)
+			assert.Len(t, s.pub.events, events)
+
+			// the ticket that placed the live order is still idempotent
+			require.NoError(t, s.svc.RetryFailedOrder(context.Background(), domain.RetryCommand{TicketID: retryTicket, ServiceOrderID: failed.ID}))
+			assert.Len(t, s.repo.orders, orders)
+		})
+	}
 }
 
 func TestRetryFailedOrder_ARetryOfARetryKeepsTheProductOrderIDInTheExternalID(t *testing.T) {
@@ -146,6 +175,7 @@ func TestRetryFailedOrder_StorageFailuresAreReturnedSoTheEventIsRetried(t *testi
 	cases := map[string]func(*fakeRepo){
 		"read":    func(r *fakeRepo) { r.findErr = errBoom },
 		"lock":    func(r *fakeRepo) { r.lockExtErr = errBoom },
+		"list":    func(r *fakeRepo) { r.lsErr = errBoom },
 		"cancels": func(r *fakeRepo) { r.cancelledErr = errBoom },
 		"create":  func(r *fakeRepo) { r.createErr = errBoom },
 	}
