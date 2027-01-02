@@ -1,16 +1,19 @@
 package rabbitmq
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"log/slog"
 	"os"
 	"testing"
+	"time"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/customer-management/internal/domain"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 )
 
 func TestRPCHandler_HandleGetCustomer(t *testing.T) {
@@ -162,4 +165,76 @@ func TestRPCHandler_HandleGetCustomer_PublishFailureStaysRetryable(t *testing.T)
 
 	assert.Error(t, err)
 	assert.False(t, rabbitmq.IsPermanent(err), "a failed reply publish is transient")
+}
+
+func TestRPCHandler_HandleGetCustomer_EmailOnlyWhenAskedFor(t *testing.T) {
+	logs := new(bytes.Buffer)
+	logger := slog.New(slog.NewJSONHandler(logs, nil))
+	ctx := context.WithValue(context.WithValue(context.Background(), rabbitmq.ContextKeyReplyTo, "q"),
+		rabbitmq.ContextKeyAMQPCorrelationID, "corr")
+	past := time.Now().Add(-time.Hour)
+	cust := &domain.Customer{ID: "c-1", ContactMediums: []domain.ContactMedium{
+		{MediumType: "Phone", Value: "+49 30 1", Preferred: true, ValidForStart: past},
+		{MediumType: "Email", Value: "old@example.test", ValidForStart: past, CreatedAt: past},
+		{MediumType: "email", Value: " main@example.test ", Preferred: true, ValidForStart: past, CreatedAt: past.Add(time.Minute)},
+	}}
+
+	for name, tc := range map[string]struct {
+		payload string
+		wantKey bool
+		want    string
+	}{
+		"not asked":   {`{"customerId":"c-1"}`, false, ""},
+		"asked":       {`{"customerId":"c-1","contact":"email"}`, true, "main@example.test"},
+		"other kinds": {`{"customerId":"c-1","contact":"phone"}`, false, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo, pub := new(MockRepository), new(MockPublisher)
+			repo.On("GetCustomer", mock.Anything, "c-1").Return(cust, nil)
+			pub.On("PublishToQueue", mock.Anything, "q", "corr", mock.MatchedBy(func(resp map[string]any) bool {
+				email, has := resp["email"]
+				return has == tc.wantKey && (!has || email == tc.want)
+			})).Return(nil).Once()
+			require.NoError(t, NewRPCHandler(repo, pub, logger).HandleGetCustomer(ctx, []byte(tc.payload)))
+			pub.AssertExpectations(t)
+		})
+	}
+	assert.NotContains(t, logs.String(), "example.test", "the address is never logged")
+}
+
+func TestEmailOf(t *testing.T) {
+	now := time.Now()
+	past, future := now.Add(-time.Hour), now.Add(time.Hour)
+	med := func(typ, v string, preferred bool, start time.Time, end *time.Time, created time.Time) domain.ContactMedium {
+		return domain.ContactMedium{MediumType: typ, Value: v, Preferred: preferred, ValidForStart: start, ValidForEnd: end, CreatedAt: created}
+	}
+	tests := []struct {
+		name string
+		in   []domain.ContactMedium
+		want string
+	}{
+		{"none", nil, ""},
+		{"phone only", []domain.ContactMedium{med("Phone", "1", true, past, nil, past)}, ""},
+		{"blank value", []domain.ContactMedium{med("Email", "  ", true, past, nil, past)}, ""},
+		{"not yet valid", []domain.ContactMedium{med("Email", "a@x.test", true, future, nil, past)}, ""},
+		{"expired", []domain.ContactMedium{med("Email", "a@x.test", true, past, &past, past)}, ""},
+		{"valid until later", []domain.ContactMedium{med("Email", "a@x.test", false, past, &future, past)}, "a@x.test"},
+		{"preferred wins over earlier", []domain.ContactMedium{
+			med("Email", "first@x.test", false, past, nil, past.Add(-time.Hour)),
+			med("Email", "pref@x.test", true, past, nil, past)}, "pref@x.test"},
+		{"earliest of equals", []domain.ContactMedium{
+			med("Email", "later@x.test", false, past, nil, past.Add(time.Minute)),
+			med("Email", "early@x.test", false, past, nil, past)}, "early@x.test"},
+		{"a later preferred does not lose to an earlier preferred", []domain.ContactMedium{
+			med("Email", "p1@x.test", true, past, nil, past),
+			med("Email", "p2@x.test", true, past, nil, past.Add(time.Minute))}, "p1@x.test"},
+		{"an unpreferred never beats a preferred", []domain.ContactMedium{
+			med("Email", "pref@x.test", true, past, nil, past.Add(time.Minute)),
+			med("Email", "plain@x.test", false, past, nil, past)}, "pref@x.test"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, emailOf(&domain.Customer{ContactMediums: tt.in}, now))
+		})
+	}
 }

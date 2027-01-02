@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -19,6 +21,7 @@ import (
 	"tmf/pkg/health"
 	"tmf/pkg/porttest"
 	prabbit "tmf/pkg/rabbitmq"
+	"tmf/services/customer-engagement/internal/adapter/channel"
 	"tmf/services/customer-engagement/internal/core/domain"
 	"tmf/services/customer-engagement/internal/core/ports"
 
@@ -281,6 +284,29 @@ func TestRun_RequiredAndInvalidConfiguration(t *testing.T) {
 	err = run(context.Background(), envWith(map[string]string{"HTTP_PORT": "0"}))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid HTTP_PORT")
+
+	err = run(context.Background(), envWith(map[string]string{"NOTIFICATION_CHANNEL": "sms"}))
+	assert.EqualError(t, err, `NOTIFICATION_CHANNEL must be "log" or "smtp", got "sms"`)
+	err = run(context.Background(), envWith(map[string]string{"NOTIFICATION_CHANNEL": "smtp"}))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "SMTP_ADDR")
+}
+
+func TestChannelSettings_LogByDefaultSMTPWhenAsked(t *testing.T) {
+	env := func(kv map[string]string) func(string) string { return func(k string) string { return kv[k] } }
+	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
+
+	for _, name := range []string{"", "log"} {
+		c, err := channelSettingsFromEnv(env(map[string]string{"NOTIFICATION_CHANNEL": name}))
+		require.NoError(t, err)
+		assert.Equal(t, domain.ChannelLog, c.messageType)
+		assert.IsType(t, &channel.Log{}, c.build(logger, nil))
+	}
+	c, err := channelSettingsFromEnv(env(map[string]string{
+		"NOTIFICATION_CHANNEL": "smtp", "SMTP_ADDR": "smtp.example:587", "SMTP_FROM": "noreply@shop.example"}))
+	require.NoError(t, err)
+	assert.Equal(t, domain.ChannelEmail, c.messageType)
+	assert.IsType(t, &channel.Email{}, c.build(logger, nil))
 }
 
 func TestRun_BadDatabaseURL(t *testing.T) {

@@ -1,0 +1,34 @@
+{
+  "title": "Choose the e-mail/SMS provider, sender identity and credentials for Customer Engagement",
+  "description": "Split from gap-025-customer-engagement-real-channel, which built the provider-neutral SMTP e-mail channel (NOTIFICATION_CHANNEL=smtp, SMTP_ADDR/SMTP_FROM/SMTP_USERNAME/SMTP_PASSWORD/SMTP_TLS) and kept the log channel as the default. Which provider serves it, the verified sender identity and address, the credentials, the cost and whether an SMS channel is wanted are owner decisions (money and credentials): TM Forum does not settle them. Until this is answered the cluster keeps the log channel.",
+  "area": "services/customer-engagement (owner decision)",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "gap-025-customer-engagement-real-channel"
+  ],
+  "checklist": [
+    {
+      "step": "Owner names the provider (an SMTP submission service, or an HTTP API that needs its own adapter), the sender address and domain to verify, and whether SMS is wanted",
+      "done": false
+    },
+    {
+      "step": "Provider sandbox run of the contract test in docs/interfaces/external/notification-channel.md section 10 against the chosen provider",
+      "done": false
+    },
+    {
+      "step": "Record the decision; raise the chart and gitops tasks' values from it",
+      "done": false
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2027-01-02T00:25:54Z",
+      "raised_by": "task-worker",
+      "question": "Which e-mail (or SMS) provider should Customer Engagement send through, from which verified sender address, and under which credentials and budget?",
+      "context": "The SMTP adapter is provider-neutral and ready (gap-025-customer-engagement-real-channel); the default stays the log channel. The provider, the sender identity, the credentials (delivered as a SOPS Secret in enercon-gitops, never in plain text) and the cost are the owner's to decide; a provider with only an HTTP API needs a second adapter."
+    }
+  ],
+  "status": "open",
+  "milestone": "M6",
+  "decisions": []
+}

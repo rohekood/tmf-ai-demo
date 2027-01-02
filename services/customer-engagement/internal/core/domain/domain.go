@@ -45,6 +45,9 @@ var (
 	// ErrCustomerLookup is a failure of the Customer Management query itself (no answer, an
 	// unreadable or erroneous reply), as opposed to an answer that says the customer is unknown.
 	ErrCustomerLookup = errors.New("customer lookup failed")
+	// ErrNoContact is a customer the channel has no address for (Customer Management records no
+	// usable e-mail): a definite failure of the send, never a retry that could help.
+	ErrNoContact = errors.New("the customer has no usable contact")
 	// ErrReplayInProgress is a replay of an order another replay holds right now: a 409. That
 	// replay credits the order, so this one does nothing.
 	ErrReplayInProgress = errors.New("a replay of the order is in progress")
@@ -265,13 +268,22 @@ const (
 	TypeBillIssued = "billIssued"
 )
 
-// Message states (TMF681 state): a message is initial until the channel took it, then completed;
-// one the channel refused MaxSendAttempts times is failed and is not sent again by an event.
+// Message states (TMF681 state): a message is initial until a sender claims it (inProgress, saved
+// before the channel is called), then completed once the channel took it; one the channel refused
+// MaxSendAttempts times is failed and is not sent again by an event. A claim that is never settled
+// (the process died between the send and the mark) stays inProgress and is sent by nobody until an
+// operator resends it once StaleClaim has passed: at most once, never a second send by accident.
 const (
-	StateInitial   = "initial"
-	StateCompleted = "completed"
-	StateFailed    = "failed"
+	StateInitial    = "initial"
+	StateInProgress = "inProgress"
+	StateCompleted  = "completed"
+	StateFailed     = "failed"
 )
+
+// StaleClaim is how long an inProgress claim is respected: a send is bounded far below it
+// (usecase.DefaultSendTimeout), so an older claim belongs to a sender that died, and an operator's
+// resend may take it over (accepting that the first send may have reached the customer).
+const StaleClaim = 5 * time.Minute
 
 // MaxSendAttempts is the ceiling of failed channel sends after which a message becomes failed.
 // The shared consumer retries a failing handler three times, so one delivery reaches it exactly.
@@ -286,8 +298,12 @@ const (
 	DecisionRejected       = "rejected"
 )
 
-// ChannelLog is the messageType of the mock channel, which only writes a redacted line to the log.
-const ChannelLog = "log"
+// ChannelLog is the messageType of the mock channel, which only writes a redacted line to the log;
+// ChannelEmail the messageType of the e-mail (SMTP) channel.
+const (
+	ChannelLog   = "log"
+	ChannelEmail = "email"
+)
 
 // maxCustomerIDLen bounds the opaque customer id read from an event or a query string.
 const maxCustomerIDLen = 128
@@ -317,6 +333,8 @@ type Message struct {
 	SendTime  *time.Time
 	// Attempts is the number of channel sends that failed.
 	Attempts int
+	// ClaimedAt is when the current sender claimed the message (state inProgress only).
+	ClaimedAt *time.Time
 }
 
 // Ref names what the message is about, for a log line: the key and the id of its order or bill.
