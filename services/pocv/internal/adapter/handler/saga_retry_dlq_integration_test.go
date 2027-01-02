@@ -272,6 +272,9 @@ func startShared() error {
 	if sharedAMQP, err = sharedMQ.AmqpURL(ctx); err != nil {
 		return err
 	}
+	if err = awaitBroker(sharedAMQP, brokerReadyTimeout); err != nil {
+		return fmt.Errorf("rabbitmq container started but the broker is not ready: %w", err)
+	}
 	sharedMgmt, err = sharedMQ.PortEndpoint(ctx, "15672/tcp", "http")
 	return err
 }

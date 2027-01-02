@@ -64,6 +64,12 @@
       "recorded_by": "pr-reviewer",
       "decision": "Correction to the 2027-01-01 decision: gap-025-customer-engagement-chart-followups tracks the PASSIVE_DECLARE hint and the db-init.sql role wording, not the Secret-name gap.",
       "rationale": "Reviewed against that task file: its three items are PASSIVE_DECLARE, the role wording and the binding count. The Secret-name gap (chart default tmf-secrets vs customer-engagement-secrets) is carried as correction item 9 of the follow-up and tracked as a new follow-up item; the edit to the gap-025 checklist is not made here (no edits to another task's checklist). Item 8 verified on tmf-gitops origin/main 11f95f6: customer-management.enabled=true and Binding customer-rpc-get (customer.events -> customer_rpc_queue, query.customer.get, ad359f5 / PR #32)."
+    },
+    {
+      "timestamp": "2027-01-02T00:59:04Z",
+      "recorded_by": "task-worker",
+      "decision": "Correction note (from gap-025-customer-engagement-chart-followups, checklist untouched): (a) the checklist's 'database and its role (as in scripts/db-init.sql)' is inaccurate: scripts/db-init.sql only has CREATE DATABASE tmf_customer_engagement_db and creates no per-service role, so the gitops item is the database only, plus whichever role the gitops cluster already uses for the other services' databases. (b) Set RABBITMQ_PASSIVE_DECLARE=true for customer-engagement (values env.extra) only once the broker topology (q.customer.engagement and q.customer.engagement.bills with their dead-letter chains) is rolled out first, because pkg/rabbitmq's consumer then only checks the queues exist; the hint is now in releases/charts/customer-engagement/values.yaml.",
+      "rationale": "Checklist items of a task are not edited by another task, so the corrections are recorded as an append-only decision. Verified facts: db-init.sql line 18 is the only customer-engagement statement and has no CREATE ROLE; passive declare fails if the queues do not exist yet, hence the ordering."
     }
   ],
   "git": {

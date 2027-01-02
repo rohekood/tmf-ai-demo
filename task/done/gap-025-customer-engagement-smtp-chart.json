@@ -1,0 +1,76 @@
+{
+  "title": "Customer Engagement chart: NOTIFICATION_CHANNEL and SMTP settings",
+  "description": "Split from gap-025-customer-engagement-real-channel. The service reads NOTIFICATION_CHANNEL (log default, smtp), SMTP_ADDR, SMTP_FROM, SMTP_USERNAME, SMTP_PASSWORD (a Secret key), SMTP_TLS. The releases/charts/customer-engagement chart sets none of them yet, so the e-mail channel cannot be enabled in a cluster. Values default to the log channel (nothing changes on upgrade). The password comes from a Secret reference (existing Secret and key in values), never a plain value.",
+  "area": "releases/charts/customer-engagement, releases/charts/tmf-platform",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "gap-025-customer-engagement-real-channel"
+  ],
+  "checklist": [
+    {
+      "step": "Chart values notificationChannel (default log), smtp.addr, smtp.from, smtp.username, smtp.tls and smtp.passwordSecret{name,key}; the template renders the env, the password only through secretKeyRef; render fails for notificationChannel=smtp without addr/from",
+      "done": true
+    },
+    {
+      "step": "Bump the customer-engagement chart and the umbrella releases/charts/tmf-platform/Chart.yaml by the same step (docs/KUBERNETES.md section 6; take the next free version), Chart.lock refreshed from a temp copy, scripts/check-helm-charts.sh passes",
+      "done": true
+    },
+    {
+      "step": "Document the values in releases/README.md and the service docs",
+      "done": true
+    }
+  ],
+  "status": "closed",
+  "milestone": "M6",
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T05:56:40Z",
+      "recorded_by": "task-worker",
+      "decision": "Used umbrella 0.72.0 and customer-engagement 0.2.0. Render-failure cases are verified manually with helm template (fails without addr/from); no helm-unittest exists in the repo and the render tests live in scripts/check-helm-charts.sh, which this task may not edit.",
+      "rationale": "Umbrella version reserved by the orchestrator. Adding a helm-unittest dependency or editing scripts/ was rejected as out of scope."
+    },
+    {
+      "timestamp": "2027-01-02T06:18:33Z",
+      "recorded_by": "orchestrator",
+      "decision": "Rebased on main (tmf-platform umbrella 0.67.1 after #1292 and later merges). Umbrella stays 0.72.0; customer-engagement stays 0.2.0 (main did not bump it). Chart.lock refreshed with the docs/KUBERNETES.md section 6 temp-copy recipe; scripts/check-helm-charts.sh and the default umbrella helm template render pass.",
+      "rationale": "Main's umbrella moved to 0.67.1, conflicting with the PR's Chart.yaml and Chart.lock; 0.72.0 is still this PR's reserved umbrella version, so only the lock needed regenerating."
+    },
+    {
+      "timestamp": "2027-01-02T07:14:38Z",
+      "recorded_by": "orchestrator",
+      "decision": "Rebased on main (tmf-platform umbrella 0.74.0 after #1260, plus #1332 and #1334). Umbrella moves from 0.72.0 to 0.79.0 (the next free version; 0.70.0 and 0.71.0 are reserved and 0.75.0 to 0.78.0 are held by other open chart PRs); customer-engagement stays 0.2.0 (main's is still 0.1.1). No migrations in this PR. Chart.lock refreshed with the docs/KUBERNETES.md section 6 temp-copy recipe; scripts/check-helm-charts.sh and the default umbrella helm template render pass.",
+      "rationale": "Main's umbrella moved to 0.74.0, past this PR's earlier 0.72.0, so the PR takes the next free umbrella version above the other open chart PRs."
+    },
+    {
+      "timestamp": "2027-01-02T07:28:51Z",
+      "recorded_by": "task-worker",
+      "decision": "Rebased onto origin/main after #1349 (SMTP compose smoke) merged; resolved the services/customer-engagement/docs/ARCHITECTURE.md conflict by keeping both the compose-smoke section and the chart-values paragraph. Umbrella stays 0.79.0; no Chart.yaml/Chart.lock conflict.",
+      "rationale": "Both texts describe different things (local compose smoke vs chart values), so neither side was dropped; check-helm-charts.sh and the board validator pass after the rebase."
+    },
+    {
+      "timestamp": "2027-01-02T07:38:37Z",
+      "recorded_by": "orchestrator",
+      "decision": "Rebased on main (tmf-platform umbrella 0.80.0 after #1258, service-ordering chart 0.1.1). Umbrella moves to 0.82.0 (0.81.0 and 0.83.0 to 0.85.0 go to the other open chart PRs rebased in the same pass); customer-engagement 0.2.0 stays, as main's customer-engagement chart is still 0.1.1 and main bumped no sub-chart this PR touches. No migrations involved. Chart.lock refreshed with the docs/KUBERNETES.md section 6 temp-copy recipe; scripts/check-helm-charts.sh and the default umbrella helm template render pass. No Go changes in this PR, so no coverage run.",
+      "rationale": "Main's umbrella moved to 0.80.0, so this PR takes the next free umbrella version."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-customer-engagement-smtp-chart",
+    "pr_number": 1336,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1336",
+    "pushed_at": "2027-01-02T05:56:49Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T05:58:11Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1336",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Default log matches the service default (empty or log -> log). Password only via secretKeyRef; no plain value path (smtp.password is ignored). helm template verified: default, smtp without addr/from (fails), full with passwordSecret, bad channel (fails). Chart.lock matches helm dependency build; check-helm-charts.sh OK; board validator OK. Checklist only requires that the render fails, so the missing automated render test is a non-blocking follow-up. No Go changes."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T05:59:39Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff. Re-ran scripts/check-helm-charts.sh (OK). helm template: default renders NOTIFICATION_CHANNEL=log only; smtp with passwordSecret renders SMTP_PASSWORD as secretKeyRef (a smtp.password value is ignored, no plain-text path); smtp without from fails. Chart.lock matches helm dependency build in a scratch copy (digest and versions). Follow-up task file is valid JSON and passes the board validator (1316 files, no violations). No Go changes."
+  }
+}

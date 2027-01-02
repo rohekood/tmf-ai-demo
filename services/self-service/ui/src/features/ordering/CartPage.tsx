@@ -13,7 +13,7 @@ import { saveErrorMessage } from '../../lib/saveError';
 import { actionErrorMessage } from '../../components/state/variants';
 import './ordering.css';
 import { Button, ButtonLink } from '../../components/button/Button';
-import { ItemFee, OneTimeFee, PRICING_NOTICE_ID, PricingNotice, TaxBreakdown } from './cartTotals';
+import { ItemFee, ItemTaxRate, OneTimeFee, PRICING_NOTICE_ID, PricingNotice, TaxBreakdown } from './cartTotals';
 import { isPricing } from './cartState';
 import { RecommendationsSection } from '../recommendations/RecommendationsSection';
 
@@ -103,6 +103,7 @@ export default function CartPage() {
                                             <p className="cart-item__price">
                                                 {formatMoney(item.price, item.currency)}
                                             </p>
+                                            <ItemTaxRate item={item} />
                                             <ItemFee item={item} />
                                         </div>
                                     )}

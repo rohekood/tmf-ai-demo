@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-025-pin-lookup-text-signature-customer-engagement-agreement review",
+  "description": "Non-blocking findings from the review of gap-025-pin-lookup-text-signature-customer-engagement-agreement (PR https://github.com/rohekood/tmf-ai-demo/pull/1353).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/customer-engagement, services/agreement",
+  "depends_on": [
+    "gap-025-pin-lookup-text-signature-customer-engagement-agreement"
+  ],
+  "checklist": [
+    {
+      "step": "Whichever of PR #1353 and PRs #1110 / #1234 merges later rebases and renumbers its customer-engagement migrations (#1353 uses 000011; #1110 claims 000010 and 000011, #1234 claims 000010) per MIGRATIONS.md s.2, re-running the migration tests (the step counts in engagement_repo_test.go and the version 10 in canonical_test.go depend on the numbering)",
+      "done": false
+    },
+    {
+      "step": "The title and items of the parent task still say migration 000010; the delivered numbers are customer-engagement 000011 and agreement 000014 (see its decision). Nothing to reword in the parent (its checklist is not edited); record the real numbers wherever these migrations are referenced later",
+      "done": false
+    }
+  ]
+}

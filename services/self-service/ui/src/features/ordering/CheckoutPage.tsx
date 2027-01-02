@@ -8,7 +8,7 @@ import { useProvisioning } from '../provisioning/useProvisioning';
 import { PageLoader } from '../../design-system/components/common/PageLoader';
 import { EmptyState } from '../../components/state/EmptyState';
 import { useCartId } from './useCartId';
-import { ItemFee, OneTimeFee, PRICING_NOTICE_ID, PricingNotice, TaxBreakdown } from './cartTotals';
+import { ItemFee, ItemTaxRate, OneTimeFee, PRICING_NOTICE_ID, PricingNotice, TaxBreakdown } from './cartTotals';
 import { isPricing } from './cartState';
 import { useQualifiedSummary } from './useQualifiedSummary';
 import { formatMoney } from '../../lib/format';
@@ -159,6 +159,7 @@ export default function CheckoutPage() {
                                 <span>{item.name || item.offeringId} (x{item.quantity})</span>
                                 {!pricing && <span className="summary-item__price">{formatMoney(item.price, item.currency)}</span>}
                             </div>
+                            {!pricing && <ItemTaxRate item={item} />}
                             {!pricing && <ItemFee item={item} />}
                         </Fragment>
                     ))}

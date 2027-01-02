@@ -292,7 +292,7 @@ func TestMigration12_AddsOnlyTheDunningTableAndItsDownFileIsLossyAndLocksBriefly
 	raw, err := os.ReadFile("migrations/000012_bill_dunning.down.sql")
 	require.NoError(t, err)
 	assert.Contains(t, string(raw), "-- LOSSY: ")
-	require.NoError(t, repository.Steps(url, -1))
+	require.NoError(t, repository.Steps(url, -2))
 	require.NoError(t, db.Raw(`SELECT count(*) FROM information_schema.tables WHERE table_name = 'bill_dunning'`).Scan(&n).Error)
 	assert.Zero(t, n)
 }

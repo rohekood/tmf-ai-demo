@@ -1,0 +1,48 @@
+{
+  "title": "Follow-ups from release-pipeline-remaining-services-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #1323 (https://github.com/rohekood/tmf-ai-demo/pull/1323), task release-pipeline-remaining-services-followups-followups.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": ".github/workflows, docs",
+  "depends_on": [
+    "release-pipeline-remaining-services-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "docs/RELEASING.md: the mock-providers note was appended at the end of '### 5. Services that must roll in a fixed order', far from '## First release of services without a tag' that it exempts mock-providers from. Move it (or add a one-line pointer) into the first-release section, and make the 'pkg/** starts 31 runs' paragraph there mention that mock-providers-ci.yml runs two jobs",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T08:45:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Moved the mock-providers note whole into the first-release section (before the 'To cut the first release' steps) and kept the 31 count: 31 workflow files carry pkg/**; mock-providers-ci.yml defines four jobs (a -pr and a write variant per mock) of which two run per event.",
+      "rationale": "Rejected a one-line pointer (the note is short, moving it is clearer) and rejected '32 jobs call the template' (self-service-ci.yml does not call the template, and the mock jobs are pairs)."
+    }
+  ],
+  "git": {
+    "branch": "task/release-pipeline-remaining-services-followups-followups-followups",
+    "pr_number": 1375,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1375",
+    "pushed_at": "2027-01-02T08:45:07Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T08:45:54Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1375",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Moved note says 'the untagged-service steps above do not apply' but the 'To cut the first release' steps are now below it",
+        "file": "docs/RELEASING.md",
+        "line": 94
+      }
+    ],
+    "notes": "Docs-only. 31 workflow files carry pkg/** (counted). mock-providers-ci.yml defines mock-gis-pr/mock-gis/mock-billing-pr/mock-billing; two run per event, matching the text. No other doc cites the old location; section 5 ends cleanly. docs/RELEASING.md is not in scripts/ci-module-inputs.txt (only docs/interfaces/, testdata/ and three specific docs), so it does not trigger all-module CI. Board validator passes. CI checks were still pending at review time (Analyze, Detect changes); no code changed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T08:46:36Z",
+    "verdict": "merge",
+    "notes": "Docs-only. Read diff of docs/RELEASING.md (mock-providers note moved into first-release section; pkg/** paragraph mentions mock-providers-ci two jobs). Counted 31 workflows with a pkg/** filter; mock-providers-ci.yml has mock-gis/mock-billing plus -pr variants gated by event_name, matching the text. Follow-up task ...-followups-followups-followups-followups.json has the above->below and rewrap item. Board validator: no violations. Branch not behind origin/main. No code, so no coverage rerun."
+  }
+}

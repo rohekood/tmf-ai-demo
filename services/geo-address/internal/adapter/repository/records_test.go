@@ -13,7 +13,9 @@ import (
 	"tmf/services/geo-address/internal/core/domain"
 )
 
-var t0 = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+// t0 is "now" at process start, whole seconds so it round-trips through timestamptz. A fixed
+// date would age past the 365-day retention and make every saved record read back as unknown.
+var t0 = time.Now().UTC().Truncate(time.Second)
 
 func checkOf(date time.Time, items ...domain.CheckItem) domain.Check {
 	return domain.Check{State: "done", Date: date, Items: items}

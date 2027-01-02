@@ -1,0 +1,26 @@
+{
+  "title": "Write the billed state of a charge back to Rating (isBilled and the bill reference)",
+  "description": "Billing keeps its own ledger (bill_lines.charge_id is unique) and never tells Rating that a charge was billed, so Rating's appliedCustomerBillingRate.isBilled is always false. TMF678's AppliedCustomerBillingRate carries isBilled and a bill reference; gap-025-invoicing-periodic-run decided not to write it back in its own slice (the ledger is the truth, and the write needs a change on Rating and a scope for it). Decide and do the write-back, or document why consumers must not trust isBilled.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/rating, services/billing-invoicing",
+  "depends_on": [
+    "gap-025-invoicing-periodic-run"
+  ],
+  "checklist": [
+    {
+      "step": "Decision recorded: a Rating operation (PATCH of the charge, or an event Rating consumes from evt.bill.issued) that marks charges billed with the bill id, its scope, and what Billing does when it fails (the ledger stays the truth)",
+      "done": false
+    },
+    {
+      "step": "Failing tests first in both services; a charge on a bill reads isBilled true with its bill reference in Rating, a retry or a second replica changes nothing",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes; every Go file touched at 100% statement coverage",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

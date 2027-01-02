@@ -91,6 +91,10 @@ func runTests(m *testing.M) int {
 		log.Printf("Failed to get rabbitmq AMQP URL: %v", urlErr)
 	} else {
 		testRabbitURL = strings.Replace(amqpURL, "guest:guest", "admin:admin", 1)
+		if readyErr := awaitBroker(testRabbitURL, brokerReadyTimeout); readyErr != nil {
+			log.Printf("RabbitMQ container started but the broker is not ready: %v", readyErr)
+			testRabbitURL = ""
+		}
 	}
 	if testDBURL == "" || testRabbitURL == "" {
 		log.Print("Failed to initialize testcontainers: DB or RabbitMQ URL is empty")
@@ -720,6 +724,7 @@ func TestRun_ResumesConsumingAfterBrokerConnectionLoss(t *testing.T) {
 	t.Cleanup(func() { _ = rmq.Terminate(ctx) })
 	url, err := rmq.AmqpURL(ctx)
 	require.NoError(t, err)
+	require.NoError(t, awaitBroker(url, brokerReadyTimeout), "rabbitmq container started but the broker is not ready")
 
 	oldDelay := rabbitRetryDelay
 	// Long enough that the readiness check can observe the reconnect window.

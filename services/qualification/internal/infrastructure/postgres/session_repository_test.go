@@ -3,8 +3,6 @@ package postgres_test
 import (
 	"context"
 	"database/sql"
-	"os"
-
 	"testing"
 	"time"
 
@@ -12,38 +10,10 @@ import (
 	"tmf/services/qualification/internal/core/ports"
 	"tmf/services/qualification/internal/infrastructure/postgres"
 
-	"github.com/golang-migrate/migrate/v4"
-	_ "github.com/golang-migrate/migrate/v4/database/postgres"
-	_ "github.com/golang-migrate/migrate/v4/source/file"
 	"github.com/google/uuid"
-	_ "github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/testcontainers/testcontainers-go"
-	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
-	"github.com/testcontainers/testcontainers-go/wait"
 )
-
-func setupDB(t *testing.T) *sql.DB {
-	dbURL := os.Getenv("POSTGRES_URL")
-	if dbURL == "" {
-		dbURL = "postgres://backstage:backstage@localhost:5432/backstage?sslmode=disable"
-	}
-
-	m, err := migrate.New("file://../../../internal/infrastructure/postgres/migrations", dbURL)
-	require.NoError(t, err)
-	_ = m.Up()
-
-	db, err := sql.Open("postgres", dbURL)
-	require.NoError(t, err)
-
-	_, err = db.Exec("TRUNCATE TABLE qualification_sessions CASCADE")
-	if err != nil {
-		t.Logf("truncate failed: %v", err)
-	}
-
-	return db
-}
 
 // create stores session through CreateIfAbsent (the only write path), in a transaction opened by
 // the transaction manager as the use case does, and returns its ID.
@@ -62,31 +32,7 @@ func create(t *testing.T, db *sql.DB, repo ports.SessionRepository, session *dom
 func TestSessionRepository(t *testing.T) {
 	ctx := context.Background()
 
-	pgContainer, err := tcpostgres.Run(ctx,
-		"postgres:15",
-		tcpostgres.WithDatabase("testdb"),
-		tcpostgres.WithUsername("postgres"),
-		tcpostgres.WithPassword("password"),
-		testcontainers.WithWaitStrategy(
-			wait.ForLog("database system is ready to accept connections").
-				WithOccurrence(2).
-				WithStartupTimeout(60*time.Second)),
-	)
-	if err != nil {
-		t.Fatalf("cannot start container (no container runtime?): %v", err)
-	}
-	defer func() {
-		if err := pgContainer.Terminate(ctx); err != nil {
-			t.Logf("failed to terminate pg container: %s", err)
-		}
-	}()
-
-	connStr, err := pgContainer.ConnectionString(ctx, "sslmode=disable")
-	require.NoError(t, err)
-
-	_ = os.Setenv("POSTGRES_URL", connStr)
-
-	db := setupDB(t)
+	db, _ := startPG(t)
 	repo := postgres.NewSessionRepository(db)
 
 	t.Run("Create and Get Session", func(t *testing.T) {

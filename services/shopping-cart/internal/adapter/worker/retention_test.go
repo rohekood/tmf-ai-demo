@@ -19,18 +19,18 @@ type fakeRetentionStore struct {
 	mu                    sync.Mutex
 	cartCalls, ledgerCall int
 	cutoff                time.Time
-	batch                 int
+	batch, maxCarts       int
 	ledgerRetention       time.Duration
 	carts, items, ledger  int64
 	cartErr, ledgerErr    error
 	cartPass              chan struct{}
 }
 
-func (f *fakeRetentionStore) PruneCarts(_ context.Context, cutoff time.Time, batch int) (int64, int64, error) {
+func (f *fakeRetentionStore) PruneCarts(_ context.Context, cutoff time.Time, batch, maxCarts int) (int64, int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.cartCalls++
-	f.cutoff, f.batch = cutoff, batch
+	f.cutoff, f.batch, f.maxCarts = cutoff, batch, maxCarts
 	if f.cartPass != nil {
 		select {
 		case f.cartPass <- struct{}{}:
@@ -62,10 +62,11 @@ func TestRetentionJob_PruneUsesTheGraceAndTheBatchAndReportsWhatItDeleted(t *tes
 	store := &fakeRetentionStore{carts: 3, items: 4, ledger: 2}
 	before := time.Now()
 
-	worker.NewRetentionJob(store, 48*time.Hour, 2160*time.Hour, 25, time.Hour).Prune(context.Background())
+	worker.NewRetentionJob(store, 48*time.Hour, 2160*time.Hour, 25, 100, time.Hour).Prune(context.Background())
 
 	assert.WithinDuration(t, before.Add(-48*time.Hour), store.cutoff, 5*time.Second)
 	assert.Equal(t, 25, store.batch)
+	assert.Equal(t, 100, store.maxCarts)
 	assert.Equal(t, 2160*time.Hour, store.ledgerRetention)
 	assert.Contains(t, buf.String(), "pruned abandoned carts")
 	assert.Contains(t, buf.String(), "pruned the erasure ledger")
@@ -75,7 +76,7 @@ func TestRetentionJob_PruneLeavesTheLedgerAloneWhenNoRetentionIsSet(t *testing.T
 	buf := captureLog(t)
 	store := &fakeRetentionStore{}
 
-	worker.NewRetentionJob(store, time.Hour, 0, 10, time.Hour).Prune(context.Background())
+	worker.NewRetentionJob(store, time.Hour, 0, 10, 50, time.Hour).Prune(context.Background())
 
 	assert.Equal(t, 1, store.cartCalls)
 	assert.Zero(t, store.ledgerCall)
@@ -86,7 +87,7 @@ func TestRetentionJob_PruneLogsAFailureAndStillPrunesTheLedger(t *testing.T) {
 	buf := captureLog(t)
 	store := &fakeRetentionStore{cartErr: errors.New("carts down"), ledgerErr: errors.New("ledger down")}
 
-	worker.NewRetentionJob(store, time.Hour, time.Hour, 10, time.Hour).Prune(context.Background())
+	worker.NewRetentionJob(store, time.Hour, time.Hour, 10, 50, time.Hour).Prune(context.Background())
 
 	assert.Equal(t, 1, store.ledgerCall)
 	assert.Contains(t, buf.String(), "pruning abandoned carts failed")
@@ -101,7 +102,7 @@ func TestRetentionJob_StartPrunesAtOnceAndOnEveryTickUntilTheContextEnds(t *test
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		worker.NewRetentionJob(store, time.Hour, 0, 10, 10*time.Millisecond).Start(ctx)
+		worker.NewRetentionJob(store, time.Hour, 0, 10, 50, 10*time.Millisecond).Start(ctx)
 	}()
 
 	for range 3 {

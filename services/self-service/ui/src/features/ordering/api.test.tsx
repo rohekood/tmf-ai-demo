@@ -222,6 +222,18 @@ describe('normalizeCart', () => {
         })
     })
 
+    it('reads the line taxRate from the recurring itemPrice only', () => {
+        const cart = api.normalizeCart({
+            id: 'c',
+            items: [
+                { id: 'a', offeringId: 'o', quantity: 1, itemPrice: [{ priceType: 'recurring', taxRate: 0.09 }, { priceType: 'oneTime', unitPrice: 5, taxRate: 0.2 }] },
+                { id: 'b', offeringId: 'o', quantity: 1, itemPrice: [{ priceType: 'recurring' }] },
+                { id: 'c', offeringId: 'o', quantity: 1 },
+            ],
+        });
+        expect(cart.items.map((i) => i.taxRate)).toEqual([0.09, undefined, undefined]);
+    });
+
     // The cart always sends itemPrice, so an item without a fee has the recurring entry alone: that is
     // not a fee, and the item's shown price stays the flat recurring price.
     it('an item whose itemPrice is only the recurring entry has no fee and keeps its price', () => {

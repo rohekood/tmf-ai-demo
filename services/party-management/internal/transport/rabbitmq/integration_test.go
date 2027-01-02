@@ -166,6 +166,10 @@ func runTests(m *testing.M) int {
 		fmt.Printf("failed to get rabbitmq URL: %s\n", err)
 		return 1
 	}
+	if err = awaitBroker(rabbitURL, brokerReadyTimeout); err != nil {
+		fmt.Printf("rabbitmq container started but the broker is not ready: %s\n", err)
+		return 1
+	}
 
 	for range 10 {
 		sharedConn, err = amqp.Dial(rabbitURL)
