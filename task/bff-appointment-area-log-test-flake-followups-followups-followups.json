@@ -29,5 +29,11 @@
       "decision": "Keep the pre-delete guard and prove it with a test (subtest around declareEventExchanges after pre-declaring non-durable exchanges); the intermittent item is closed as not reproduced with recorded evidence.",
       "rationale": "Dropping the guard was rejected: it is what keeps the shared broker order-independent. The flake could not be forced at load ~13, so no code change was invented for it."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/bff-appointment-area-log-test-flake-followups-followups-followups",
+    "pr_number": 1331,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1331",
+    "pushed_at": "2027-01-02T05:42:09Z"
+  }
 }
