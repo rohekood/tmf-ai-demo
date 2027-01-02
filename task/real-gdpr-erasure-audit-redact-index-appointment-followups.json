@@ -1,0 +1,14 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-audit-redact-index-appointment review",
+  "description": "Non-blocking findings from the review of PR #1334 (parent task real-gdpr-erasure-audit-redact-index-appointment).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/appointment",
+  "depends_on": ["real-gdpr-erasure-audit-redact-index-appointment"],
+  "checklist": [
+    {
+      "step": "Make the appointment migration tests that step down by a hard-coded count (scheduling_repo_test.go Steps -11/-15, canonical_sql_test.go Steps -7) derive the count from the number of migration files (or a named version constant), so the next migration does not force editing them again",
+      "done": false
+    }
+  ]
+}
