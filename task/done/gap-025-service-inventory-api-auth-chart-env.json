@@ -55,5 +55,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Board-only PR. Verified independently: values.yaml:84-85 and deployment.yaml:53-60 wire AUTH_ISSUER_URL/AUTH_AUDIENCE; the guard is in releases/charts/tmf-platform/templates/guards.yaml:147-151 (not the service-inventory chart). helm template of the umbrella (deps built, scratch copy) with service-inventory.enabled=true and no values fails with the guard message; with both set it renders both env vars; issuer-only is refused. Gitops item exists in done/raise-gitops-service-inventory-chart-items.json (MOVED) and its follow-up task is open and contains authIssuerUrl. Decisions are append-only; no other task changed; board validator clean."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T02:09:20Z",
+    "verdict": "merge",
+    "notes": "Re-checked values.yaml:84-85, deployment.yaml:53-60, umbrella guard guards.yaml:147-151; scripts/check-helm-charts.sh prints 'helm charts OK' (asserts guard); gitops follow-up raise-gitops-service-inventory-chart-items-followups is open and names authIssuerUrl; only this task file moved; decisions were empty on main so append-only holds; board validator clean (1294 files). Board-only PR, no code coverage needed."
   }
 }
