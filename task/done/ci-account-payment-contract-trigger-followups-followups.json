@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ci-account-payment-contract-trigger-followups review",
   "description": "Non-blocking findings from the review of PR #1238 (https://github.com/rohekood/tmf-ai-demo/pull/1238), parent task ci-account-payment-contract-trigger-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "scripts/, .github/workflows/",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T00:51:08Z",
@@ -35,5 +34,12 @@
     "pr_number": 1278,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1278",
     "pushed_at": "2027-01-02T00:51:08Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T01:07:48Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1278",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Both self-tests and scripts/shellcheck.sh (v0.12.0) pass. Old (origin/main) and new ci-plan.sh give identical output (incl. exit code) for 80 consecutive single-commit PR ranges of main (20 distinct plans) plus 15 wide ranges. Mutations killed: drop 4th-field check, drop filter CR strip, drop more CR strip, drop ui-filter check in ci-plan.sh, drop ui-filter check in ci-changed-modules.sh. A ui rule with a filter or a 4th field exits 1 with a clear FAIL message (ci-plan.sh also without a base, on push/dispatch); the ci.yml Plan step runs under set -euo pipefail so the job fails and every dependent job is skipped (not silently planned empty). Current ci-module-inputs.txt still parses and plans unchanged. 2 non-blocking findings tracked in ci-account-payment-contract-trigger-followups-followups-followups. CI run on head 68e6ad09 was still queued (no runner) after ~17 min; only shell scripts changed and I ran the same self-tests and shellcheck locally."
   }
 }
