@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-configurator-chart-followups review",
   "description": "Non-blocking findings from the review of gap-025-configurator-chart-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/849).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "releases/charts, task board",
   "depends_on": [
@@ -29,7 +29,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T23:59:36Z",
@@ -63,16 +62,10 @@
     "pushed_at": "2027-01-02T00:00:36Z"
   },
   "review": {
-    "reviewed_at": "2027-01-02T00:02:18Z",
+    "reviewed_at": "2027-01-02T00:04:16Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1262",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Item 3 is handed off (MOVED) but its checklist step lacks the required prefix 'MOVED to gap-025-raise-gitops-configurator-wiring-wording: ' before the original text (docs/TASK_BOARD_CONVENTIONS.md 'Handing an item off', CLAUDE.md). The decision entry and the unticked item on the receiving task are correct; only the step prefix is missing. Prefix the step, keeping the original text byte-identical after it.",
-        "file": "task/gap-025-configurator-chart-followups-followups.json",
-        "line": 20
-      }
-    ],
-    "notes": "Everything else verified: doc text matches guards.yaml (pcAdmitsCart = cartPods or ingress.from; cart policy off renders with unrelated peer, on still needs egress.configurator); item 2 evidence holds on main (done/gap-025-cart-calls-configurator-followups.json ticked with DONE note); receiving task carries item 3 verbatim and unticked; shopping-cart 0.7.0->0.7.1 and umbrella 0.57.0->0.57.3 patch per KUBERNETES.md 6, Chart.lock consistent; check-helm-charts.sh OK; board validator clean; no other task checklist edited. CI (CodeQL) was still pending at review time."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1. Item 3 now reads exactly 'MOVED to gap-025-raise-gitops-configurator-wiring-wording: ' plus main's original text, ticked; the target task carries it verbatim, unticked; decisions append-only (4 entries, main had none); chart/doc files unchanged since the first pass (shopping-cart 0.7.1, tmf-platform 0.57.3, Chart.lock); check-helm-charts.sh OK; board validator clean. No Go code changed, so the test/coverage gate is not affected; only CodeQL analyses were pending at review time. Non-blocking findings: none."
   }
 }
