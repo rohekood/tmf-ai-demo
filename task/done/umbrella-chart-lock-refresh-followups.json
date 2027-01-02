@@ -1,8 +1,7 @@
 {
   "title": "Follow-ups from umbrella-chart-lock-refresh review",
   "description": "Non-blocking findings from the review of PR #939 (task umbrella-chart-lock-refresh).",
-  "status": "inprogress",
-  "stage": "in_review",
+  "status": "closed",
   "git": {
     "branch": "task/umbrella-chart-lock-refresh-followups",
     "pr_number": 1320,
@@ -19,5 +18,12 @@
       "step": "scripts/check-helm-charts.sh stale-lock FAIL messages tell the reader to run `helm dependency update releases/charts/tmf-platform` in the work tree, which leaves untracked charts/*.tgz (not git-ignored); point them at the temp-copy recipe in docs/KUBERNETES.md section 6 instead",
       "done": true
     }
-  ]
+  ],
+  "review": {
+    "reviewed_at": "2027-01-02T05:17:13Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1320",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Recipe in docs/KUBERNETES.md section 6 verified in a scratch copy (refreshes Chart.lock, leaves no charts/*.tgz, script passes afterwards). Stale-lock FAIL rendered correctly with a bumped subchart version. shellcheck clean, check-helm-charts.sh and check-external-doc-citations.sh pass, board validates. Script-only change, no Go tests affected; PR CI was still pending at review time."
+  }
 }

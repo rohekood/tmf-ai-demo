@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from umbrella-chart-lock-refresh-followups review",
+  "description": "Non-blocking findings from the review of PR #1320 (task umbrella-chart-lock-refresh-followups).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "releases/charts, scripts",
+  "depends_on": [
+    "umbrella-chart-lock-refresh-followups"
+  ],
+  "checklist": [
+    {
+      "step": "scripts/check-helm-charts.sh: the 'helm dependency build' FAIL message says to refresh on a temp copy but omits 'commit Chart.lock only', unlike the stale-lock message; make the two consistent",
+      "done": false
+    },
+    {
+      "step": "scripts/check-helm-charts.sh: the header comment line for the Fix note is over 100 characters; re-wrap it",
+      "done": false
+    }
+  ]
+}
