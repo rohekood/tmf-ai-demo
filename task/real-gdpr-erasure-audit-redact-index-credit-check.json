@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T05:00:20Z",
@@ -29,5 +29,11 @@
       "decision": "Config for the index migrations is the service's current rendering: PseudonymiseActor true (migration 000011's config), so the kit returns three indexes (original customer_id, new customer_id, user_name), versions 000013 to 000015, function 000016. The 000016 down is 000011's up (the previous body).",
       "rationale": "Rendering without PseudonymiseActor would omit the user_name index and not match the function deployed since 000011; the function's lookup then would scan for the actor test. Rejected: adding lock_timeout to the index files (the kit and MIGRATIONS.md s.3 say a CONCURRENTLY file holds one statement only). Existing tests that assumed 12 migrations (round-trip Steps(-16), 000007 walk-down, 000012 test) now migrate to 12 first."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-audit-redact-index-credit-check",
+    "pr_number": 1312,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1312",
+    "pushed_at": "2027-01-02T05:03:00Z"
+  }
 }
