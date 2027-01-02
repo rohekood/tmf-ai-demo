@@ -88,7 +88,7 @@
       "rationale": "Rejected: a tests/e2e test (needs the whole stack, host load, and tests/e2e and services/rating are in flight); a test importing across modules (internal packages of separate modules cannot be imported); duplicating the table per module (drift risk, needs an extra identity check). Mutations proved the contract: Rating half-up rounding made floor fails the Rating test; Pricing tax per rate +1 cent fails the Pricing test; the saga's amount +1 cent fails all seven saga cases; Billing's bound (k+1)/2 to (k-1)/2 fails the Billing test. Finding: the bound mutant k/2 (the reviewer's follow-up) also survives the golden table, because the largest drift reachable by odd k seems to be below (k+1)/2; that is for gap-025-invoicing-followups-followups to settle. The follow-up task gap-025-invoicing-followups-checkout-rounding-contract was created by this same PR and is deleted."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-025-invoicing-followups",
     "pr_number": 1348,
@@ -96,21 +96,16 @@
     "pushed_at": "2027-01-02T06:59:33Z"
   },
   "review": {
-    "reviewed_at": "2027-01-02T06:48:28Z",
+    "reviewed_at": "2027-01-02T07:15:09Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1348",
     "verdict": "needs_work",
     "comments": [
       {
-        "summary": "Item 6 is ticked without its deliverable. It asks for an end-to-end or contract test (cart checkout -> Rating charges) asserting the recurring line gross sum equals the amount the saga sends to Account Payment. TestSelect_CartGrossAndPerLineGrossStayWithinTheRoundingBound reimplements Pricing's per-rate and Rating's per-line rounding inside the test and feeds the result to billing's Select; it never runs Pricing, Rating or the saga, so a real rounding drift there would not show. Untick item 6. The task stays open until gap-025-invoicing-followups-checkout-rounding-contract delivers the real test (or the worker writes it now); a MOVED hand-off is not available.",
-        "file": "task/gap-025-invoicing-followups.json",
-        "line": 1
-      },
-      {
-        "summary": "Sweep weakness: mutating RoundingBound (k+1)/2 to k/2 (payment.go:128) leaves TestSelect_CartGross... green (only TheCentBetween... fails), so the sweep does not pin the bound's tightness.",
-        "file": "services/billing-invoicing/internal/core/domain/domain_test.go",
-        "line": 285
+        "summary": "CI does not run the four modules when the golden table changes. The Pricing, Rating, pocv and Billing tests read tests/contract/checkout-rounding.json by a relative path, but scripts/ci-module-inputs.txt has no line for it (its own header says to add one whenever a test reads files outside its module). pkg and services/pocv have only 'tests/ go-only' lines, which skip JSON, and nothing selects pricing, rating or billing-invoicing for tests/contract/. So a PR that edits only the JSON (the very change that would drift the contract) runs no module's tests. Add lines 'services/pricing tests/contract/', 'services/rating tests/contract/', 'services/pocv tests/contract/', 'services/billing-invoicing tests/contract/' (no go-only), and a case in scripts/ci-changed-modules.test.sh.",
+        "file": "scripts/ci-module-inputs.txt",
+        "line": 35
       }
     ],
-    "notes": "Items 1-5 and 7 verified: decisions match TMF678 (no supplementary bill, one bill per cycle; fully prepaid bill settled; extensions listed in ARCHITECTURE.md section 5), item 3 evidence is real (billing-invoicing ARCHITECTURE.md section 2/4a and done/gap-025-invoicing-payment-allocation.json checklist 1 + Discovery decision). Domain package 100% coverage, golangci-lint 0 issues, mutation BillState '<= 0' to '< 0' fails 3 tests. Local worker package tests failed on container start (host load), CI still pending at review time. Also: the follow-up task's depends_on on the parent was removed since the parent now waits for it."
+    "notes": "Item 6 as worded is now met: Pricing Calculate gives cartGrossCents and the items' unit price and VAT rate, the saga PAYMENT step sends exactly cartGrossCents, Rating Rate gives the per-line net/tax/gross from that same unit price and rate, and Billing Select accepts those lines against the checkout payment within RoundingBound and settles. Mutations: Rating tax to floor fails, Pricing tax +1 cent fails, saga amount +1 cent fails, Billing bound k/2 survives (already tracked in the followups task). Coverage gates 100% for pricing, rating, pocv, billing-invoicing; golangci-lint 0 issues in all four; board validator clean. CI scope: the PR's plan selects pkg, billing-invoicing, pocv, pricing, rating and tests/e2e (not geo-address, so no #1301 wait). Relative path works in CI checkout (tests run in module dir; standalone build check only builds and tidies, no tests). The deleted follow-up task was created by this PR (da58c38d9), so the deletion is allowed. CI on the PR was still pending at review time."
   }
 }
