@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-bff-rate-limiting-playwright-429 review",
   "description": "Non-blocking findings from the review of real-bff-rate-limiting-playwright-429 (PR #1161).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/self-service",
   "depends_on": [
@@ -10,11 +10,20 @@
   "checklist": [
     {
       "step": "Add a `smoke:rate-limit` script (node smoke/rate-limit.mjs) to services/self-service/ui/package.json, or fold it into `yarn smoke`, once smoke/run.mjs is no longer being edited",
-      "done": false
+      "done": true
     },
     {
       "step": "When coverage-100-demo-ui-followups-smoke-wiring adds the CI smoke job, make it also run smoke/rate-limit.mjs (it needs no backend or Auth0) so the 429 handling is regression-checked in CI; do not edit that task's checklist, record it in the PR",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "in_review",
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T07:35:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 is satisfied by a note in the PR body (no CI smoke job exists yet; coverage-100-demo-ui-followups-smoke-wiring is still open and its checklist is not edited). The smoke job must run `yarn smoke:rate-limit`. Item 1 added a separate script rather than folding it into `yarn smoke`.",
+      "rationale": "The item says to record it in the PR and not edit the other task. Folding into `yarn smoke` rejected: rate-limit.mjs starts its own vite server, needs no backend or Auth0, and run.mjs does not, so one failing should not mask the other and CI can run them independently."
     }
   ]
 }
