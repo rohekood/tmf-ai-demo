@@ -32,5 +32,11 @@
       "rationale": "CLAUDE.md board rules forbid editing another task's checklist and make decisions append-only on every task; they do not list the description as editable, so it is left unchanged. A decisions entry is allowed and is read with the task when it starts. Rejected: a 'MOVED to' hand-off (not wanted) and editing the description. The item is ticked on the understanding that the note exists in that task's decisions, not its description."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-rating-api-auth-followups",
+    "pr_number": 1366,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1366",
+    "pushed_at": "2027-01-02T07:53:20Z"
+  }
 }
