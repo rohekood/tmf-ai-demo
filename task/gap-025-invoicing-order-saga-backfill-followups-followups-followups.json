@@ -32,7 +32,7 @@
       "rationale": "Rejected deleting on every early return: a transient read failure would reset the rotation. The edit is a few lines away from the hunks open PR #1248 changes in invoicing.go, so it merges cleanly."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-invoicing-order-saga-backfill-followups-followups-followups",
     "pr_number": 1284,

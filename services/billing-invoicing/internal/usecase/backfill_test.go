@@ -289,3 +289,27 @@ func TestBackfill_TheCursorSurvivesOrdersBeingRecordedBetweenRuns(t *testing.T) 
 		assert.True(t, visited[fmt.Sprintf("o-%02d", i)], "o-%02d is visited within ceil(n/batch) runs", i)
 	}
 }
+
+func TestBackfill_TheCursorSurvivesARunWhoseSagasCannotBeRead(t *testing.T) {
+	var charges []domain.RatedCharge
+	for i := 0; i < maxBackfill+1; i++ {
+		charges = append(charges, oldOrderCharge(fmt.Sprintf("o-%02d", i)))
+	}
+	buf := logs(t)
+	orders := &fakeOrders{}
+	svc := backfillService(orders, &fakeRepo{sagas: map[string]string{}}, charges...)
+	_, err := svc.RunBill(context.Background(), "c1", "")
+	require.NoError(t, err)
+	require.NotEmpty(t, svc.backfillAt)
+	before := map[string]string{}
+	for k, v := range svc.backfillAt {
+		before[k] = v
+	}
+
+	svc.repo = &fakeRepo{fail: "sagas"}
+	_, err = svc.RunBill(context.Background(), "c1", "")
+
+	assert.Error(t, err, "the run itself reads the sagas again and fails")
+	assert.Contains(t, buf.String(), "orders are not backfilled")
+	assert.Equal(t, before, svc.backfillAt, "a failed read neither advances nor drops the cursor")
+}
