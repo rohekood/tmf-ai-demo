@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-gdpr-erasure-audit-redact-index-service-inventory review",
   "description": "Non-blocking findings from the review of real-gdpr-erasure-audit-redact-index-service-inventory (PR #1317).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/service-inventory",
   "depends_on": [
@@ -25,11 +25,17 @@
       "rationale": "The prefix is harmless on a catalog-only file, and 000006 is already applied so it cannot be edited; 000010 stays consistent with it and with the kit-equality tests. Rejected stripping the prefix from 000010 (would diverge from 000006's rendering and the tests for no lock benefit) and editing 000006 (applied migrations are immutable). Did not edit MIGRATIONS.md (read-only for this task). No migration added."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/real-gdpr-erasure-audit-redact-index-service-inventory-followups",
     "pr_number": 1342,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1342",
     "pushed_at": "2027-01-02T06:23:57Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T06:26:04Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1342",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Comment-only code change matches MIGRATIONS.md s.3/s.5 item 5 and the 000006/000010 files (both start with SET LOCAL lock_timeout; 000007-9 are single-statement CONCURRENTLY files). Decision sound: applied 000006 is immutable. #1317 merged; Go (services/service-inventory) passed in its CI. Coverage gate 100% local, golangci-lint 0 issues, gofmt clean, board validator clean."
   }
 }
