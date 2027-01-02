@@ -1,0 +1,18 @@
+{
+  "title": "Follow-ups from gap-025-agreement-chart-followups",
+  "description": "Non-blocking findings from the review of PR #1249 (https://github.com/rohekood/tmf-ai-demo/pull/1249) for gap-025-agreement-chart-followups.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "releases/charts",
+  "depends_on": [
+    "gap-025-agreement-chart-followups"
+  ],
+  "checklist": [
+    {
+      "step": "The second decision of gap-025-agreement-chart-followups says the overlap is tracked by 'item 8' of raise-gitops-agreement-deployment-items-followups; the deduplication item is item 7 (the file has 7 items). Decisions are append-only, so no edit is needed: when the gitops raise tasks are worked, follow item 7 (deduplicate with raise-gitops-agreement-chart-items-followups and raise-gitops-agreement-erasure-items)",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
