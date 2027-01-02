@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-bff-rate-limiting-followups review",
   "description": "Non-blocking findings from the review of PR #1106 (https://github.com/rohekood/tmf-ai-demo/pull/1106), parent task real-bff-rate-limiting-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/self-service",
   "depends_on": [
@@ -10,17 +10,25 @@
   "checklist": [
     {
       "step": "The preauth bucket (100 rps, burst 300) is per client address: where the BFF sees a shared address (office NAT, or all users collapsed onto the nginx pod address when RATE_LIMIT_TRUSTED_PROXIES is not set to match nginx), one noisy client can lock everyone behind it out of /api with 429. Document this in BFF_RATE_LIMITING.md next to the preauth row and add a startup log line or doc check that trusted proxies match the fronting proxy",
-      "done": false
+      "done": true
     },
     {
       "step": "GET /metrics is unauthenticated on the BFF port and reachable by any pod until networkPolicy is enabled (tracked by real-bff-rate-limiting-chart-followups); it only exposes rejection counters, but add a test or doc note that the route must stay free of per-user labels",
-      "done": false
+      "done": true
     },
     {
       "step": "main.go comment above limiter.PreAuth/limiter.API is split across two comment blocks and reads muddled; merge into one comment explaining the order PreAuth -> auth -> API",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T07:25:21Z",
+      "recorded_by": "task-worker",
+      "decision": "Trusted-proxy check is a startup log (Config.LogTrustedProxies): info listing the ranges, warn when limiting is on and the list is empty. /metrics label rule is a doc note plus an assertion in TestMetricsRoute that only the bounded scope label appears.",
+      "rationale": "A hard startup failure on an empty list was rejected: the binary default is empty by design (narrowest) and the BFF cannot know the fronting proxy address. Per-user labels are rejected for cardinality and personal-data reasons."
+    }
+  ],
+  "stage": "in_review"
 }

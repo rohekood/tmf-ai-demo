@@ -431,6 +431,17 @@ func TestMetricsRoute(t *testing.T) {
 			t.Errorf("metrics missing %q in:\n%s", want, body)
 		}
 	}
+	// The route must stay free of per-user or per-address labels: the only label
+	// is the bounded scope, so a caller cannot grow the series set.
+	for _, line := range strings.Split(body, "\n") {
+		if strings.HasPrefix(line, "#") || !strings.Contains(line, "{") {
+			continue
+		}
+		if !strings.HasPrefix(line, "bff_rate_limit_rejected_total{scope=") || strings.Count(line, "=") != 1 ||
+			strings.Contains(line, "alice") || strings.Contains(line, "203.0.113.1") {
+			t.Errorf("unexpected labelled series %q", line)
+		}
+	}
 	// Limiting off: still served, all zero.
 	_, _, off := scrape(nil)
 	if !strings.Contains(off, "bff_rate_limit_enabled 0\n") || !strings.Contains(off, `{scope="user"} 0`) {
