@@ -23,6 +23,10 @@
     {
       "step": "Tick the dev-check item above only after enable-product-configurator has landed its tmf.yaml cart-to-configurator rule and the tmf-platform.yaml values on tmf-gitops main (the helm template verification cannot pass before)",
       "done": false
+    },
+    {
+      "step": "Fold the tick-ordering item into the dev-check item (one item with the condition in its wording) so the follow-up has no item whose only content is when to tick another",
+      "done": false
     }
   ],
   "decisions": [
