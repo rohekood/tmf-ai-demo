@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from gap-025-service-ordering-termination-after-retry-followups-followups review",
+  "description": "Non-blocking findings from the review of PR 1311 (https://github.com/rohekood/tmf-ai-demo/pull/1311) of gap-025-service-ordering-termination-after-retry-followups-followups.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/service-ordering",
+  "depends_on": [
+    "gap-025-service-ordering-termination-after-retry-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "The live-order guard in RetryFailedOrder resolves the ticket silently: a retry ticket resolved while another retry is in progress is dropped, and if that retry then fails the operator must rely on the new fallout ticket. Decide (and record) whether the drop needs feedback (e.g. a note on the ticket or a metric) and add a test for the chosen behaviour",
+      "done": false
+    },
+    {
+      "step": "TestRetryFailedOrder_NotBesideALiveOrder runs on the fake repository only; add a repository-level test (real Postgres, termination_retry_test.go style) that two concurrent RetryFailedOrder calls for different tickets of one failed order place exactly one retry under the product order advisory lock",
+      "done": false
+    },
+    {
+      "step": "services/service-ordering/docs/ARCHITECTURE.md Deactivate bullet: the reworded target_external_id sentence is one very long line; wrap it to the file's line width",
+      "done": false
+    }
+  ]
+}
