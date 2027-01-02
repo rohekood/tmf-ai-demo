@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-agreement-chart-followups",
   "description": "Non-blocking findings from the review of PR #1249 (https://github.com/rohekood/tmf-ai-demo/pull/1249) for gap-025-agreement-chart-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "releases/charts",
   "depends_on": [
@@ -22,11 +22,17 @@
       "rationale": "Decisions are append-only and another task's checklist must not be edited, so the correction is recorded here. Rejected: editing the earlier decision (append-only) or adding an item 8 to the other task (not ours to edit, and the numbering is already right). No code or chart change, so no chart bump."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-agreement-chart-followups-followups",
     "pr_number": 1291,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1291",
     "pushed_at": "2027-01-02T02:03:26Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T02:03:57Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1291",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only PR. Item 7 of raise-gitops-agreement-deployment-items-followups is the dedup item (7 items, no item 8); decision appended (append-only); no other task edited; tick backed by the recorded decision; board validator clean."
   }
 }
