@@ -63,6 +63,46 @@ status, a new bill) sent to perform the contract, so no marketing consent is ask
 per-customer channel preference and a consent record are not built (TMF681 carries neither for a
 transactional message) and would be the place to opt a customer out of a channel.
 
+### 2.3 Erase a receiver (`Erase`, proposed optional port method; "none" for SMTP)
+
+Depends on: owner decision 2026-12-28 (question 3 of `real-gdpr-erasure-contract`: a delete request
+to every provider by default), `docs/architecture/PERSONAL_DATA.md` sections 3.14 and 4.11, the common
+rules in [README.md](README.md) "Erasure at the provider", and `real-channel-provider-selection` (which
+provider). The port has `Send` only. The operation is **optional per adapter**:
+
+```go
+// Eraser is implemented by an adapter whose provider has a delete or suppression API.
+Erase(ctx context.Context, req EraseRequest) (EraseResult, error)
+```
+
+* **SMTP adapter (`Email`, today's only real adapter): none.** SMTP submission has no operation to
+  delete a message, a log or an address, so there is nothing to send. The service does not send a
+  request, and reports `provider.notification` as **`retained`** at once, with the retention at the
+  provider: the provider keeps its **delivery log** (envelope, time, status, and usually the message
+  subject or body sample) for its own log retention, which the data processing agreement must cap
+  (section 9: not longer than its delivery log retention). **Recommendation, not decided: at most
+  30 days.** The figure is a line of the agreement (`real-channel-provider-selection`), and the outcome
+  `retained` must name it in `counts` or the operator's runbook, not leave it implicit.
+  Rejected: reporting `erased` for SMTP (it would claim a deletion that did not happen) and leaving the
+  provider out of the ledger (an erasure would look complete while the provider still holds the data).
+* **A provider-specific API adapter (open, section 11)** maps `Erase` to the provider's own operation
+  (delete a recipient, or the activity and suppression records of an address) and implements the same
+  outcomes: `deleted`, `nothing_found` (unknown recipient), `retained` (a record the provider keeps,
+  for example a suppression entry that must stay so a bounced or unsubscribed address is not mailed
+  again; it is a minimal record under legitimate interest and the reason is stated).
+* **Request.** `Address` (the receiver's e-mail or phone, resolved **before** the erase transaction from
+  the `Contacts` port while Customer Management still holds it, and stored only in the task, **deleted
+  with it**, so a stored address lives no longer than the provider's answer), `IdempotencyKey`
+  `erasure-<customerRef>-notification`. Customer Engagement stores no contact itself (section 9), so
+  this task is the only place a contact is held, and only while retrying.
+* **Idempotent:** an unknown address is `nothing_found`. Retry with no ceiling (README rule 3).
+* **Errors:** as section 4: a `404` is `nothing_found`, `429`/`5xx`/timeout is transient, `401`/`403`
+  stays pending for an operator.
+* **Completion:** `evt.privacy.customer.erased` with `service: provider.notification` (README rule 5).
+* **Mock (`Log`):** nothing is delivered and nothing stored, so it reports `nothing_found`.
+* **Own data:** customer-engagement's rows (messages, loyalty, consent, dead letters) are erased by
+  its own erasure (`PERSONAL_DATA.md` section 3), not by this operation.
+
 ## 3. Idempotency
 
 The key is `Message.ID`. The e-mail adapter sends it as the RFC 5322 `Message-ID` header
@@ -133,7 +173,8 @@ covers it too. The bill message carries no due date (Billing has no payment term
 (there is no customer-facing bill page yet; the reference is the bill id). A data-processing agreement is required, the provider must not keep content
 longer than its delivery log retention (agreed in the agreement), and must not use the data for
 anything else. The platform itself stores and logs only the opaque customer id
-(`log.go:12-14`).
+(`log.go:12-14`). **Erasure:** the SMTP provider has no deletion operation, so a customer's erasure
+cannot remove its delivery log: it reports `retained` with the agreed retention (section 2.3).
 
 ## 10. Test double and contract test
 
@@ -159,6 +200,9 @@ provider's sandbox; the e-mail adapter passes 1 to 7 against the in-process serv
 
 ## 11. Not implemented yet
 
+- The erasure operation (section 2.3): the optional `Erase` method, the provider erasure task and the
+  `provider.notification` confirmation. Until then an erased customer's delivery log stays at the
+  provider for its own retention, and nothing records that.
 - An SMS adapter, and a provider-specific API adapter (the SMTP one is provider-neutral).
 - Channel preference and consent: one channel is configured for the whole service.
 - A delivery id and delivery status callbacks (delivered, bounced): `Send` returns only an error.

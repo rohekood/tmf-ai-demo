@@ -32,6 +32,76 @@ Other pending work that changes a contract here: a real credit bureau adapter be
 channel). When one of them lands it updates the contract's "Not implemented by the current mock"
 section.
 
+## Erasure at the provider
+
+An erasure of a customer (`evt.customer.deleted`, `docs/architecture/PERSONAL_DATA.md` section 4)
+that only rewrites the platform's databases leaves the person's data at the providers. Every contract
+above therefore has an **erasure operation**, or says in its own words why it has none. Decided by the
+owner on 2026-12-28 (question 3 of `real-gdpr-erasure-contract`): an erasure sends a delete request to
+every external provider **by default**; failures are retried and reported. There is no opt-in flag. The
+only switch is the choice of adapter: a mock or stand-in has nothing at a provider to delete and
+completes at once.
+
+| Provider | Erasure operation | Called by | Provider reference sent | Contract section |
+|---|---|---|---|---|
+| Payment vault (gateway) | `DeletePaymentMethod`: delete the vaulted method for a token | account-payment, on `payment_methods` erasure | the payment method token | [payment-gateway.md section 2.5](payment-gateway.md) |
+| Identity provider (Auth0) | `DeleteUser`: delete the tenant user of the customer (Management API) | customer-management, before its delete transaction resolves the user | the Auth0 user id | [identity-provider.md section 2.4](identity-provider.md) |
+| Notification channel | `Erase` for an adapter whose provider has a delete or suppression API; **none** for SMTP (retention at the provider) | customer-engagement | the receiver address, only if the adapter has an API | [notification-channel.md section 2.3](notification-channel.md) |
+| Credit bureau | **none** by default (the bureau is its own controller and keeps its enquiry record); `Forget` only if the agency offers a subject deletion | credit-check | the bureau's own subject reference, only if `Forget` exists | [credit-bureau.md section 2.3](credit-bureau.md) |
+
+These rules are common to the four; each contract states what is specific to its provider.
+
+1. **One durable task per provider reference.** The erase transaction of the calling service writes a
+   provider erasure task (its own table: provider, the provider's reference, state, attempts, next
+   attempt) and removes the personal data in the same transaction. The task holds **only the
+   provider's opaque reference** (a token, a user id), never a name, address or customer id, and is
+   deleted when the provider has answered. The network call is **never** made inside the erase
+   transaction: a provider outage must not stop the platform's own erasure, and a held connection must
+   not wait for a provider. Rejected: calling the provider first and erasing after (a provider outage
+   would block the erasure), and keeping the reference only in memory (lost on a restart).
+   Resolving a reference that needs personal data (the Auth0 user id is found by customer id or e-mail,
+   a notification address comes from Customer Management) happens **before** the erase transaction,
+   while the data still exists, and only the resolved reference is persisted in the task.
+2. **Outcomes.** `deleted` (the provider confirmed), `nothing_found` (the provider has no such
+   reference: a `404` or the documented equivalent; a success, so a repeat and a replay after a restore
+   work), `retained` (the provider keeps the data by its own legal duty or because it has no deletion
+   operation; the contract states what and for how long), and a failure. The first three are
+   terminal and successful (the body of `customer-erasure.json` already has these three outcomes).
+3. **Failures are retried, never dropped.** A transient failure (no answer, timeout, `429`, `5xx`)
+   is retried by the task worker, not by the message consumer: **recommendation** 1 minute,
+   doubling with jitter up to 1 hour, **with no attempt ceiling** (the consumer's three redeliveries,
+   `pkg/rabbitmq/consumer.go:37`, cover the local erase, not the provider). `Retry-After` is honoured when
+   the provider sends one. A definite refusal that retrying cannot fix (`401`, `403`, a malformed
+   reference) is **not** retried at once: the task stays pending, an error is logged with the provider
+   and the task id (ids only), and an operator fixes the credential or the reference, after which the
+   task resumes. Nothing is ever deleted from the task table while the provider has not answered
+   with a terminal outcome.
+4. **Idempotency.** A delete of an already deleted reference is a success (`nothing_found`), so the
+   worker may repeat a request whose answer was lost, and a restore that replays an erasure
+   (`PERSONAL_DATA.md` 4.11) asks again. Where the provider takes an idempotency key it is
+   `erasure-<customerRef>-<provider>` with `customerRef` the HMAC of 4.5 (never the customer id).
+5. **Completion reporting.** Each provider is an **expected confirmer in the completion ledger**
+   of Customer Management (`ERASURE_EXPECTED_SERVICES`, 4.10), under the name `provider.payment-vault`,
+   `provider.identity`, `provider.notification` and `provider.credit-bureau`. When the last task of
+   a provider for the customer reaches a terminal outcome the calling service publishes one
+   `evt.privacy.customer.erased` with that `service` name, the outcome (`erased` for `deleted`,
+   `nothing_found`, `retained`) and `counts` (for example `{"provider_payment_methods": 2}`), through
+   the same outbox or direct-publish rule as its local confirmation. Until then the customer's
+   request stays **pending**: `customer_erasures_pending` counts it and the **72 hour alert** fires
+   (4.10). A provider that has not confirmed is therefore visible to the operator who answers the
+   data subject, and the local confirmation of the service is not held back.
+   Rejected: holding back the service's own confirmation until the provider answers (it would hide
+   that the local erase is done and change the confirmation rule of 4.10 for every service).
+6. **Logs and audit.** Only the task id, provider and outcome are logged; a token is masked
+   (`paymenttoken.Mask`), a user id is logged whole only as the provider's opaque id if needed.
+7. **Adapters.** The port method is part of the same adapter as the existing calls, selected by the
+   same setting (`GATEWAY_PROVIDER`, `NOTIFICATION_CHANNEL`, `CREDIT_BUREAU_PROVIDER`); a mock or
+   stand-in answers `deleted` for a reference it knows and `nothing_found` otherwise, and is refused
+   in production like today. The contract test of each document gains the erasure cases.
+
+None of these operations is in a port today. The contracts below are what the port methods and the
+adapters are built against; the implementing tasks belong to the services named in the table.
+
 ## Contract template
 
 Copy this skeleton for a new external system. Every heading is required; write "none" rather than
