@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-product-termination-refund-policy-followups review",
   "description": "Non-blocking findings of the review of real-product-termination-refund-policy-followups (PR #812, https://github.com/rohekood/tmf-ai-demo/pull/812). Parent task: task/done/real-product-termination-refund-policy-followups.json.",
-  "status": "open",
+  "status": "closed",
   "milestone": "M5",
   "area": "task board, services/billing-invoicing",
   "depends_on": [
@@ -10,15 +10,41 @@
   "checklist": [
     {
       "step": "real-product-termination-credit-payout does not depend on real-product-termination-credit-payout-prerequisites (the payout task is not edited, and the prerequisites task only says it is 'scheduled after this task'), so nothing stops the payout from being worked and merged first, without the erasure dependency and the request-only plus erasure rule. Make the order enforceable: when the payout task is next legitimately edited, or by a board rule exception, add real-product-termination-credit-payout-prerequisites (and real-gdpr-erasure-billing-invoicing) to its depends_on; until then the orchestrator must not pick the payout before the prerequisites task is closed",
-      "done": false
+      "done": true
     },
     {
       "step": "The end-to-end carry test TestRun_TheAccountCreditIsCarriedToALaterBillExactlyOnceUnderConcurrentRuns kills a mutant that drops 'carried_to_bill_id IS NULL' from the open-balance selection (invoicing_repo.go:137), but the two update-time guards (the 'AND carried_to_bill_id IS NULL' at :198 and the RowsAffected != 1 check at :202, alone or together) survive it, because the per-account advisory lock and the selection already prevent a double carry. They are backstops covered at repository level (invoicing_repo_test.go:770 'already carried'). Either state in the test comment that the end-to-end test proves the selection and lock, and the repository test the backstop, or add a case that bypasses the lock",
-      "done": false
+      "done": true
     },
     {
       "step": "cmd/server now has a package-level mutable 'clock' var that setClock rewrites in the test; it is race clean with -race today (run() reads it once at start) but makes the cmd/server tests that call setClock unsafe to run with t.Parallel. Note it next to the var, or pass the clock into run() as a parameter when the next change touches run's signature",
-      "done": false
+      "done": true
     }
-  ]
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T06:41:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Document the package-level clock hazard next to the var instead of passing the clock into run().",
+      "rationale": "run() has about 20 test call sites and the signature change would touch files unrelated to this task; the hazard is documented at the var. Rejected: changing run's signature now (large churn, risk of conflict with other billing-invoicing work). The new guard test sits in invoicing_repo_test.go and was proved by three mutations (drop IS NULL, drop the RowsAffected check, drop both): each fails it."
+    }
+  ],
+  "git": {
+    "branch": "task/real-product-termination-refund-policy-followups-followups",
+    "pr_number": 1346,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1346",
+    "pushed_at": "2027-01-02T06:44:17Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T06:53:21Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1346",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Only depends_on changed on the payout task. Guard test kills each mutation alone (drop IS NULL, drop RowsAffected check, both). Documenting the clock hazard meets the item ('note ... or pass'). Local race tests, 100% coverage gate, golangci-lint pass."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T06:57:38Z",
+    "verdict": "merge",
+    "notes": "Rebased onto origin/main (4 behind). Skimmed diff: depends_on-only edit on credit-payout, guard test, clock comment. Mutation (dropped carried_to_bill_id IS NULL at invoicing_repo.go:219) fails the new test. Re-ran repository package with -race (ok), coverage gate services/billing-invoicing 100%, golangci-lint 0 issues, board validator clean."
+  }
 }

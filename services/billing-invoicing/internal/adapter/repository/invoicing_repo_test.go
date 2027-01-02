@@ -851,3 +851,33 @@ func TestMigration7_DownDropsTheCarryAndKeepsTheBills(t *testing.T) {
 	assert.Zero(t, cols)
 	require.NoError(t, repository.Migrate(url), "and up again")
 }
+
+// The end-to-end carry test proves the selection and the per-account lock; this proves the two
+// update-time backstops in CreateBills that hold when both are bypassed: the update only takes a
+// balance nobody has taken (carried_to_bill_id IS NULL) and a source that was not taken is refused
+// (RowsAffected != 1).
+func TestCreateBills_TheCarryUpdateRefusesATakenOrUnknownBalanceAndKeepsTheFirstTaker(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	ctx := context.Background()
+	final, n := finalBill("c1")
+	require.NoError(t, saveCredits(t, db, "c1", []domain.CreditNote{n}))
+	require.NoError(t, create(t, db, final))
+	first := bill("c1", "2027-01", "EUR", uuid.NewString())
+	first.CarriedCredit, first.CarriedFrom = 7740, []string{final.ID}
+	require.NoError(t, create(t, db, first))
+
+	second := bill("c1", "2027-02", "EUR", uuid.NewString())
+	second.CarriedCredit, second.CarriedFrom = 7740, []string{final.ID}
+	assert.ErrorContains(t, create(t, db, second), "already carried", "a taken balance is not taken again")
+	prior, err := repo.GetBill(ctx, final.ID)
+	require.NoError(t, err)
+	assert.Equal(t, first.ID, prior.CarriedTo, "the first taker keeps the balance: the update did not overwrite it")
+
+	ghost := bill("c1", "2027-03", "EUR", uuid.NewString())
+	ghost.CarriedCredit, ghost.CarriedFrom = 100, []string{uuid.NewString()}
+	assert.ErrorContains(t, create(t, db, ghost), "already carried", "a source that matches no bill is refused, not silently ignored")
+	var bills int64
+	require.NoError(t, db.Raw("SELECT count(*) FROM bills WHERE id = ?", ghost.ID).Scan(&bills).Error)
+	assert.Zero(t, bills, "the refused bill is rolled back")
+}
