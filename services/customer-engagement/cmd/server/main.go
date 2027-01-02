@@ -126,6 +126,36 @@ func rulesFromEnv(getEnv func(string) string) (domain.Rules, error) {
 	return r, nil
 }
 
+// channelSettings is the notification channel chosen by the environment.
+type channelSettings struct {
+	messageType string
+	email       channel.EmailConfig
+}
+
+// channelSettingsFromEnv reads NOTIFICATION_CHANNEL: log (the default) is the mock that writes ids
+// to the log, smtp the e-mail channel (SMTP_ADDR, SMTP_FROM, SMTP_USERNAME, SMTP_PASSWORD from a
+// Secret, SMTP_TLS). Anything else, or an incomplete smtp setting, stops the start.
+func channelSettingsFromEnv(getEnv func(string) string) (channelSettings, error) {
+	switch name := getEnv("NOTIFICATION_CHANNEL"); name {
+	case "", domain.ChannelLog:
+		return channelSettings{messageType: domain.ChannelLog}, nil
+	case "smtp":
+		cfg, err := channel.EmailConfigFromEnv(getEnv)
+		return channelSettings{messageType: domain.ChannelEmail, email: cfg}, err
+	default:
+		return channelSettings{}, fmt.Errorf("NOTIFICATION_CHANNEL must be %q or %q, got %q", domain.ChannelLog, "smtp", name)
+	}
+}
+
+// build returns the channel: the e-mail channel resolves the customer's address through contacts
+// at send time.
+func (c channelSettings) build(logger *slog.Logger, contacts ports.Contacts) ports.Channel {
+	if c.messageType == domain.ChannelEmail {
+		return channel.NewEmail(c.email, contacts, logger)
+	}
+	return channel.NewLog(logger)
+}
+
 // sweepExpiry forfeits expired points every interval until ctx ends. A failed sweep is logged and
 // retried at the next tick: nothing is lost, the lots stay due.
 func sweepExpiry(ctx context.Context, uc ports.Engagement, interval time.Duration) {
@@ -195,6 +225,11 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return err
 	}
 
+	chanSettings, err := channelSettingsFromEnv(getEnv)
+	if err != nil {
+		return err
+	}
+
 	db, err := gormpool.Open(gormPostgres.Open(dbURL), getEnv, repository.GormConfig())
 	if err != nil {
 		return fmt.Errorf("failed to connect to database: %w", err)
@@ -214,8 +249,9 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 	defer func() { _ = rpc.Close() }()
 
-	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), channel.NewLog(logger),
-		customer.New(rpc), usecase.WithRules(rules))
+	customers := customer.New(rpc)
+	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), chanSettings.build(logger, customers),
+		customers, usecase.WithRules(rules), usecase.WithChannelType(chanSettings.messageType))
 	events := handler.NewEvents(uc)
 
 	// The consumer runs on the broker connection and dies with it: the supervisor builds it on the

@@ -42,6 +42,17 @@ func TestMigrate_ReportsAConflictingSchema(t *testing.T) {
 func TestMigrations_DownAndUpAgain(t *testing.T) {
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
+	require.NoError(t, openDB(t, url).Exec(`INSERT INTO communication_messages
+		(id, type, channel_type, state, subject, content, customer_id, order_id, created_at, claimed_at)
+		VALUES (?, 'orderCreated', 'email', 'inProgress', 's', 'c', 'c1', ?, now(), now())`, uuid.NewString(), uuid.NewString()).Error)
+	require.NoError(t, repository.Steps(url, -1))
+	var claimCol int64
+	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM information_schema.columns
+		WHERE table_name = 'communication_messages' AND column_name = 'claimed_at'`).Scan(&claimCol).Error)
+	assert.Zero(t, claimCol, "the claim migration is reverted on its own")
+	var state string
+	require.NoError(t, openDB(t, url).Raw(`SELECT state FROM communication_messages`).Scan(&state).Error)
+	assert.Equal(t, domain.StateInitial, state, "the previous image does not know inProgress: the down moves a claim back to initial")
 	require.NoError(t, repository.Steps(url, -1))
 	var pinned int64
 	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM pg_proc WHERE proname = 'canonicalise_customer_id' AND proconfig::text LIKE '%public%'`).Scan(&pinned).Error)
@@ -227,11 +238,68 @@ func TestMessageTable_HoldsExactlyOneSubjectAndMigration6DropsBillMessagesOnTheW
 	require.NoError(t, insert(o, ""))
 	require.NoError(t, insert("", b))
 
-	require.NoError(t, repository.Steps(url, -4), "the search_path pin, the canonical ids migration, the dead-lettered completions one, then the bill messages one")
+	require.NoError(t, repository.Steps(url, -5), "the claim column, the search_path pin, the canonical ids migration, the dead-lettered completions one, then the bill messages one")
 	var n int64
 	require.NoError(t, db.Raw(`SELECT count(*) FROM communication_messages`).Scan(&n).Error)
 	assert.EqualValues(t, 1, n, "only the order message is left: order_id is NOT NULL again")
 	require.NoError(t, repository.Migrate(url))
+}
+
+func TestClaimMessage_MarksItInProgressAndASettleReleasesIt(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	ctx := context.Background()
+	m := domain.NewMessage(domain.TypeOrderCreated, "c1", uuid.NewString(), t0)
+	require.NoError(t, run(t, db, func(ctx context.Context) error { _, _, err := repo.CreateMessage(ctx, m); return err }))
+
+	require.NoError(t, run(t, db, func(ctx context.Context) error { return repo.ClaimMessage(ctx, m.ID, t0) }))
+	got, err := repo.GetMessage(ctx, m.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.StateInProgress, got.State)
+	require.NotNil(t, got.ClaimedAt)
+	assert.True(t, got.ClaimedAt.Equal(t0))
+
+	// A failed send below the ceiling gives the claim back: initial again, for the next attempt.
+	var state string
+	require.NoError(t, run(t, db, func(ctx context.Context) (e error) { state, e = repo.RecordSendFailure(ctx, m.ID, 3); return }))
+	assert.Equal(t, domain.StateInitial, state)
+	got, _ = repo.GetMessage(ctx, m.ID)
+	assert.Nil(t, got.ClaimedAt)
+
+	// Settling a send clears the claim, whichever way it is settled.
+	for _, tc := range []struct {
+		name   string
+		settle func(context.Context) error
+	}{
+		{"sent", func(ctx context.Context) error { return repo.MarkMessageSent(ctx, m.ID, t0) }},
+		{"resend", func(ctx context.Context) error { return repo.CompleteResend(ctx, m.ID, t0) }},
+		{"refusal", func(ctx context.Context) error { return repo.FailResend(ctx, m.ID) }},
+		{"ceiling", func(ctx context.Context) error { _, e := repo.RecordSendFailure(ctx, m.ID, 1); return e }},
+	} {
+		require.NoError(t, db.Exec("UPDATE communication_messages SET state = 'initial' WHERE id = ?", m.ID).Error)
+		require.NoError(t, run(t, db, func(ctx context.Context) error { return repo.ClaimMessage(ctx, m.ID, t0) }), tc.name)
+		require.NoError(t, run(t, db, tc.settle), tc.name)
+		got, _ = repo.GetMessage(ctx, m.ID)
+		assert.Nil(t, got.ClaimedAt, tc.name)
+		assert.NotEqual(t, domain.StateInProgress, got.State, tc.name)
+	}
+
+	// A completed message is not claimed again.
+	require.NoError(t, run(t, db, func(ctx context.Context) error { return repo.MarkMessageSent(ctx, m.ID, t0) }))
+	err = run(t, db, func(ctx context.Context) error { return repo.ClaimMessage(ctx, m.ID, t0) })
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+	err = run(t, db, func(ctx context.Context) error { return repo.ClaimMessage(ctx, uuid.NewString(), t0) })
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+	assert.ErrorIs(t, repo.ClaimMessage(ctx, m.ID, t0), repository.ErrNoTransaction)
+}
+
+func TestClaimMessage_ReportsADatabaseError(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	require.NoError(t, db.Exec("DROP TABLE communication_messages").Error)
+	err := run(t, db, func(ctx context.Context) error { return repo.ClaimMessage(ctx, uuid.NewString(), t0) })
+	require.Error(t, err)
+	assert.NotErrorIs(t, err, domain.ErrNotFound)
 }
 
 func TestRecordSendFailure_CountsAndFailsAtTheCeiling(t *testing.T) {

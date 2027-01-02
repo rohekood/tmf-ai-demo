@@ -1,0 +1,27 @@
+{
+  "title": "Customer Engagement chart: NOTIFICATION_CHANNEL and SMTP settings",
+  "description": "Split from gap-025-customer-engagement-real-channel. The service reads NOTIFICATION_CHANNEL (log default, smtp), SMTP_ADDR, SMTP_FROM, SMTP_USERNAME, SMTP_PASSWORD (a Secret key), SMTP_TLS. The releases/charts/customer-engagement chart sets none of them yet, so the e-mail channel cannot be enabled in a cluster. Values default to the log channel (nothing changes on upgrade). The password comes from a Secret reference (existing Secret and key in values), never a plain value.",
+  "area": "releases/charts/customer-engagement, releases/charts/tmf-platform",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "gap-025-customer-engagement-real-channel"
+  ],
+  "checklist": [
+    {
+      "step": "Chart values notificationChannel (default log), smtp.addr, smtp.from, smtp.username, smtp.tls and smtp.passwordSecret{name,key}; the template renders the env, the password only through secretKeyRef; render fails for notificationChannel=smtp without addr/from",
+      "done": false
+    },
+    {
+      "step": "Bump the customer-engagement chart and the umbrella releases/charts/tmf-platform/Chart.yaml by the same step (docs/KUBERNETES.md section 6; take the next free version), Chart.lock refreshed from a temp copy, scripts/check-helm-charts.sh passes",
+      "done": false
+    },
+    {
+      "step": "Document the values in releases/README.md and the service docs",
+      "done": false
+    }
+  ],
+  "status": "open",
+  "milestone": "M6",
+  "questions": [],
+  "decisions": []
+}

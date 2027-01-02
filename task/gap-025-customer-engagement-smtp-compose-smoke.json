@@ -1,0 +1,31 @@
+{
+  "title": "Customer Engagement: compose smoke of the e-mail channel with a mail catcher",
+  "description": "Split from gap-025-customer-engagement-real-channel, whose checklist asked for a compose smoke. The host was too loaded to bring the compose stack up, so the e-mail channel is proven by in-process SMTP tests and real-Postgres tests only. Add a mail catcher (e.g. Mailpit, SMTP_TLS=none) to docker-compose.yml behind a profile, set NOTIFICATION_CHANNEL=smtp on customer-engagement for it, place an order through the stack, and look at the caught e-mail (the customer needs an Email contact medium in Customer Management).",
+  "area": "docker-compose.yml, services/customer-engagement",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "gap-025-customer-engagement-real-channel"
+  ],
+  "checklist": [
+    {
+      "step": "docker-compose.yml: a mail catcher service under a profile and the customer-engagement env (NOTIFICATION_CHANNEL, SMTP_ADDR, SMTP_FROM, SMTP_TLS=none), default off",
+      "done": false
+    },
+    {
+      "step": "Run the stack, complete an order for a customer with an Email contact medium, and look at the caught message (recipient, subject, body; one e-mail only)",
+      "done": false
+    },
+    {
+      "step": "Confirm the service log and the communication_messages table hold no address (grep)",
+      "done": false
+    },
+    {
+      "step": "Failing tests first, 100% coverage of touched files; compose smoke; service docs and docs/ANALYSIS.md row updated; harness:run-checks passes",
+      "done": false
+    }
+  ],
+  "status": "open",
+  "milestone": "M6",
+  "questions": [],
+  "decisions": []
+}
