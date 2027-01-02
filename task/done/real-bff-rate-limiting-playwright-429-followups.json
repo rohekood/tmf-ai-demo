@@ -37,5 +37,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "yarn lint clean; yarn smoke:rate-limit passed (both scenarios); scripts/coverage-gate.sh ui 100%. Item 2 says 'record it in the PR' and not to edit the other task, so the PR-body note plus this task's decision entry satisfy it. No bff Go code touched."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T07:39:53Z",
+    "verdict": "merge",
+    "notes": "Rebased onto origin/main (was 2 behind). Skimmed full diff (package.json script, README line, task move). Re-ran yarn lint (clean) and yarn smoke:rate-limit (both scenarios passed; server stopped by script). Item 2 says record it in the PR and not edit the other task: PR body carries the note, coverage-100-demo-ui-followups-smoke-wiring checklist untouched and still open, so the tick is honest. Board validator run."
   }
 }
