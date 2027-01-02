@@ -1,7 +1,7 @@
 {
   "title": "Operate the pkg/rabbitmq DLQs: replay procedure, depth alert and production topology",
   "description": "Split out of gap-006-rabbitmq-dlq-retry-lib-followups (its operability and gitops items), which depend on tmf-gitops. Until the production queues carry x-dead-letter-exchange, Nack(false,false) still drops exhausted and permanent messages (pkg/rabbitmq/README.md), and even once they do nothing alerts on or replays dead-lettered messages. The tmf-gitops board has no task for the topology yet (the earlier gap-006-dlq-queue-topology-gitops reference does not exist on either board), so this task tracks both repositories: the tmf-gitops change is made through a task on that repository's board created from this one.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "tmf-gitops, docs, pkg/rabbitmq",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T00:37:30Z",
@@ -44,6 +43,12 @@
       "recorded_by": "task-worker",
       "decision": "Edited pkg/rabbitmq/README.md although pkg/ is in flight elsewhere; documentation only, no Go code touched.",
       "rationale": "The replay procedure is this task's in-repo deliverable and its natural home. It also replaces two stale passages (the 'belongs to task gap-006-dlq-operability-and-topology' note and the reference to the nonexistent gap-006-dlq-queue-topology-gitops with the pre-#32 queue list)."
+    },
+    {
+      "timestamp": "2027-01-02T00:38:38Z",
+      "recorded_by": "pr-reviewer",
+      "decision": "Item 3 is ticked at accept as a hand-off (MOVED to raise-gitops-dlq-depth-alert-all-queues), per the current board practice; the owner's tick-policy question is still open.",
+      "rationale": "The target task carries the original item text unticked and points at tmf-gitops rabbitmq-queue-metrics-dlq-alerts, so the alert itself stays tracked as open work. The shovel-plugins precedent on this board ticks the source item the same way."
     }
   ],
   "git": {
@@ -51,5 +56,12 @@
     "pr_number": 1276,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1276",
     "pushed_at": "2027-01-02T00:37:25Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T00:38:38Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1276",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs and board only. README replay procedure checked against pkg/rabbitmq: the log lines 'Failed to process message, dead-lettering' (error, queue, routingKey, attempts, permanent) and '[DEBUG] Message received on queue' (correlationId) match consumer.go; DeriveCreateID uses the AMQP correlationId; the queue declares x-dead-letter-exchange (no routing key), x-message-ttl and DLQ x-max-length as described; shovel republish through the default exchange keeps properties and headers. Items 1 and 4: tmf-gitops main has rabbitmq-per-queue-dlx (PR #32 merged, 11 queues) and PR #30 dropped q.bff.events; check-rabbitmq-gitops-sync.sh against tmf-gitops prints no difference. Board validators clean in both repos. Follow-ups filed in gap-006-dlq-operability-and-topology-followups."
   }
 }
