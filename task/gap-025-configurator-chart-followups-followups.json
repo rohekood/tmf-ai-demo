@@ -17,7 +17,7 @@
       "done": true
     },
     {
-      "step": "raise-gitops-product-configurator-chart-items still tells gitops to set CART_CONFIGURATOR_URL through shopping-cart.env.extra, which now fails the render when env.configuratorUrl is also set; point that step at raise-gitops-cart-configurator-wiring (env.configuratorUrl) so nobody follows the old wording",
+      "step": "MOVED to gap-025-raise-gitops-configurator-wiring-wording: raise-gitops-product-configurator-chart-items still tells gitops to set CART_CONFIGURATOR_URL through shopping-cart.env.extra, which now fails the render when env.configuratorUrl is also set; point that step at raise-gitops-cart-configurator-wiring (env.configuratorUrl) so nobody follows the old wording",
       "done": true
     },
     {
@@ -29,7 +29,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T23:59:36Z",
@@ -48,6 +48,12 @@
       "recorded_by": "task-worker",
       "decision": "Item 5 done as a patch: docs/KUBERNETES.md shopping-cart row and the shopping-cart values.yaml comments (env.configuratorUrl and networkPolicy.egress.configurator) now say the guard accepts ingress.cartPods or any ingress.from peer, that a from peer is not checked to be the cart, and the behaviour with the cart policy off versus on. Bumped shopping-cart 0.7.0 -> 0.7.1 and tmf-platform 0.57.0 -> 0.57.3 (next free patch after open PRs claiming 0.57.1, 0.57.2), Chart.lock refreshed from a temp copy.",
       "rationale": "Comment and doc only, no new key or template, so patch per docs/KUBERNETES.md 6. Rejected minor: nothing rendered changes."
+    },
+    {
+      "timestamp": "2027-01-02T00:02:52Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3 text now starts with 'MOVED to gap-025-raise-gitops-configurator-wiring-wording: ' followed by main's original text unchanged; it stays ticked as handed off.",
+      "rationale": "Review rework: the handed-off item must carry the MOVED prefix. Rejected rewording or unticking: the text must stay byte-identical to main and the hand-off is the resolution."
     }
   ],
   "git": {
