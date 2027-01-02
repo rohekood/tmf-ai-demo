@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-invoicing review",
   "description": "Non-blocking findings from the review of PR #776 (https://github.com/rohekood/tmf-ai-demo/pull/776), parent task gap-025-invoicing.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/billing-invoicing, services/rating",
   "depends_on": [
@@ -94,7 +94,6 @@
       "rationale": "No go-only filter because the fixture is JSON and go-only would skip it. pkg is not selected because its tests/ rule is go-only, so the four readers are exactly the selected set. Rejected a single * rule, which would run every module for a fixture only four read."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-invoicing-followups",
     "pr_number": 1348,
@@ -102,16 +101,10 @@
     "pushed_at": "2027-01-02T06:59:33Z"
   },
   "review": {
-    "reviewed_at": "2027-01-02T07:15:09Z",
+    "reviewed_at": "2027-01-02T07:27:00Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1348",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "CI does not run the four modules when the golden table changes. The Pricing, Rating, pocv and Billing tests read tests/contract/checkout-rounding.json by a relative path, but scripts/ci-module-inputs.txt has no line for it (its own header says to add one whenever a test reads files outside its module). pkg and services/pocv have only 'tests/ go-only' lines, which skip JSON, and nothing selects pricing, rating or billing-invoicing for tests/contract/. So a PR that edits only the JSON (the very change that would drift the contract) runs no module's tests. Add lines 'services/pricing tests/contract/', 'services/rating tests/contract/', 'services/pocv tests/contract/', 'services/billing-invoicing tests/contract/' (no go-only), and a case in scripts/ci-changed-modules.test.sh.",
-        "file": "scripts/ci-module-inputs.txt",
-        "line": 35
-      }
-    ],
-    "notes": "Item 6 as worded is now met: Pricing Calculate gives cartGrossCents and the items' unit price and VAT rate, the saga PAYMENT step sends exactly cartGrossCents, Rating Rate gives the per-line net/tax/gross from that same unit price and rate, and Billing Select accepts those lines against the checkout payment within RoundingBound and settles. Mutations: Rating tax to floor fails, Pricing tax +1 cent fails, saga amount +1 cent fails, Billing bound k/2 survives (already tracked in the followups task). Coverage gates 100% for pricing, rating, pocv, billing-invoicing; golangci-lint 0 issues in all four; board validator clean. CI scope: the PR's plan selects pkg, billing-invoicing, pocv, pricing, rating and tests/e2e (not geo-address, so no #1301 wait). Relative path works in CI checkout (tests run in module dir; standalone build check only builds and tidies, no tests). The deleted follow-up task was created by this PR (da58c38d9), so the deletion is allowed. CI on the PR was still pending at review time."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 2 (head 27c7ff08a). Earlier blocking finding fixed: four tests/contract/ lines in scripts/ci-module-inputs.txt; JSON-only simulated diff via EVENT=pull_request BASE=HEAD~1 scripts/ci-plan.sh selects exactly billing-invoicing, pocv, pricing, rating. ci-changed-modules.test.sh and ci-plan.test.sh pass; shellcheck v0.12.0 -x clean; board validator clean; billing-invoicing coverage gate 100%; contract tests in pricing/rating/pocv domain and pocv contract pass. Follow-ups tracked in gap-025-invoicing-followups-followups. Because scripts/ changed CI runs every module incl. geo-address, which waits on #1301 (not a code defect)."
   }
 }
