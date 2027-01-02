@@ -1,0 +1,38 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-billing-invoicing",
+  "description": "Things the billing-invoicing erasure leaves for shared files, other repositories or other tasks (parent task real-gdpr-erasure-billing-invoicing). The consumer ships off (BILLING_INVOICING_ERASURE_QUEUE unset) until the first item lands: the queue, its DLQ and the binding are already in scripts/rabbitmq/definitions.json, but the parent was scoped to services/billing-invoicing and the shared entries (the chart, compose and tmf-gitops are other work). None blocks the parent's merge. Note: the last checklist step (no billing table reaches the person without account-payment's account) is delivered by real-gdpr-erasure-billing-invoicing-ledger; tick it when that task lands the confirmation and the docs.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/billing-invoicing, releases, tmf-gitops, docs",
+  "depends_on": [
+    "real-gdpr-erasure-billing-invoicing"
+  ],
+  "checklist": [
+    {
+      "step": "Turn the consumer on: in the billing-invoicing chart and docker-compose.yml set BILLING_INVOICING_ERASURE_QUEUE=q.billing-invoicing.customer.erasure and ERASURE_REF_KEY (the same value as every other consumer, docs/PRODUCTION_SECRETS.md) and env.appEnv; bump the chart and the umbrella versions (docs/KUBERNETES.md s.6); add a test that fails if the chart or compose name a queue that is not in scripts/rabbitmq/definitions.json; then drop the 'when BILLING_INVOICING_ERASURE_QUEUE is set' qualifier from the billing-invoicing row of docs/architecture/PERSONAL_DATA.md section 5",
+      "done": false
+    },
+    {
+      "step": "raise gitops (tmf-gitops, owner merges): mirror the new RabbitMQ objects of scripts/rabbitmq/definitions.json (queue q.billing-invoicing.customer.erasure with x-dead-letter-exchange q.billing-invoicing.customer.erasure.dlx, that fanout exchange, the queue q.billing-invoicing.customer.erasure.dlq and its binding, and the binding customer.events -> q.billing-invoicing.customer.erasure with evt.customer.deleted; scripts/check-rabbitmq-gitops-sync.sh passes), add ERASURE_REF_KEY to the tmf-secrets of every environment that enables billing-invoicing (SOPS in rainoko/enercon-gitops, never kubectl create), and add billing-invoicing to customer-management's ERASURE_EXPECTED_SERVICES only after the consumer is on",
+      "done": false
+    },
+    {
+      "step": "Prune erased_customers (erasure.LedgerPruneSQL) at the period decided in PERSONAL_DATA.md 4.5 item 4; the job belongs to real-data-retention-policy, add billing-invoicing to its table list",
+      "done": false
+    },
+    {
+      "step": "Do not turn the consumer on before real-gdpr-erasure-billing-invoicing-ledger has landed, or accept that every confirmation says retained: until then the bills stay keyed by the customer id, and a bill run after an erase writes the customer id into a new outbox row (the ledger check on writes belongs to that task)",
+      "done": false
+    },
+    {
+      "step": "Add a repository test that an evt.bill.overdue / dunning outbox row (payload carries customerId and billingAccountId, internal/adapter/publisher/dunning.go) is scrubbed by EraseCustomer too; erase_test.go only uses evt.bill.issued payloads, though the match is on the payload keys and would cover it",
+      "done": false
+    },
+    {
+      "step": "Confirmed that no billing table can reach the person without account-payment's account (bills, bill_lines hold account and order ids only); recorded in the service docs",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

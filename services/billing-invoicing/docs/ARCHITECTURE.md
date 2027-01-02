@@ -627,3 +627,44 @@ A customer ended a product (`services/order-management/docs/ARCHITECTURE.md` s.1
   unit, repository and broker-level tests and by a smoke that rates a later charge.
 * **Errors.** A payload that is not JSON, or an event without customer or date, with no delete item, or one that names no order item, is
   dead-lettered (`rabbitmq.Permanent`); a database failure is retried.
+
+## 10. GDPR erasure: `evt.customer.deleted` (`real-gdpr-erasure-billing-invoicing`)
+Contract: `docs/architecture/PERSONAL_DATA.md` section 4 and 3.9; event shapes `docs/interfaces/customer-erasure.json`.
+
+* **What this service holds about a person.** `billing_account_id` **is the customer id** in `bills`,
+  `credit_notes`, `order_sagas`, `payment_allocations`, `terminated_items`, `bill_collections` and `bill_dunning`
+  (sections 2 and 6; PERSONAL_DATA.md 3.9, corrected by PR #1239). `bill_lines` hold order and charge ids only and are
+  reached through their bill. So the ledger is **not** unreachable from the person without Account Payment's account:
+  the step "no billing table can reach the person" of the task could not be confirmed and is handed to
+  `real-gdpr-erasure-billing-invoicing-ledger`, which anonymises or deletes those rows (D3, kept for the legal
+  period). Besides the ledger, `outbox_events` holds the customer id in the `evt.bill.issued` payload (`customerId`
+  and `billingAccountId`) and, rarely, as the acting user in the headers.
+* **Consumer.** `evt.customer.deleted` (`{"id": ...}`) on the exchange `customer.events`, on the durable queue named
+  by `BILLING_INVOICING_ERASURE_QUEUE` (`q.billing-invoicing.customer.erasure`, dead-letter exchange
+  `q.billing-invoicing.customer.erasure.dlx`, DLQ `.dlq`, binding `customer.events ->
+  q.billing-invoicing.customer.erasure : evt.customer.deleted`, all in `scripts/rabbitmq/definitions.json` and pinned
+  by `cmd/server/topology_test.go`). A malformed body is dead-lettered without retries, a database failure is retried
+  (`erasure.Handler`). **The consumer is off while the variable is unset** (a warning is logged at start): the chart,
+  the compose file and tmf-gitops must set it together with `ERASURE_REF_KEY` (and `APP_ENV` outside production) and
+  declare the queue, because production declares queues passively (`raise-gitops-billing-invoicing-erasure-items`,
+  `real-gdpr-erasure-billing-invoicing-ledger`). With the consumer on, the service does not start without
+  `ERASURE_REF_KEY` (`erasure.LoadConsumerKeys`).
+* **One transaction** (`repository.Eraser.EraseCustomer`): the `outbox_events` rows whose payload names the customer
+  lose their payload (`{"redacted": true}`); those still `PENDING` or `FAILED` become `DEAD`, which the relay (it
+  claims `PENDING` and due `FAILED` rows only) never publishes; `DEAD` rows lose their payload; `PUBLISHED` rows
+  younger than `BILLING_INVOICING_OUTBOX_RETENTION` lose their payload only (older ones are the pruner's). The user is
+  removed from the headers of every row written on behalf of the customer (stored `X-User-ID` or `user` equals the
+  customer). The bill run is operator-only (`billrun:create:any`), so the header rule is a safety net. The status
+  column already allows `DEAD`, so no migration is needed for it. The tombstone goes to `erased_customers`
+  (migration 000013, only HMACs; the down file is `-- LOSSY:`, both start with `SET LOCAL lock_timeout = '5s'`), and
+  `evt.privacy.customer.erased` is queued in the same transaction; the relay publishes it to `privacy.events` with no
+  user or correlation id.
+* **Outcome.** `retained` while any ledger row is keyed by the customer (the bills stay until
+  `real-gdpr-erasure-billing-invoicing-ledger` anonymises them), else `erased` when the outbox was touched, else
+  `nothing_found`. A second delivery changes nothing and confirms again. Counts: `outbox_events`,
+  `outbox_events.headers`, `ledger_rows_retained`.
+* **Decisions.** The customer id is matched in its canonical form (`erasure.CanonicalCustomerID`); ids in Rating's
+  charges and in the bills come from the identity provider's customer claim, which is canonical, so a non-canonical
+  spelling is not searched for. The ledger check on writes (a bill run after the erase would write the customer id
+  into a new outbox row) belongs to the ledger task, with the anonymisation of the key: the tombstone is written now
+  so that task can use it.

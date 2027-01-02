@@ -1,0 +1,80 @@
+{
+  "title": "GDPR erasure: billing-invoicing scrubs customer ids from outbox payloads and audit",
+  "description": "Priority: P2. Bills and bill lines hold no customer column (they reference a billing account id), so the ledger needs no unlinking here once account-payment anonymises the account. The evt.bill.issued outbox payload does carry customerId (services/billing-invoicing/internal/adapter/publisher/events.go:18) and PENDING, FAILED or DEAD rows are never pruned. Evidence: docs/architecture/PERSONAL_DATA.md section 3.9. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/billing-invoicing",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "real-gdpr-erasure-contract",
+    "real-gdpr-erasure-consumer-kit"
+  ],
+  "checklist": [
+    {
+      "step": "billing-invoicing consumes evt.customer.deleted from q.billing-invoicing.customer.erasure and scrubs the outbox rows naming the customer (PENDING, FAILED, DEAD and PUBLISHED within retention) in one transaction, idempotently, with the confirmation event",
+      "done": true
+    },
+    {
+      "step": "MOVED to real-gdpr-erasure-billing-invoicing-followups: Confirmed that no billing table can reach the person without account-payment's account (bills, bill_lines hold account and order ids only); recorded in the service docs",
+      "done": true
+    },
+    {
+      "step": "Docs updated in the same PR: service ARCHITECTURE.md and the billing-invoicing rows of docs/architecture/PERSONAL_DATA.md",
+      "done": true
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T04:25:30Z",
+      "recorded_by": "task-worker",
+      "decision": "The step 'Confirmed that no billing table can reach the person without account-payment's account' is not delivered: it is false, and is handed verbatim to real-gdpr-erasure-billing-invoicing-ledger. The docs (service ARCHITECTURE.md s.10 and PERSONAL_DATA.md s.3.9) record that billing_account_id is the customer id in bills, credit_notes, order_sagas, payment_allocations, terminated_items, bill_collections and bill_dunning.",
+      "rationale": "PERSONAL_DATA.md 3.9 (corrected by PR #1239) and events.go (BillingAccountID and CustomerID are the same value) show the ledger is keyed by the person. Ticking it would misstate the data. That existing task already carries the anonymisation of those rows and the rewrite of this task's contradicting wording, so no new task; editing its checklist from here was rejected."
+    },
+    {
+      "timestamp": "2027-01-02T04:25:40Z",
+      "recorded_by": "task-worker",
+      "decision": "The confirmation outcome is retained while any ledger row is keyed by the customer (bills, credit_notes, order_sagas, payment_allocations, terminated_items, bill_collections, bill_dunning), else erased when the outbox was touched, else nothing_found; counts include ledger_rows_retained.",
+      "rationale": "customer-management completes the erasure from the confirmations (docs/interfaces/customer-erasure.json: retained means data kept on purpose). Saying erased while bills still carry the customer id would be false. Rejected: always erased (misleading), and anonymising the ledger here (its own task, with the legal-retention question and the audit redaction)."
+    },
+    {
+      "timestamp": "2027-01-02T04:25:50Z",
+      "recorded_by": "task-worker",
+      "decision": "The consumer ships gated off (BILLING_INVOICING_ERASURE_QUEUE unset), the queue, DLQ and binding are added to scripts/rabbitmq/definitions.json, and no chart, compose or tmf-gitops file is touched; the turn-on, the gitops mirror (listed as 'raise gitops') and the ledger prune go to real-gdpr-erasure-billing-invoicing-followups.",
+      "rationale": "Apps run with RABBITMQ_PASSIVE_DECLARE=true and Flux rolls images out automatically, so a consumer on a queue production lacks would stop the service. Because no chart is touched, no chart or umbrella version is bumped (the coordinator's 0.71.0 instruction applies only if a chart is touched). Rejected: wiring the chart now (needs a gitops queue first, and the umbrella is contended)."
+    },
+    {
+      "timestamp": "2027-01-02T04:26:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The erase matches the canonical customer id exactly in the evt.bill.issued payload (customerId or billingAccountId) and does not search for other spellings; the ledger check on writes and the audit redaction are left to the ledger task; the tombstone is written now.",
+      "rationale": "Customer ids in bills come from the identity provider's customer claim, which is canonical (pkg/erasure ids.go, the Auth0 action), so a second spelling is not expected; a database count before turning on is in the follow-ups. The audit rows hold the same keys as the ledger and are redacted together with it so an audit copy never outlives an anonymised row. Rejected: a SQL canonicaliser migration in this task (scope)."
+    },
+    {
+      "timestamp": "2027-01-02T04:41:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Step 2 (no billing table reaches the person without the account) is handed to real-gdpr-erasure-billing-invoicing-followups instead of real-gdpr-erasure-billing-invoicing-ledger; the MOVED prefix is re-targeted and the item is carried there verbatim and unticked.",
+      "rationale": "The ledger task is on main and this PR must not edit it, so it cannot carry the original text verbatim as docs/TASK_BOARD_CONVENTIONS.md (Handing an item off: MOVED) requires. The followups task is created in this PR, so it can. Its item notes that the ledger task delivers it. The item stays ticked as a hand-off (current practice; tick policy is with owner-board-moved-item-tick-policy). Rejected: editing the ledger task (another task checklist, out of scope)."
+    }
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-billing-invoicing",
+    "pr_number": 1306,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1306",
+    "pushed_at": "2027-01-02T04:29:45Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T04:43:19Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1306",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3 (board-only): followups last step is byte-equal to the original step 2 and unticked; note is in the description only; MOVED prefix exact with the decisions entry; no other task edited; no code changed since c04120d1 (reviewed sound). A ticked MOVED hand-off is current practice, not blocking (owner policy open)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T04:53:26Z",
+    "verdict": "merge",
+    "notes": "Re-ran billing-invoicing tests (-race -p 1 -count=1, all ok), coverage gate 100%, golangci-lint 0 issues, check-modules-standalone and check-external-doc-citations ok, board validator ok. Mutation of the retained outcome in the erase transaction was killed by TestEraseCustomer_LedgerRowsStayAndTheConfirmationSaysRetained, reverted. Migration 000013 has SET LOCAL lock_timeout 5s; down file marked LOSSY. Consumer off unless BILLING_INVOICING_ERASURE_QUEUE set (TestRun_ErasureConsumerIsOffWithoutItsQueue). MOVED item byte-verbatim and unticked in the followups task. HELD for owner MOVED tick-policy decision."
+  }
+}

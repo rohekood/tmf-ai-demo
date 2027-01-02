@@ -96,6 +96,7 @@ removes it.
 | `q.credit.customer` (`.dlq`) | customer created, updated | `customer.events` |
 | `q.credit-check.customer.erasure` (`.dlq`) | customer deleted (the id) | `customer.events` |
 | `q.agreement.customer.erasure` (`.dlq`) | customer deleted (the id) | `customer.events` |
+| `q.billing-invoicing.customer.erasure` (`.dlq`) | customer deleted (the id); the consumer is off until `BILLING_INVOICING_ERASURE_QUEUE` is set | `customer.events` |
 | (party-management has no erasure queue of its own: it does not consume `evt.customer.deleted`; its confirmations go out through its outbox to `privacy.events`) | party deletion finalised (`cmd.party.finalize_deletion`, the party id), purge command | `party.events` (`customer.dlq` for commands) |
 | `q.agreement` (`.dlq`) | order completed (the customer id and the order items) | `ex.domain.order` |
 | `q.pricing.customer.sync` (`.dlq`) | customer created, updated | `tmf.events` |

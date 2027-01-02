@@ -10,6 +10,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"tmf/pkg/erasure"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/billing-invoicing/internal/adapter/repository"
 )
@@ -182,7 +183,13 @@ func publishContext(ctx context.Context, event *repository.OutboxEventModel) con
 // processEvent publishes one claimed event and saves its outcome in tx. It reports false when the
 // batch must stop (shutdown during the publish, or the save failed).
 func (w *OutboxWorker) processEvent(ctx context.Context, tx *gorm.DB, event *repository.OutboxEventModel) bool {
-	err := w.publisher.Publish(publishContext(ctx, event), w.exchange, event.RoutingKey, json.RawMessage(event.Payload))
+	// The confirmation of an erase goes to privacy.events (docs/interfaces/customer-erasure.json),
+	// never with a user: whatever its row holds, no identity is attached.
+	exchange, pubCtx := w.exchange, publishContext(ctx, event)
+	if event.RoutingKey == erasure.ConfirmationRoutingKey {
+		exchange, pubCtx = erasure.ConfirmationExchange, ctx
+	}
+	err := w.publisher.Publish(pubCtx, exchange, event.RoutingKey, json.RawMessage(event.Payload))
 	now := time.Now().UTC()
 
 	if err != nil {
