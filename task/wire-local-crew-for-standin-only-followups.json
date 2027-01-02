@@ -21,5 +21,11 @@
       "decision": "Replaced the mutable package-level workforceAdapters map with providerTable, built fresh by defaultProviders() and passed explicitly to readWorkforceConfig and a new runWith(ctx, getEnv, providers); run(ctx, getEnv) stays as the wrapper main calls. main.go and main_test.go (startRunProviders helper) got the minimal edits needed for this, beyond workforce.go.",
       "rationale": "The checklist item offers an explicit table passed into readWorkforceConfig/run. Rejected keeping a global with a registration seam (tests mutate global state) and changing run's signature (every existing test calls run(ctx, getEnv))."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/wire-local-crew-for-standin-only-followups",
+    "pr_number": 1316,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1316",
+    "pushed_at": "2027-01-02T05:10:00Z"
+  }
 }
