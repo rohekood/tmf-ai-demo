@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-bff-rate-limiting-playwright-429 review",
   "description": "Non-blocking findings from the review of real-bff-rate-limiting-playwright-429 (PR #1161).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/self-service",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T07:35:35Z",
@@ -31,5 +30,12 @@
     "pr_number": 1361,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1361",
     "pushed_at": "2027-01-02T07:35:57Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T07:38:09Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1361",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "yarn lint clean; yarn smoke:rate-limit passed (both scenarios); scripts/coverage-gate.sh ui 100%. Item 2 says 'record it in the PR' and not to edit the other task, so the PR-body note plus this task's decision entry satisfy it. No bff Go code touched."
   }
 }
