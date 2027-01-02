@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T04:19:24Z",
@@ -41,5 +41,11 @@
       "decision": "Left the comment in services/order-management/internal/usecase/contract_test.go that still names the old docs/contracts path.",
       "rationale": "order-management is an untagged service that must not be touched; it is a comment only (the test does not read the file)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-043-cross-service-contract-tests-followups",
+    "pr_number": 1305,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1305",
+    "pushed_at": "2027-01-02T04:19:51Z"
+  }
 }
