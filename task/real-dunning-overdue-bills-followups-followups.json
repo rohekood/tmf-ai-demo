@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-dunning-overdue-bills-followups review",
   "description": "Non-blocking findings from the review of PR #1160 (https://github.com/rohekood/tmf-ai-demo/pull/1160) of real-dunning-overdue-bills-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/billing-invoicing",
   "depends_on": [
@@ -10,11 +10,20 @@
   "checklist": [
     {
       "step": "Service.failing (consecutive-failure counter) only drops a bill when one of its steps ends without an error, so a bill that fails and then leaves the open set (e.g. paid out of band) stays in the map for the process lifetime: prune entries not seen in a pass (or bound the map), with a test",
-      "done": false
+      "done": true
     },
     {
       "step": "OpenCases is now ordered by bill id instead of overdue_at, so under a backlog larger than a pass can work the oldest overdue bills are no longer first: decide if that matters (e.g. a composite keyset cursor on overdue_at, bill_id) and record the decision",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T06:09:06Z",
+      "recorded_by": "task-worker",
+      "decision": "Keep OpenCases ordered and paged by bill id; no composite (overdue_at, bill_id) cursor and no schema change. The failing map is pruned at the end of each DunningPass to the bills that pass saw (open cases plus fresh overdue).",
+      "rationale": "DunningPass pages through the whole open set every pass (workOpenCases runs until a short page), so ordering decides no bill's chance of being worked; it would matter only if a pass were capped, which it is not. Neither TMF (TMF678 defines no collection order or dunning) nor the repo design docs require oldest-first. A composite cursor would want an index on (overdue_at, bill_id), i.e. a migration, and #1248 and #1306 already add billing-invoicing migrations. Follow-up only if a per-pass cap is introduced: then order by overdue_at, bill_id with an index. Rejected: bounding the map by size (drops live counters arbitrarily). Side effect noted: a fresh overdue bill beyond the NewOverdue batch restarts its count."
     }
   ]
 }

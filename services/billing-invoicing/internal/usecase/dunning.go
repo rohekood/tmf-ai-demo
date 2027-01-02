@@ -30,7 +30,8 @@ func (s *Service) DunningPass(ctx context.Context) (int, error) {
 	now := s.now()
 	// The open cases come first, a page at a time, so a backlog is never loaded whole and a bill
 	// recorded as overdue by this pass is first worked by the next one.
-	moved, err := s.workOpenCases(ctx, now)
+	seen := map[string]struct{}{}
+	moved, err := s.workOpenCases(ctx, now, seen)
 	if err != nil {
 		return moved, err
 	}
@@ -39,6 +40,7 @@ func (s *Service) DunningPass(ctx context.Context) (int, error) {
 		return moved, err
 	}
 	for _, c := range fresh {
+		seen[c.BillID] = struct{}{}
 		c.OverdueAt = s.dunPolicy.OverdueAt(c.BillDate)
 		ok, err := s.dunningMove(ctx, c, func(ctx context.Context) (bool, domain.DunningEvent, error) {
 			ok, err := s.dun.StartDunning(ctx, c, now)
@@ -46,11 +48,27 @@ func (s *Service) DunningPass(ctx context.Context) (int, error) {
 		})
 		moved += s.count(ctx, c, ok, err)
 	}
+	s.forgetUnseen(seen)
 	return moved, nil
 }
 
-// workOpenCases plans and moves every open case, one page of dunPage at a time by bill id.
-func (s *Service) workOpenCases(ctx context.Context, now time.Time) (int, error) {
+// forgetUnseen drops the failure counts of the bills the pass did not see, so a bill that left the
+// open set (paid out of band, say) is not remembered for the life of the process. A bill that is
+// new overdue but beyond the batch of this pass also starts its count again; it is seen again soon.
+func (s *Service) forgetUnseen(seen map[string]struct{}) {
+	s.failMu.Lock()
+	defer s.failMu.Unlock()
+	for id := range s.failing {
+		if _, ok := seen[id]; !ok {
+			delete(s.failing, id)
+		}
+	}
+}
+
+// workOpenCases plans and moves every open case, one page of dunPage at a time by bill id, and
+// notes each bill in seen. The scan always runs to the end of the open set, so the order of the
+// pages (bill id, not overdue_at) decides nothing about which bills a pass works.
+func (s *Service) workOpenCases(ctx context.Context, now time.Time, seen map[string]struct{}) (int, error) {
 	moved, after := 0, ""
 	for {
 		page, err := s.dun.OpenCases(ctx, after, s.dunPage)
@@ -58,6 +76,7 @@ func (s *Service) workOpenCases(ctx context.Context, now time.Time) (int, error)
 			return moved, err
 		}
 		for _, c := range page {
+			seen[c.BillID] = struct{}{}
 			for _, step := range s.dunPolicy.Plan(c, now) {
 				ok, err := s.dunningMove(ctx, c, s.step(c, step, now))
 				moved += s.count(ctx, c, ok, err)
