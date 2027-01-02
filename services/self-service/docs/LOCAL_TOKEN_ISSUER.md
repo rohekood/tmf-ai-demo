@@ -74,8 +74,8 @@ curl -H "Authorization: Bearer $TOKEN" localhost:8080/api/customers
 `POST /token` also accepts the OAuth2 client-credentials form a calling service sends the issuer
 (`Content-Type: application/x-www-form-urlencoded`, `grant_type=client_credentials`, `client_id`, `scope`, `audience`):
 the token's `sub` is the `client_id`, with no roles. The BFF uses it to read Order Management as itself
-(`ORDER_MANAGEMENT_CLIENT_ID`, scope `order:read:any`, `order:cancel:any` to cancel a customer's own order and `order:create:any` to end a customer's own product) Product Inventory (`PRODUCT_INVENTORY_CLIENT_ID`, scope
-`product:read:any`) and Appointment (`APPOINTMENT_CLIENT_ID`, scopes `appointment:read:any`, `appointment:create:any` and `appointment:update:any`); Recommendation reads Product Inventory the same way, and Billing and Invoicing reads Rating (`RATING_CLIENT_ID`, scope `charge:read:any`). Any client id is accepted and no secret is needed.
+(`ORDER_MANAGEMENT_CLIENT_ID`, scope `order:read:any`, `order:cancel:any` to cancel a customer's own order and `order:create:any` to end a customer's own product), Product Inventory (`PRODUCT_INVENTORY_CLIENT_ID`, scope
+`product:read:any`), and Appointment (`APPOINTMENT_CLIENT_ID`, scopes `appointment:read:any`, `appointment:create:any` and `appointment:update:any`); Recommendation reads Product Inventory the same way, and Billing and Invoicing reads Rating (`RATING_CLIENT_ID`, scope `charge:read:any`). Any client id is accepted and no secret is needed.
 
 `POST /token` JSON body: `sub` (required), `email`, `customerId` (the customer id claim `https://tmf.rohekood.com/customer_id` that backend services scope a customer token by, `docs/architecture/API_AUTH.md`), `roles`, `scopes`, `audience`, `expires_in`
 (seconds; negative mints an already expired token, useful for rejection tests). Role and scope
