@@ -29,6 +29,12 @@
       "recorded_by": "task-worker",
       "decision": "Used umbrella 0.72.0 and customer-engagement 0.2.0. Render-failure cases are verified manually with helm template (fails without addr/from); no helm-unittest exists in the repo and the render tests live in scripts/check-helm-charts.sh, which this task may not edit.",
       "rationale": "Umbrella version reserved by the orchestrator. Adding a helm-unittest dependency or editing scripts/ was rejected as out of scope."
+    },
+    {
+      "timestamp": "2027-01-02T06:18:33Z",
+      "recorded_by": "orchestrator",
+      "decision": "Rebased on main (tmf-platform umbrella 0.67.1 after #1292 and later merges). Umbrella stays 0.72.0; customer-engagement stays 0.2.0 (main did not bump it). Chart.lock refreshed with the docs/KUBERNETES.md section 6 temp-copy recipe; scripts/check-helm-charts.sh and the default umbrella helm template render pass.",
+      "rationale": "Main's umbrella moved to 0.67.1, conflicting with the PR's Chart.yaml and Chart.lock; 0.72.0 is still this PR's reserved umbrella version, so only the lock needed regenerating."
     }
   ],
   "git": {
