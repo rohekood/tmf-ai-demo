@@ -37,5 +37,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Both items met as worded. Mutations: stopping workOpenCases after one page fails the guard test; keeping counts in forgetUnseen fails the restart test. Fake NewOverdue sort-by-bill-id only adds determinism (map order before). Usecase race tests, golangci-lint, gofmt, vet and 100% coverage gate for billing-invoicing pass locally. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T07:40:00Z",
+    "verdict": "merge",
+    "notes": "Skimmed diff (comment in dunning.go, fake sort/limit and two tests). Mutation (workOpenCases stops after one page) fails TestDunningPass_TheOpenCasesScanIsNotCappedPerPass, reverted. go test -race -p 1 -count=1 on billing-invoicing/internal/usecase ok; golangci-lint 0 issues; board validator clean; rebased onto origin/main."
   }
 }
