@@ -1,7 +1,7 @@
 {
   "title": "Backend writes and clears app_metadata.customer_id in the identity provider",
   "description": "Priority: P2. Follow-up of real-auth0-customer-id-claim. The Login Action identity/auth0/actions/customer-id-claim.js emits the customer id claim from app_metadata.customer_id, but nothing writes it yet, so a real Auth0 token still carries no claim. After provisioning (POST /api/v1/me/provision) the backend must write app_metadata.customer_id (the customer-management id) with the Auth0 Management API through a documented port (docs/interfaces/external/identity-provider.md s.2.2), and on erasure (evt.customer.deleted) remove it and set app_metadata.customer_erased (or delete the user). Never user_metadata. The M2M credential has update:users_app_metadata only and reaches the service through gitops/SOPS, never kubectl create. A mock adapter for tests and the dev stack; refuse to start with the mock in production like the other external ports. Once it lands the BFF can read orders with the customer's own token instead of its service credential (real-order-management-api-auth).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/self-service",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": false
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T08:13:24Z",
@@ -57,5 +56,12 @@
     "pr_number": 1372,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1372",
     "pushed_at": "2027-01-02T08:13:51Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T08:55:52Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1372",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "CI Go (services/self-service/bff) passed (race tests plus the 100 percent gate); golangci-lint, vet, gofmt, external doc citations and board validator clean. Security, rollout, gitops (nothing sets IDENTITY_PROVIDER) and contract reviewed with no blocking finding. Item 4 left unticked by the reviewer because it also covers 'failing tests first', which cannot be verified; the local gate hit container timeouts on a loaded host. Go (services/geo-address) failed in CI, untouched by this PR. Six non-blocking findings in real-auth0-customer-id-app-metadata-sync-followups."
   }
 }
