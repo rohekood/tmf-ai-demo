@@ -1,7 +1,7 @@
 {
   "title": "GDPR erasure: rating erases or anonymises a customer's data on evt.customer.deleted",
   "description": "Priority: P2. rating holds personal data (inventory: docs/architecture/PERSONAL_DATA.md, services section) but does not act on evt.customer.deleted, so an erased customer's data stays here for ever. Rated charges are the source of bill lines (D3). Evidence: docs/architecture/PERSONAL_DATA.md; contract: docs/architecture/PERSONAL_DATA.md section 4; event shapes: docs/interfaces/customer-erasure.json. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/rating",
   "skill": "service-architecture-review",
@@ -118,13 +118,11 @@
   "review": {
     "reviewed_at": "2027-01-01T23:48:26Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1091",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Re-review after rebase (head f6a8b4de). Decisions append-only vs pre-rebase ca684d23 (11 -> 12, first 11 identical, new one records umbrella 0.60.0); checklist identical; only stage changed. Go, migration, docs and script diff vs main identical to pre-rebase diff (per-file added/removed lines compared); only tmf-platform Chart.yaml (0.57.0 -> 0.60.0) and Chart.lock (rating 0.3.0, regenerated digest) differ, as intended; rating chart 0.3.0. scripts/check-helm-charts.sh OK. COVERAGE_MODULES=services/rating scripts/coverage-gate.sh go: 100.0% with tests passing locally. mergeStateStatus UNSTABLE (not DIRTY): CI jobs were still pending at review time, so confirm CI green before merge. Board validator clean. Follow-ups file unchanged (no new findings)."
+    "verdict": "needs_work",
+    "comments": [
+      "pr-decision: services/rating/internal/core/domain/domain.go:35 (ErrCustomerErased) is not gofmt-aligned with ErrAccountUnavailable in the same var block after the rebase; `gofmt -l services/rating` lists it, so the blocking go-format check fails. Run gofmt on the file."
+    ],
+    "notes": "Re-review after rebase (head f6a8b4de). Decisions append-only vs pre-rebase ca684d23 (11 -> 12, first 11 identical, new one records umbrella 0.60.0); checklist identical; only stage changed. Go, migration, docs and script diff vs main identical to pre-rebase diff (per-file added/removed lines compared); only tmf-platform Chart.yaml (0.57.0 -> 0.60.0) and Chart.lock (rating 0.3.0, regenerated digest) differ, as intended; rating chart 0.3.0. scripts/check-helm-charts.sh OK. COVERAGE_MODULES=services/rating scripts/coverage-gate.sh go: 100.0% with tests passing locally. mergeStateStatus UNSTABLE (not DIRTY): CI jobs were still pending at review time, so confirm CI green before merge. Board validator clean. Follow-ups file unchanged (no new findings). OVERRIDE by pr-decision 2027-01-02: accept withdrawn because the rebased tree fails the go-format check (domain.go:35). All other gates re-verified passing (race tests, 100% coverage, lint, helm check)."
   },
-  "pr_decision": {
-    "confirmed_at": "2027-01-01T23:53:30Z",
-    "verdict": "merge",
-    "notes": "Re-ran (TESTCONTAINERS_HOST_OVERRIDE, -race -p 1 -count=1): TestEraseCustomer_AnonymisesTheChargesRedactsTheAuditScrubsTheOutboxAndConfirms passes; mutation (charges UPDATE in erase.go made a no-op) makes it fail at erase_test.go:272, reverted. COVERAGE_MODULES=services/rating scripts/coverage-gate.sh go 100%; golangci-lint on services/rating 0 issues; scripts/check-helm-charts.sh OK; board validator clean. Umbrella 0.60.0, rating 0.3.0, Chart.lock rating 0.3.0. Decisions append-only (12, first 11 identical to ca684d23). All six checklist items met as worded; audit user_name pseudonymised to tombstone (migration 000006), charges anonymised and kept, retention in follow-up real-gdpr-rating-charge-retention. CI not waited on."
-  }
+  "stage": "needs_work"
 }
