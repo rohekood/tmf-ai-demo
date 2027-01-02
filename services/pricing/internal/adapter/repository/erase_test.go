@@ -535,6 +535,7 @@ func TestMigrations000009And000010_DownThenUpRoundTrip(t *testing.T) {
 	m, err := migrate.New("file://../../../internal/infrastructure/postgres/migrations", testDBURL())
 	require.NoError(t, err)
 	t.Cleanup(func() { _, _ = m.Close() })
+	require.NoError(t, m.Migrate(11), "past the audit lookup indexes (000012 to 000017), which this round trip does not cover")
 	require.NoError(t, m.Steps(-3), "000011, 000010 and 000009 down")
 	t.Cleanup(func() { _ = m.Up() })
 	db := openGorm(t, testDBURL())
