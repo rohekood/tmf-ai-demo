@@ -26,7 +26,7 @@ either way.
 
 Delivers one message to its receiver.
 
-Request (`domain.Message`, `services/customer-engagement/internal/core/domain/domain.go:304-320`):
+Request (`domain.Message`, `services/customer-engagement/internal/core/domain/domain.go:320-338`):
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -34,7 +34,7 @@ Request (`domain.Message`, `services/customer-engagement/internal/core/domain/do
 | Type | string | `orderCreated`, `orderCompleted`, `orderHeld`, `orderCancelled`, `orderRejected`, `billIssued` (`domain.go:261-269`) |
 | ChannelType | string | the channel the service was configured with: `log` or `email` (`domain.ChannelLog`, `domain.ChannelEmail`; set by `deliver`, shown to clients as `messageType`) |
 | Subject | string | short subject |
-| Content | string | plain-text body, for example `Your order <id> is completed.` (`domain.go:331-342`), or for a bill `Your bill <billId> for 2026-12 is ready. Total 349.78 EUR, amount due 217.80 EUR. Bill date 2026-12-25T10:00:00Z.` (`NewBillMessage`, `domain.go:395-400`) |
+| Content | string | plain-text body, for example `Your order <id> is completed.` (`domain.go:349-360`), or for a bill `Your bill <billId> for 2026-12 is ready. Total 349.78 EUR, amount due 217.80 EUR. Bill date 2026-12-25T10:00:00Z.` (`NewBillMessage`, `domain.go:413-418`) |
 | CustomerID | string | opaque customer id, at most 128 characters; **the only receiver the message holds** |
 | OrderID | string (UUID) | the order; empty for a bill message |
 | BillID | string (UUID) | the bill (the customer's reference, also in the content); empty for an order message. Exactly one of OrderID and BillID is set |

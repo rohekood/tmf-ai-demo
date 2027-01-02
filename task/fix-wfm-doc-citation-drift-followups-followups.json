@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from fix-wfm-doc-citation-drift-followups review",
+  "description": "Non-blocking findings from the review of PR #1077 (parent task fix-wfm-doc-citation-drift-followups).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "docs/interfaces/external",
+  "depends_on": [
+    "fix-wfm-doc-citation-drift-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Add a --self-test case to scripts/check-external-doc-citations.sh for a citation wrapped across a line break (`Sym`, newline, path:line), passing and failing; the join (tr) has no regression test today. (Delivered in PR #1077 rework: wrapped-symbol-match and wrapped-symbol-drifted cases.)",
+      "done": true
+    },
+    {
+      "step": "Symbol check looks only at the first cited line; for a range citation (path:10-20) decide whether the symbol may appear anywhere in the range, and cover it in --self-test. Also remove the duplicated `line=\"$(sed -n \"${start}p\" ...)\"` read before the symbol check.",
+      "done": false
+    }
+  ]
+}

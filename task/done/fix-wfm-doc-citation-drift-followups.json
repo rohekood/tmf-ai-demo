@@ -1,0 +1,86 @@
+{
+  "title": "Follow-ups from fix-wfm-doc-citation-drift review",
+  "description": "Non-blocking findings from the review of PR #1064 (parent task fix-wfm-doc-citation-drift): line-number citations keep breaking main, and one unchanged wfm.md citation already points at the wrong line.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "docs/interfaces/external",
+  "depends_on": [
+    "fix-wfm-doc-citation-drift"
+  ],
+  "checklist": [
+    {
+      "step": "Make external interface doc citations robust to code edits: cite by symbol (file plus function or type name) and have scripts/check-external-doc-citations.sh resolve the symbol, or make it verify that the cited line holds the named symbol. Today a code edit in #1046 shifted lines and broke main's Scripts job; line-only citations will drift again.",
+      "done": true
+    },
+    {
+      "step": "Fix the unchanged wfm.md citation of DispatchRequest at services/appointment/internal/core/ports/ports.go:104: that line is now PublishAppointmentReassigned and the type is declared at line 110. The checker passes because the line is not a brace line, so it does not catch meaning drift.",
+      "done": true
+    },
+    {
+      "step": "wfm.md cites services/appointment/internal/adapter/handler/handler.go:381 as the handler (ChangeWorkOrderState); the function there is patchWorkOrder. Correct the label so the prose names the real handler.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T12:35:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Checker verifies a 'Symbol, path:line' citation holds the symbol on its first line; citations not written that way keep the line-only check. Also fixed the drifted payment-gateway.md and wfm.md citations the new check exposed; credit-bureau.md (two drifted citations: credit-check credit.go:267 NormalizeCurrency -> 288, pocv credit.go:115 OperatorReviewLogMessage -> 112) left untouched because PR #1062 owns that file.",
+      "rationale": "Rejected a new path#Symbol syntax that resolves by grep: it would rewrite ~40 citations and make the reader lose line numbers, while verifying the symbol on the cited line catches the same drift with the existing format. Until the two credit-bureau.md lines are fixed (after #1062 merges) the checker reports 2 bad citations, so merge this PR after that one-line fix or apply the fix in the same merge train."
+    },
+    {
+      "timestamp": "2027-01-01T12:59:26Z",
+      "recorded_by": "task-worker",
+      "decision": "Merged origin/main (includes #1062) and fixed the citations the stricter checker reported: credit-bureau.md NormalizeCurrency credit.go:267 -> 288, OperatorReviewLogMessage pocv credit.go:115 -> 112, and gis.md zipPattern address.go:20 -> 21 (drifted on main). Checker now ok (254 citations), --self-test ok.",
+      "rationale": "Each line was verified against the current file. Rejected loosening the checker; the citations were simply stale."
+    },
+    {
+      "timestamp": "2027-01-01T13:03:34Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework round 1: symbol-partial-word now uses `unc` (true mid-word substring of `func`) plus a `fun` end-boundary case; added wrapped-citation self-tests (correct symbol passes, wrong symbol after a line break fails) and ticked the wrapped-line item of the followups task.",
+      "rationale": "Mutations proved both: removing the leading/trailing boundary makes --self-test fail (partial-word, partial-word-end), replacing `tr '\\n' ' '` with cat makes wrapped-symbol-drifted fail. The prior `Fun` case was vacuous (case-sensitive, never in the line). A wrapped citation that passes only with the join is impossible to build since without the join the bare path still matches; the wrong-symbol case is the discriminating one. Rejected: wrapping a path mid-token, which the join cannot repair either."
+    },
+    {
+      "timestamp": "2027-01-01T14:14:24Z",
+      "recorded_by": "task-worker",
+      "decision": "CI fix after acceptance: added a file-level \"# shellcheck disable=SC2016\" (with reason comment) to scripts/check-external-doc-citations.sh for the Scripts job.",
+      "rationale": "SC2016 flagged the literal backticks in single quotes in the self-test expect/wrapped lines and the grep -oE pattern; they are intentional Markdown code-span literals. One directive covers both, matching the repo style of targeted disables with reasons; rejected rewriting the strings with escapes, which would obscure the self-tests. Self-tests unchanged. The earlier pr_decision head 2b242248 is stale after this commit."
+    },
+    {
+      "timestamp": "2027-01-01T16:21:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-pointed three wfm.md citations after rebasing on main: workforce.go:51 -> :86 (readWorkforceConfig) and main.go:190 -> :191 (usecase.New).",
+      "rationale": "CI Scripts failed at head 155b73ed because main #1080 (WithLocalCrew wiring) shifted lines in services/appointment/cmd/server, so the checker correctly reported 4 bad citations. Fixed the citations, not the checker; rejected loosening the check. The earlier pr_decision (head 723ae40f) is removed because the branch changed; a fresh review is needed."
+    },
+    {
+      "timestamp": "2027-01-01T23:37:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Rebased on latest main and resolved the wfm.md conflict by taking main's main.go:195 (from #1158); re-pointed workforce.go:86 -> :87 (readWorkforceConfig) at its three places.",
+      "rationale": "Rejected keeping :191 (stale after #1158). scripts/check-external-doc-citations.sh now passes (254 citations), shellcheck -x clean, board validator clean."
+    },
+    {
+      "timestamp": "2027-01-02T10:28:53Z",
+      "recorded_by": "task-worker",
+      "decision": "Rebased #1077 onto latest main as one squashed commit (old head a2bc18f8). scripts/check-external-doc-citations.sh conflicted with main's #1142 guard (unparsed-shape check, `Identifier` (`file:N-M`) in-range check, --files mode). Merged both: kept all of main's checks and self-tests, added this PR's `Name`, file:N first-line symbol check and the joined-doc (wrapped citation) extraction, with one file-level SC2016 disable instead of per-line ones. The stricter joined-doc reading found real drift on main, fixed here: credit-bureau.md Scored credit.go:247 -> :267; notification-channel.md domain.go Message 304-320 -> 320-338, NewMessage 331-342 -> 349-360, NewBillMessage 395-400 -> 413-418 (moved by #1275).",
+      "rationale": "Replaying 19 commits would have re-conflicted the script at each of its 7 edits; the net diff is small. The checker passes (249 citations), its self-test passes, bash -n clean (shellcheck not installed in this container), board validator clean."
+    }
+  ],
+  "git": {
+    "branch": "task/fix-wfm-doc-citation-drift-followups",
+    "pr_number": 1077,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1077",
+    "pushed_at": "2027-01-01T12:37:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T23:38:35Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1077",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Head 4620e95e, merges cleanly with origin/main. check-external-doc-citations.sh ok (254 citations), --self-test ok, shellcheck v0.12.0 -x clean, validate_tasks clean. Cited lines opened: main.go:195 usecase.New, workforce.go:87 readWorkforceConfig, handler.go:381 patchWorkOrder, scheduling.go:294 cancelDispatch, ports.go:110 DispatchRequest. All 3 checklist items done as worded; no MOVED items; no other task's checklist edited; decisions append-only. Non-blocking range-citation/duplicate-read finding tracked in the followups task. No Go module touched; GitHub CI still queued at review time."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T23:39:43Z",
+    "verdict": "merge",
+    "notes": "Head a91281d6 (only task JSON differs from reviewed 4620e95e). Re-ran check-external-doc-citations.sh ok (254), --self-test ok, shellcheck clean (koalaman image, stdin; local binary absent), validate_tasks clean, branch contains origin/main. Opened ports.go:110 DispatchRequest, handler.go:381 patchWorkOrder, workforce.go:87 readWorkforceConfig, main.go:195 usecase.New: all match. Mutation ports.go:110->111 in wfm.md made checker fail (1 bad citation), reverted. 3 checklist items met as worded; decisions append-only with real timestamps, reviewed_at precedes confirmed_at."
+  }
+}
