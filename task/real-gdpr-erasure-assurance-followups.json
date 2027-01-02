@@ -35,6 +35,10 @@
     {
       "step": "Add a test that fails if the assurance chart/compose set ASSURANCE_ERASURE_QUEUE to a queue that is not in scripts/rabbitmq/definitions.json (the service test pins the definitions and the consumer, not the chart value; a chart typo would stop the service at start because queues are declared passively)",
       "done": false
+    },
+    {
+      "step": "Make the lock_timeout prefix of the function-only migrations consistent: assurance 000009 (up and down) carry SET LOCAL lock_timeout although MIGRATIONS.md s.3 exempts CREATE OR REPLACE FUNCTION/DROP FUNCTION files and the appointment siblings (000008 audit_redact_subject) are bare for the down; harmless, but pick one convention across services (prefix or bare) and pin it in the migration lint if there is one",
+      "done": false
     }
   ]
 }

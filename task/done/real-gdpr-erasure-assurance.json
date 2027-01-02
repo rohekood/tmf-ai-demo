@@ -1,7 +1,7 @@
 {
   "title": "GDPR erasure: assurance erases or anonymises a customer's data on evt.customer.deleted",
   "description": "Priority: P2. assurance holds personal data (inventory: docs/architecture/PERSONAL_DATA.md, services section) but does not act on evt.customer.deleted, so an erased customer's data stays here for ever. Manual tickets carry free text an operator typed, which can name the person. Evidence: docs/architecture/PERSONAL_DATA.md; contract: docs/architecture/PERSONAL_DATA.md section 4; event shapes: docs/interfaces/customer-erasure.json. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/assurance",
   "skill": "service-architecture-review",
@@ -35,7 +35,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T05:37:29Z",
@@ -85,5 +84,12 @@
     "pr_number": 1329,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1329",
     "pushed_at": "2027-01-02T05:38:02Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T05:45:40Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1329",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full review: tests -race -p 1 all green with containers; coverage gate services/assurance 100%; golangci-lint 0 issues, gofmt/vet clean; board validator clean; check-rabbitmq-gitops-sync passes. Mutations (skip audit redaction, skip outbox scrub, FOR UPDATE->FOR SHARE) each fail repository tests. Go CI job absent on the PR (only CodeQL pending), verified locally instead. One non-blocking item tracked in real-gdpr-erasure-assurance-followups."
   }
 }
