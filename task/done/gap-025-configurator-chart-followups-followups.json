@@ -65,6 +65,12 @@
       "recorded_by": "task-worker",
       "decision": "Re-bumped the tmf-platform umbrella after rebasing onto main (main at 0.58.1): kept 0.58.4 (shopping-cart 0.7.1) and regenerated Chart.lock with helm dependency update, which also picked up a subchart already at 0.3.1 on main.",
       "rationale": "Conflicts in Chart.yaml and Chart.lock were mechanical; took the PR's umbrella version since it is above main's. Rejected 0.70.0 because main is below 0.58.4."
+    },
+    {
+      "timestamp": "2027-01-02T05:01:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-bumped umbrella after rebase onto main 0.58.5 (#1281): 0.58.4 -> 0.58.9; Chart.lock regenerated (shopping-cart 0.7.1).",
+      "rationale": "Mechanical rebase; main moved the umbrella to 0.58.5, so the PR takes its assigned next version 0.58.9."
     }
   ],
   "git": {
