@@ -1,7 +1,7 @@
 {
   "title": "PERSONAL_DATA.md: record credit-check's actor pseudonymisation and ledger outcome",
   "description": "Split out of real-gdpr-erasure-credit-check-followups (PERSONAL_DATA.md is a shared doc the worker of that task may not edit). credit-check now adopts the audit actor pseudonymisation (owner decision 2026-12-29, migration 000011) and keeps the first erase outcome in the tombstone ledger (migration 000012).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "docs",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T06:17:51Z",
@@ -35,5 +34,12 @@
     "pr_number": 1341,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1341",
     "pushed_at": "2027-01-02T06:18:12Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T06:19:10Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1341",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs only. Checked against origin/main: migration 000011 (PseudonymiseActor) and TestErase_PseudonymisesTheCustomersOwnActorName exist; 000012 adds nullable erased_customers.outcome with CHECK (erased, retained, nothing_found) and erase.go keeps the first outcome on redelivery, NULL rows derive from the run; 000013-000016 are the audit redact index migrations (000015 on user_name); product-inventory erased_customers has no outcome column and usecase/product.go derives it from the run. Only erase/retention (actAsSystem) and exemptions set app.current_user, so event writes record session_user: the worker's decision to document that is right. Checklist item 1 is accepted as met by documenting the actual behaviour (its purpose is replacing the 'not adopted' claim); the missing system actor for event writes and the still-wrong 'consumes today: no' cell for product-inventory in section 5 are tracked in real-gdpr-erasure-credit-check-personal-data-doc-followups. scripts/check-external-doc-citations.sh ok (248); board validator clean. Only CodeQL checks run on this docs-only PR (pending at review time)."
   }
 }
