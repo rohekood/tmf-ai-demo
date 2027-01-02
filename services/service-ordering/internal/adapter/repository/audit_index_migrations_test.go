@@ -15,11 +15,11 @@ import (
 	"tmf/services/service-ordering/internal/adapter/repository"
 )
 
-// The audit lookup migrations: five CREATE INDEX CONCURRENTLY files (000013 to 000017), then the
-// function migration that uses them (000018). 000012 belongs to another change (the installation gate).
+// The audit lookup migrations: five CREATE INDEX CONCURRENTLY files (000012 to 000016), then the
+// function migration that uses them (000017).
 const (
-	auditIndexBase     = 13
-	auditIndexFunction = 18
+	auditIndexBase     = 12
+	auditIndexFunction = 17
 	beforeAuditIndexes = 11
 )
 

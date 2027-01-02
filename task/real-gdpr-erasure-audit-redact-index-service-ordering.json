@@ -22,7 +22,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "questions": [],
   "decisions": [
     {
@@ -42,6 +42,12 @@
       "recorded_by": "pr-reviewer",
       "decision": "The 000012 gap left for open PR #1269 is rejected: #1333 renumbers to 000012-000017. Each PR takes the next number after main; whichever merges second renumbers on rebase (#1269 would become 000018 if #1333 merges first).",
       "rationale": "docs/architecture/MIGRATIONS.md s.1 and s.2: the database stores the last applied version and a migration below it is never applied, silently. A gap meant to be filled later is therefore a skipped migration once #1333 is deployed. This supersedes the earlier decision's numbering (append-only; earlier entry left as is)."
+    },
+    {
+      "timestamp": "2027-01-02T05:46:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Renumbered: index migrations 000012-000016 and function re-render 000017 (up and down files git mv'd; test constants and ARCHITECTURE.md updated; migrate_test steps stay -17/-15). If #1269 (gap-025-installation-gates-service-order, 000012_installation_gate) merges after this PR it must renumber to the next free number (000018). Its task is not edited here.",
+      "rationale": "Reviewer finding: a gap at 000012 is skipped silently once a database is at a higher version (MIGRATIONS.md s.1, s.2). Rejected keeping the gap for #1269 because merge order is not controlled. Steps: total migrations stay 17 and the -15 step still lands on migration 2, so counts are unchanged."
     }
   ],
   "git": {
