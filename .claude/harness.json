@@ -86,6 +86,11 @@
       "name": "dockerfile-go-version",
       "run": "scripts/check-dockerfile-go-version.sh && scripts/check-dockerfile-go-version.test.sh",
       "blocking": true
+    },
+    {
+      "name": "modules-standalone",
+      "run": "scripts/check-modules-standalone.sh",
+      "blocking": true
     }
   ],
   "coverage": {

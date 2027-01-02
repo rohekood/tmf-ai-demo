@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from ci-modules-standalone-guard review",
+  "description": "Non-blocking findings from the review of ci-modules-standalone-guard (PR https://github.com/rohekood/tmf-ai-demo/pull/1265).",
+  "status": "open",
+  "milestone": "M2",
+  "area": ".github/workflows/, .claude/harness.json",
+  "depends_on": [
+    "ci-modules-standalone-guard"
+  ],
+  "checklist": [
+    {
+      "step": "scripts/check-modules-standalone.sh takes about 47s as a blocking harness check run by every agent; decide whether to speed it up (e.g. skip unchanged modules) or document the runtime in harness.json/CLAUDE.md",
+      "done": false
+    },
+    {
+      "step": "Decision on ci-modules-standalone-guard cites scripts/ci-module-inputs.txt for pkg/ coverage, but the rule is the ^(pkg|scripts)/ regex in scripts/ci-changed-modules.sh; record a correcting decision (decisions are append-only)",
+      "done": false
+    },
+    {
+      "step": "Confirm the 'Go modules build standalone' job runs (not skipped) and passes on the first merged PR that touches a Go module; link the run.",
+      "done": false
+    }
+  ]
+}
