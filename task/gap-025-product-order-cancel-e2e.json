@@ -52,5 +52,11 @@
       "rationale": "Records checklist item 3."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-product-order-cancel-e2e",
+    "pr_number": 1285,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1285",
+    "pushed_at": "2027-01-02T01:17:08Z"
+  }
 }

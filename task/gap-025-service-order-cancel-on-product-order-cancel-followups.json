@@ -29,7 +29,7 @@
     {
       "timestamp": "2027-01-02T01:16:35Z",
       "recorded_by": "task-worker",
-      "decision": "Task gap-025-product-order-cancel-e2e (PR to be linked on the board by its number) delivers the e2e cases for its e2e item ('tests/e2e was not run in the review and has no case for the new queue; add the cancel path ...') as Test23 (cancel a completed product order: service order cancelled, pools released) and Test24 (cancel before decomposition: the later create is stored cancelled, nothing allocated), and proves the first item ('A product order cancel that reaches Service Ordering BEFORE the service order exists is a lost cancel ...') is fixed end to end. Its checklist is left for its owner to tick.",
+      "decision": "Task gap-025-product-order-cancel-e2e (PR #1285, https://github.com/rohekood/tmf-ai-demo/pull/1285) delivers the e2e cases for its e2e item ('tests/e2e was not run in the review and has no case for the new queue; add the cancel path ...') as Test23 (cancel a completed product order: service order cancelled, pools released) and Test24 (cancel before decomposition: the later create is stored cancelled, nothing allocated), and proves the first item ('A product order cancel that reaches Service Ordering BEFORE the service order exists is a lost cancel ...') is fixed end to end. Its checklist is left for its owner to tick.",
       "rationale": "A task does not edit another task's checklist."
     }
   ]
