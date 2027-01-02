@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-023-vat-rate-overrides-followups-ui-line-tax-followups review",
   "description": "Non-blocking findings from the review of gap-023-vat-rate-overrides-followups-ui-line-tax-followups (PR #1344, https://github.com/rohekood/tmf-ai-demo/pull/1344).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/self-service",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T07:56:44Z",
@@ -27,5 +26,12 @@
     "pr_number": 1367,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1367",
     "pushed_at": "2027-01-02T07:57:03Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T07:59:50Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1367",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Smoke-only change. SMOKE_ONLY=checkout-malformed passed 4 times (3 plain, 1 with 4 busy loops at load ~30); mutation (expect 4 radios) made the run fail with 'test card group does not hold the three test cards', so the message still fires for a wrong count; an absent group or third radio still fails by waitFor timeout (30s). ui coverage gate 100%, yarn lint rc 0. Total worst case 65s only on failure. Caveat: original 10s wait on nth(2) already guaranteed >=3 radios, so the true cause of the flake is unproven; tracked in follow-ups. CI jobs (only CodeQL Analyze visible) were still pending."
   }
 }
