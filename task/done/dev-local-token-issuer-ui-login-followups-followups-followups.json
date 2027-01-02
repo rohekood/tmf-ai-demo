@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from dev-local-token-issuer-ui-login-followups-followups review",
   "description": "Non-blocking findings from the review of task dev-local-token-issuer-ui-login-followups-followups (PR #438, https://github.com/rohekood/tmf-ai-demo/pull/438).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/self-service/bff/internal/devissuer, scripts/",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T00:10:06Z",
@@ -37,5 +36,12 @@
     "pr_number": 1267,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1267",
     "pushed_at": "2027-01-02T00:10:24Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T02:57:24Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1267",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "CI green at 652801ec (Go modules build standalone, Scripts, Workflow lint, all Go matrix). Self-test 5/5, shellcheck clean, real script passes and restores go.work.sum (also on SIGINT), mutation (skip cmp) fails the stale cases, actionlint clean, rebase vs main conflict-free, board validated. Non-blocking findings in the followups task."
   }
 }

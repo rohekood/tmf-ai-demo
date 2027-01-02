@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from dev-local-token-issuer-ui-login-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of task dev-local-token-issuer-ui-login-followups-followups-followups (PR #1267, https://github.com/rohekood/tmf-ai-demo/pull/1267).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "scripts/, .github/workflows/ci.yml",
+  "depends_on": [
+    "dev-local-token-issuer-ui-login-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "The CI step 'Check go.work.sum is up to date' runs workspace-mode build/vet inside the job named 'Go modules build standalone', which the name no longer describes and which adds 1-2m to that job. Move it to its own job (parallel) or rename the job; ci.yml is a humanMergePath.",
+      "done": false
+    },
+    {
+      "step": "scripts/check-go-work-sum.sh only prints a manual refresh hint ('go vet ./...' in every module). Consider a --fix mode (or a documented one-liner) that runs the vet loop and leaves the refreshed go.work.sum in place, so PR authors can fix a stale file in one command.",
+      "done": false
+    }
+  ]
+}
