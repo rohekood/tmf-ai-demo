@@ -19,6 +19,12 @@
       "recorded_by": "task-worker",
       "decision": "Comment-only change: service-ordering chart 0.1.0 -> 0.1.1 and umbrella 0.57.0 -> 0.57.1 (patch), Chart.lock refreshed from a temp copy. scripts/rabbitmq/definitions.json untouched (queue already provisioned by the parent task).",
       "rationale": "No values or templates change, so a minor bump is not warranted; KUBERNETES.md section 6 still requires the chart and umbrella bump. Rejected a minor bump as needless churn. The umbrella is above the 0.51.0 the item asked for."
+    },
+    {
+      "timestamp": "2027-01-02T01:55:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-bumped tmf-platform umbrella to 0.58.2 after rebase onto main (0.58.0).",
+      "rationale": "Assigned version in the rebase batch; Chart.lock regenerated from a temp copy. service-ordering stays 0.1.1 (main is 0.1.0)."
     }
   ],
   "git": {
