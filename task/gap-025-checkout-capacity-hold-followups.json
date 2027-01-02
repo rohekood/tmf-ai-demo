@@ -46,6 +46,12 @@
       "recorded_by": "task-worker",
       "decision": "Item 2 is handed off to the new task raise-gitops-resource-checkout-sync-items on this board, replacing the earlier target tmf-gitops task/enable-resource-allocation.json.",
       "rationale": "Review found the tmf-gitops task does not carry the item verbatim (no step about check-rabbitmq-gitops-sync.sh not flagging q.resource.checkout) and it lives on another repository's board that this worker may not edit. The new task carries the original text verbatim, unticked, and depends on this task. Rejected: extending raise-gitops-resource-allocation-chart-items (another task's checklist, and its RabbitMQ step covers q.resource.allocation only)."
+    },
+    {
+      "timestamp": "2027-01-02T01:09:00Z",
+      "recorded_by": "task-worker",
+      "decision": "On rebase, re-bumped the umbrella to 0.57.5 (patch, same step kind as before) instead of 0.56.1.",
+      "rationale": "Main is at 0.57.0 and open PRs claim 0.57.1 to 0.57.4 and 0.58.0 to 0.63.0; 0.57.5 is the next patch version nobody holds. Rejected 0.56.1 (now below main) and a minor bump (the change is still documentation only). Supersedes the version number in the earlier decision."
     }
   ],
   "git": {
