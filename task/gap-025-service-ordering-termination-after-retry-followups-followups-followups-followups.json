@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T07:29:44Z",
@@ -21,5 +21,11 @@
       "decision": "Force the overlap with a repository wrapper holding both callers at two gates: after both read the failed order (before the advisory lock) and after both listed the product order's orders (the live-order check, before the create); the second gate has a 1s timeout. Dropped the 5x repeat loop. Mutation (commenting out LockExternalID in RetryFailedOrder), go test -race -count=20: 20 of 20 runs failed (2 retries instead of 1), previously 83-87% of runs; restored code: 20 of 20 passed.",
       "rationale": "Rejected holding the advisory lock from the test (would not prove the service takes it) and a single gate after FindOrder (the first caller may commit before the second checks for a live order, so the overlap is still a race). With the lock the second caller is blocked and cannot reach the second gate, so the timeout releases the first; cost about 1s per run. Test-only change."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-service-ordering-termination-after-retry-followups-followups-followups-followups",
+    "pr_number": 1359,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1359",
+    "pushed_at": "2027-01-02T07:30:09Z"
+  }
 }
