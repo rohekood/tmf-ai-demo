@@ -1,14 +1,17 @@
 {
   "title": "Follow-ups from bff-rabbitmq-debug-consumer-test-race-followups review",
   "description": "Non-blocking findings from the review of PR #1263 (task bff-rabbitmq-debug-consumer-test-race-followups).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/self-service/bff",
-  "depends_on": ["bff-rabbitmq-debug-consumer-test-race-followups"],
+  "depends_on": [
+    "bff-rabbitmq-debug-consumer-test-race-followups"
+  ],
   "checklist": [
     {
       "step": "The context note that PR #1263 appended to the DESCRIPTION of bff-payment-method-refusal-echo-test-flake-followups-followups claims the PRECONDITION_FAILED on -count>1 only appears when the three broker fanout tests run after the other fanout tests. Review on 2027-01-02 confirmed each passes alone at -count=2, but running all TestFanoutConsumer_ tests at -count=2 did NOT reproduce it. When that task's owner does the exchange-hygiene work, confirm the actual trigger (perhaps a specific other test or the full package run) and correct the note via a decision on that task, not by editing its checklist. Other tasks' descriptions should get clarifications as appended decisions from now on.",
-      "done": false
+      "done": true
     }
-  ]
+  ],
+  "stage": "implementing"
 }
