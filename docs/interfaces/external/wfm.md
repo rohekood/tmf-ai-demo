@@ -220,7 +220,7 @@ The platform needs, and recommends as the contract of an adapter:
   in `Book`, `Cancel`, `moveTo` and `AssignTechnician`) runs under a context with a deadline,
   5 seconds by default (`DefaultWorkforceTimeout`, `services/appointment/internal/usecase/scheduling.go:61`),
   set with `APPOINTMENT_WFM_TIMEOUT` (a positive Go duration such as `3s`; anything else stops the
-  start, `readWorkforceConfig`, `services/appointment/cmd/server/workforce.go:51`). A call
+  start, `readWorkforceConfig`, `services/appointment/cmd/server/workforce.go:93`). A call
   still running at the deadline is cut off and the write fails as `domain.ErrWorkforceUnavailable`
   (503, `workforceUnavailable`), whatever error the adapter returned for its cancelled context: the
   transaction rolls back, so no appointment, work order, status change or event is kept and the
@@ -305,12 +305,12 @@ A provider adapter that stores the ids longer than that must offer an erase oper
 
 `APPOINTMENT_WFM_PROVIDER` names the adapter. Unset or `standin` it is the stand-in, the only
 adapter there is; any other value stops the start (`readWorkforceConfig`,
-`services/appointment/cmd/server/workforce.go:51`). With `APP_ENV=production` (or `prod`) the stand-in is
+`services/appointment/cmd/server/workforce.go:93`). With `APP_ENV=production` (or `prod`) the stand-in is
 refused too, unless `APPOINTMENT_WFM_ALLOW_STANDIN=true` says it is meant (a pilot on a crew kept
 in the table), and then a warning is logged at every start. The choice is read and checked before
-the database or the broker is opened (`readWorkforceConfig`, `services/appointment/cmd/server/workforce.go:51`). A real adapter
+the database or the broker is opened (`readWorkforceConfig`, `services/appointment/cmd/server/workforce.go:93`). A real adapter
 is one more case in `readWorkforceConfig` and one more constructor next to `standin.New`
-(`New`, `services/appointment/cmd/server/main.go:195`).
+(`defaultProviders`, `services/appointment/cmd/server/workforce.go:39`).
 
 Two settings exist for the stand-in only: `APPOINTMENT_STANDIN_SEED_CREW=true` loads the fixture
 crew (`DefaultCrew`, `services/appointment/internal/adapter/workforce/standin/standin.go:44`) into an empty crew table,

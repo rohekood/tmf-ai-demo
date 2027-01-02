@@ -19,6 +19,12 @@
       "recorded_by": "task-worker",
       "decision": "Replaced the mutable package-level workforceAdapters map with providerTable, built fresh by defaultProviders() and passed explicitly to readWorkforceConfig and a new runWith(ctx, getEnv, providers); run(ctx, getEnv) stays as the wrapper main calls. main.go and main_test.go (startRunProviders helper) got the minimal edits needed for this, beyond workforce.go.",
       "rationale": "The checklist item offers an explicit table passed into readWorkforceConfig/run. Rejected keeping a global with a registration seam (tests mutate global state) and changing run's signature (every existing test calls run(ctx, getEnv))."
+    },
+    {
+      "timestamp": "2027-01-02T06:02:15Z",
+      "recorded_by": "task-worker",
+      "decision": "After rebasing onto main (#1308 moved services/appointment), re-pointed the stale citations in docs/interfaces/external/wfm.md: readWorkforceConfig workforce.go:51 -> :93 (three places), and the constructor next to standin.New main.go:195 -> defaultProviders at workforce.go:39.",
+      "rationale": "scripts/check-external-doc-citations.sh failed with 4 bad citations. Line 39 (defaultProviders, where standin.New is registered) matches the sentence better than usecase.New at main.go:200, which was rejected. Checker now clean (248 citations); appointment tests with -race -p 1 pass and the coverage gate prints 100%."
     }
   ],
   "git": {
