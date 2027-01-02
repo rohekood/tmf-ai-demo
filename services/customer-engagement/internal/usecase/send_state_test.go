@@ -45,21 +45,21 @@ func (r traceRepo) ClaimMessage(ctx context.Context, id string, at time.Time) er
 	r.t.add("claim")
 	return r.fakeRepo.ClaimMessage(ctx, id, at)
 }
-func (r traceRepo) MarkMessageSent(ctx context.Context, id string, at time.Time) error {
+func (r traceRepo) MarkMessageSent(ctx context.Context, id string, at, c time.Time) error {
 	r.t.add("mark")
-	return r.fakeRepo.MarkMessageSent(ctx, id, at)
+	return r.fakeRepo.MarkMessageSent(ctx, id, at, c)
 }
-func (r traceRepo) RecordSendFailure(ctx context.Context, id string, c int) (string, error) {
+func (r traceRepo) RecordSendFailure(ctx context.Context, id string, at time.Time, c int) (string, error) {
 	r.t.add("fail")
-	return r.fakeRepo.RecordSendFailure(ctx, id, c)
+	return r.fakeRepo.RecordSendFailure(ctx, id, at, c)
 }
-func (r traceRepo) CompleteResend(ctx context.Context, id string, at time.Time) error {
+func (r traceRepo) CompleteResend(ctx context.Context, id string, at, c time.Time) error {
 	r.t.add("complete")
-	return r.fakeRepo.CompleteResend(ctx, id, at)
+	return r.fakeRepo.CompleteResend(ctx, id, at, c)
 }
-func (r traceRepo) FailResend(ctx context.Context, id string) error {
+func (r traceRepo) FailResend(ctx context.Context, id string, c time.Time) error {
 	r.t.add("failResend")
-	return r.fakeRepo.FailResend(ctx, id)
+	return r.fakeRepo.FailResend(ctx, id, c)
 }
 
 // spyChannel notes when it is called, whether a transaction was open and what state the stored
@@ -260,4 +260,44 @@ func TestResend_TheOutcomeIsRecordedEvenWhenTheRequestIsCancelledDuringTheSend(t
 
 	require.NoError(t, err)
 	assert.Equal(t, domain.StateCompleted, repo.messages[0].State)
+}
+
+// takeOver is an operator's resend taking the claim over while the first sender is frozen in its
+// send: the claim is replaced by a later one, as Resend does for a claim older than StaleClaim.
+func takeOver(repo *fakeRepo) func() {
+	return func() {
+		later := now.Add(domain.StaleClaim + time.Minute)
+		repo.messages[0].State, repo.messages[0].ClaimedAt = domain.StateInProgress, &later
+	}
+}
+
+func TestDeliver_ALateSettleAfterATakeoverChangesNothing(t *testing.T) {
+	for _, sendErr := range []error{nil, errors.New("down")} {
+		s, repo, ch, _ := tracedService()
+		logs := captureLog(t)
+		ch.err, ch.onSend = sendErr, takeOver(repo)
+
+		require.NoError(t, s.OrderCreated(context.Background(), event("")), "the event is done: the takeover settles it")
+
+		m := repo.messages[0]
+		assert.Equal(t, domain.StateInProgress, m.State, "the takeover's claim is kept, not overwritten")
+		assert.Zero(t, m.Attempts)
+		assert.Nil(t, m.SendTime)
+		assert.Contains(t, logs.String(), "the claim was taken over")
+	}
+}
+
+func TestResend_ALateSettleAfterATakeoverIsAnInProgressConflict(t *testing.T) {
+	for _, sendErr := range []error{nil, errors.New("down")} {
+		s, repo, ch, _ := tracedService()
+		ch.err, ch.onSend = sendErr, takeOver(repo)
+		m := stored(repo, domain.StateFailed, 3)
+
+		_, err := s.Resend(context.Background(), m.ID)
+
+		assert.ErrorIs(t, err, domain.ErrResendInProgress)
+		assert.Equal(t, domain.StateInProgress, repo.messages[0].State)
+		assert.Equal(t, 3, repo.messages[0].Attempts)
+		assert.Nil(t, repo.messages[0].SendTime)
+	}
 }

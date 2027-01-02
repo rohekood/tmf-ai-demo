@@ -185,8 +185,8 @@ func TestRPCHandler_HandleGetCustomer_EmailOnlyWhenAskedFor(t *testing.T) {
 		want    string
 	}{
 		"not asked":   {`{"customerId":"c-1"}`, false, ""},
-		"asked":       {`{"customerId":"c-1","contact":"email"}`, true, "main@example.test"},
-		"other kinds": {`{"customerId":"c-1","contact":"phone"}`, false, ""},
+		"asked":       {`{"customerId":"c-1","contact":"email","contactToken":"s3cret-token"}`, true, "main@example.test"},
+		"other kinds": {`{"customerId":"c-1","contact":"phone","contactToken":"s3cret-token"}`, false, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			repo, pub := new(MockRepository), new(MockPublisher)
@@ -195,7 +195,7 @@ func TestRPCHandler_HandleGetCustomer_EmailOnlyWhenAskedFor(t *testing.T) {
 				email, has := resp["email"]
 				return has == tc.wantKey && (!has || email == tc.want)
 			})).Return(nil).Once()
-			require.NoError(t, NewRPCHandler(repo, pub, logger).HandleGetCustomer(ctx, []byte(tc.payload)))
+			require.NoError(t, NewRPCHandler(repo, pub, logger, WithContactToken("s3cret-token")).HandleGetCustomer(ctx, []byte(tc.payload)))
 			pub.AssertExpectations(t)
 		})
 	}
@@ -237,4 +237,48 @@ func TestEmailOf(t *testing.T) {
 			assert.Equal(t, tt.want, emailOf(&domain.Customer{ContactMediums: tt.in}, now))
 		})
 	}
+}
+
+// Who may ask for contact=email: the broker has one user with full rights and the query carries no
+// authenticated caller, so the asker proves itself with the shared contact token. Anyone else gets
+// a FORBIDDEN reply that holds no address (and no other customer data, not even whether the
+// customer exists), and the customer is not even read.
+func TestRPCHandler_HandleGetCustomer_AnUnauthorisedAskerGetsNoAddress(t *testing.T) {
+	ctx := context.WithValue(context.WithValue(context.Background(), rabbitmq.ContextKeyReplyTo, "q"),
+		rabbitmq.ContextKeyAMQPCorrelationID, "corr")
+	for name, tc := range map[string]struct {
+		configured string
+		payload    string
+	}{
+		"no token presented":           {"s3cret-token", `{"customerId":"c-1","contact":"email"}`},
+		"a wrong token":                {"s3cret-token", `{"customerId":"c-1","contact":"email","contactToken":"guess"}`},
+		"a prefix of the token":        {"s3cret-token", `{"customerId":"c-1","contact":"email","contactToken":"s3cret"}`},
+		"nothing configured, none":     {"", `{"customerId":"c-1","contact":"email"}`},
+		"nothing configured, an empty": {"", `{"customerId":"c-1","contact":"email","contactToken":""}`},
+		"nothing configured, a guess":  {"", `{"customerId":"c-1","contact":"email","contactToken":"guess"}`},
+		"another kind of contact":      {"s3cret-token", `{"customerId":"c-1","contact":"phone"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			logs := new(bytes.Buffer)
+			repo, pub := new(MockRepository), new(MockPublisher)
+			pub.On("PublishToQueue", mock.Anything, "q", "corr", mock.MatchedBy(func(resp map[string]string) bool {
+				_, leaked := resp["email"]
+				return !leaked && len(resp) == 2 && resp["code"] == CodeForbidden && resp["error"] == "contact query not permitted"
+			})).Return(nil).Once()
+
+			h := NewRPCHandler(repo, pub, slog.New(slog.NewJSONHandler(logs, nil)), WithContactToken(tc.configured))
+			require.NoError(t, h.HandleGetCustomer(ctx, []byte(tc.payload)))
+
+			pub.AssertExpectations(t)
+			repo.AssertNotCalled(t, "GetCustomer", mock.Anything, mock.Anything)
+			assert.Contains(t, logs.String(), "Contact query refused")
+			assert.NotContains(t, logs.String(), "guess", "a presented token is never logged")
+		})
+	}
+}
+
+func TestRPCHandler_HandleGetCustomer_AForbiddenReplyWithoutAReplyDestinationIsPermanent(t *testing.T) {
+	h := NewRPCHandler(new(MockRepository), new(MockPublisher), slog.New(slog.NewTextHandler(os.Stdout, nil)))
+	err := h.HandleGetCustomer(context.Background(), []byte(`{"customerId":"c-1","contact":"email"}`))
+	assert.True(t, rabbitmq.IsPermanent(err))
 }

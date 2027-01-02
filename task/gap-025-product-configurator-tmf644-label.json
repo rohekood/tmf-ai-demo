@@ -1,0 +1,22 @@
+{
+  "title": "Correct the TMF644 'Policy Management' label in the product-configurator",
+  "description": "Follow-up of gap-025-customer-engagement-real-channel-followups: TMF644 is Privacy Management (TM Forum Open API table; repository tmforum-apis/TMF644_Privacy, spec title 'TMF - 644 Privacy'), and no TM Forum Open API is a Policy Management API. docs/ANALYSIS.md is corrected; the product-configurator still calls its policy repository 'TMF644-style'.",
+  "area": "services/product-configurator, releases/charts/product-configurator, docker-compose.yml",
+  "status": "open",
+  "milestone": "M6",
+  "depends_on": [
+    "gap-025-customer-engagement-real-channel-followups"
+  ],
+  "questions": [],
+  "decisions": [],
+  "checklist": [
+    {
+      "step": "Replace 'TMF644' in services/product-configurator (docs/ARCHITECTURE.md, code comments, migration comment, handler and DTO comments), docker-compose.yml and releases/charts/product-configurator/Chart.yaml (with the chart and umbrella version bump) by a neutral description: a project-defined policy repository, not a TM Forum Open API",
+      "done": false
+    },
+    {
+      "step": "No API path or behaviour changes (the /tmf-api/policyManagement/v4/policy path is this project's own: decide whether it should be renamed, with a migration of its only client, the cart)",
+      "done": false
+    }
+  ]
+}

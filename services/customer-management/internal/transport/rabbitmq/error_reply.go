@@ -17,6 +17,7 @@ import (
 const (
 	CodeInvalidInput  = "INVALID_INPUT"
 	CodeNotFound      = "NOT_FOUND"
+	CodeForbidden     = "FORBIDDEN"
 	CodeAlreadyExists = "ALREADY_EXISTS"
 	CodeInternal      = "INTERNAL"
 )
@@ -50,6 +51,8 @@ func classifyError(err error) (code, message string) {
 	switch {
 	case errors.Is(err, domain.ErrNotFound):
 		return CodeNotFound, domain.ErrNotFound.Error()
+	case errors.Is(err, errContactForbidden):
+		return CodeForbidden, errContactForbidden.Error()
 	case errors.Is(err, domain.ErrInvalidType):
 		return CodeInvalidInput, domain.ErrInvalidType.Error()
 	case errors.Is(err, domain.ErrIDRequired):

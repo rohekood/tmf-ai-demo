@@ -1,0 +1,26 @@
+{
+  "title": "Wire CUSTOMER_CONTACT_QUERY_TOKEN into the customer-management and customer-engagement charts and gitops",
+  "description": "Follow-up of gap-025-customer-engagement-real-channel-followups: Customer Management now answers a contact=email query only with the shared secret CUSTOMER_CONTACT_QUERY_TOKEN (fail closed), and Customer Engagement sends it. Neither chart passes it yet, so an smtp deployment would fail every e-mail send as a FORBIDDEN lookup. The secret must come from a Secret delivered through tmf-gitops (SOPS in rainoko/enercon-gitops), never kubectl create.",
+  "area": "releases/charts/customer-management, releases/charts/customer-engagement, releases/charts/tmf-platform, tmf-gitops",
+  "status": "open",
+  "milestone": "M6",
+  "depends_on": [
+    "gap-025-customer-engagement-real-channel-followups"
+  ],
+  "questions": [],
+  "decisions": [],
+  "checklist": [
+    {
+      "step": "Both charts take the token from a Secret (secretKeyRef, never a value), with the umbrella and chart version bumps per docs/KUBERNETES.md section 6 and a render test that the variable is only a secretKeyRef",
+      "done": false
+    },
+    {
+      "step": "A tmf-gitops PR (owner merges) adds the SOPS Secret shared by the two services",
+      "done": false
+    },
+    {
+      "step": "Longer term: a broker user per service whose permissions allow only its own queries (scripts/rabbitmq/definitions.json, broker chart, gitops), replacing the shared secret; decide it or record why the shared secret stays",
+      "done": false
+    }
+  ]
+}

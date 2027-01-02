@@ -15,23 +15,29 @@ type Repository interface {
 	// message of that type, and returns the stored message (the existing one when it was not
 	// inserted) with whether it was inserted.
 	CreateMessage(ctx context.Context, m domain.Message) (stored domain.Message, inserted bool, err error)
+	// The four settles below (MarkMessageSent, RecordSendFailure, CompleteResend, FailResend) are
+	// fenced by the claim: each takes the claimedAt the sender's ClaimMessage set (microsecond
+	// precision, as stored) and changes the message only while its claimed_at is still that, else
+	// it changes nothing and returns domain.ErrClaimLost. A sender frozen past domain.StaleClaim
+	// whose claim an operator took over therefore cannot overwrite the takeover's claim.
+	//
 	// MarkMessageSent moves the message to completed at sentAt.
-	MarkMessageSent(ctx context.Context, id string, sentAt time.Time) error
+	MarkMessageSent(ctx context.Context, id string, sentAt, claimedAt time.Time) error
 	// ClaimMessage moves the message to inProgress at at, in its own transaction before the channel
 	// is called, so a crash after the send leaves a claim that nothing sends again (at most once).
 	ClaimMessage(ctx context.Context, id string, at time.Time) error
 	// RecordSendFailure counts one failed channel send of the claimed message, releases the claim
 	// and moves the message to failed once the count reaches ceiling (else back to initial); it
 	// returns the message's state afterwards.
-	RecordSendFailure(ctx context.Context, id string, ceiling int) (state string, err error)
+	RecordSendFailure(ctx context.Context, id string, claimedAt time.Time, ceiling int) (state string, err error)
 	// LockMessageForResend locks the message row until the transaction ends and returns it, so
 	// one sender (a resend or the event consumer's delivery) at a time holds it. domain.ErrNotFound for an unknown id,
 	// domain.ErrResendInProgress when another transaction holds the row.
 	LockMessageForResend(ctx context.Context, id string) (domain.Message, error)
 	// CompleteResend moves the message to completed at sentAt and resets its failed-send count.
-	CompleteResend(ctx context.Context, id string, sentAt time.Time) error
+	CompleteResend(ctx context.Context, id string, sentAt, claimedAt time.Time) error
 	// FailResend leaves the message failed with the one failed send of the resend counted.
-	FailResend(ctx context.Context, id string) error
+	FailResend(ctx context.Context, id string, claimedAt time.Time) error
 
 	// SaveDeadLetter keeps the dead-lettered completed event under its order (one per order): a
 	// first one is inserted open; one that dead-letters again refreshes the reason, detail and

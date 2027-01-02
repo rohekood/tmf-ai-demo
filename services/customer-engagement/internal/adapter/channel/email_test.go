@@ -71,6 +71,9 @@ type smtpServer struct {
 	hang     bool
 	cert     tls.Certificate
 	dropData bool
+	// failHandshake answers STARTTLS with 220 and then breaks the TLS handshake.
+	failHandshake bool
+	verbs         map[string]int
 }
 
 func startSMTP(t *testing.T, s *smtpServer) *smtpServer {
@@ -97,6 +100,13 @@ func (s *smtpServer) messages() []received {
 	return append([]received(nil), s.got...)
 }
 
+// verbCount is how many times the client sent the command verb (over any connection).
+func (s *smtpServer) verbCount(verb string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.verbs[verb]
+}
+
 func (s *smtpServer) serve(c net.Conn) {
 	defer func() { _ = c.Close() }()
 	r, w := bufio.NewReader(c), c
@@ -119,6 +129,12 @@ func (s *smtpServer) serve(c net.Conn) {
 		}
 		line = strings.TrimRight(line, "\r\n")
 		verb := strings.ToUpper(strings.Fields(line + " x")[0])
+		s.mu.Lock()
+		if s.verbs == nil {
+			s.verbs = map[string]int{}
+		}
+		s.verbs[verb]++
+		s.mu.Unlock()
 		if f, ok := s.fail[verb]; ok {
 			reply(f)
 			continue
@@ -132,6 +148,10 @@ func (s *smtpServer) serve(c net.Conn) {
 			reply("250 AUTH PLAIN")
 		case "STARTTLS":
 			reply("220 go ahead")
+			if s.failHandshake {
+				reply("this is not a TLS handshake")
+				return
+			}
 			tc := tls.Server(c, &tls.Config{Certificates: []tls.Certificate{s.cert}, MinVersion: tls.VersionTLS12})
 			if tc.Handshake() != nil {
 				return
@@ -346,6 +366,26 @@ func TestEmail_StartTLSWithAnUntrustedCertificateIsRefused(t *testing.T) {
 	require.Error(t, err)
 	assert.Equal(t, "smtp starttls failed", err.Error())
 	assert.Empty(t, r.srv.messages())
+}
+
+// A server that advertises STARTTLS but fails the handshake must never see the credentials or the
+// message: the upgrade is required, and a failed one ends the send before AUTH.
+func TestEmail_ACredentialIsNeverSentAfterAFailedStartTLSUpgrade(t *testing.T) {
+	s := &smtpServer{starttls: true, failHandshake: true}
+	r := newRig(t, s, channel.EmailConfig{TLS: channel.TLSStartTLS, Username: "user", Password: "s3cret"},
+		contacts{email: recipient})
+	m := msg()
+
+	err := r.ch.Send(context.Background(), m)
+
+	require.Error(t, err)
+	assert.Equal(t, "smtp starttls failed", err.Error())
+	assert.Empty(t, s.messages())
+	assert.Equal(t, 1, s.verbCount("STARTTLS"), "the upgrade was tried")
+	for _, verb := range []string{"AUTH", "MAIL", "RCPT", "DATA"} {
+		assert.Zero(t, s.verbCount(verb), verb+" is never sent over the failed upgrade")
+	}
+	noPersonalData(t, r.logs.String(), m)
 }
 
 func TestEmail_AnUnreachableServerIsAFailedSend(t *testing.T) {

@@ -225,7 +225,8 @@ func run(ctx context.Context,
 	}
 
 	// 4.1 Initialize RPC Handler for pricing queries
-	rpcHandler := transportRabbit.NewRPCHandler(repo, publisher, logger)
+	rpcHandler := transportRabbit.NewRPCHandler(repo, publisher, logger,
+		transportRabbit.WithContactToken(getEnvFn("CUSTOMER_CONTACT_QUERY_TOKEN", "")))
 
 	// 4.2 Everything that consumes runs on the broker connection and dies with it: the command
 	// listener and the RPC consumer. The supervisor builds them on the first connection and

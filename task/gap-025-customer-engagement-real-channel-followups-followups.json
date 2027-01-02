@@ -1,0 +1,26 @@
+{
+  "title": "Follow-ups from gap-025-customer-engagement-real-channel-followups review",
+  "description": "Non-blocking findings from the review of PR #1373 (https://github.com/rohekood/tmf-ai-demo/pull/1373), parent task gap-025-customer-engagement-real-channel-followups.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/customer-engagement, services/customer-management",
+  "depends_on": [
+    "gap-025-customer-engagement-real-channel-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Reject a too-short CUSTOMER_CONTACT_QUERY_TOKEN at startup in customer-management (e.g. under 32 characters) instead of accepting any non-empty value, with a test; document rotation (both services restart together) in services/customer-management/docs/ARCHITECTURE.md",
+      "done": false
+    },
+    {
+      "step": "The 'Contact query refused' WARN is logged per refused request: rate-limit or sample it (a misconfigured or hostile client on the broker can flood the log), keeping one metric counter of refusals",
+      "done": false
+    },
+    {
+      "step": "Run the opt-in smtp flow live once the host is quiet (NOTIFICATION_CHANNEL=smtp with the mail-catcher profile, no token set) and confirm the catcher receives the mail with the compose dev-only default token; the compose change was only validated with docker compose config",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

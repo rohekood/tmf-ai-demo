@@ -221,7 +221,8 @@ default stays the log channel. The settings, all from the environment:
 | `NOTIFICATION_CHANNEL` | `log` (default) or `smtp`; anything else stops the start |
 | `SMTP_ADDR`, `SMTP_FROM` | submission server `host:port` and the verified sender address (a bare address); required for `smtp` |
 | `SMTP_USERNAME`, `SMTP_PASSWORD` | PLAIN authentication, both or neither; the password is a Secret (tmf-gitops, SOPS), never in the chart values |
-| `SMTP_TLS` | `starttls` (default: the connection is upgraded before credentials or mail go out, a server without it is refused) or `none` (a mail catcher in development; refused together with credentials) |
+| `SMTP_TLS` | `starttls` (default: the connection is upgraded before credentials or mail go out, a server without it is refused) or `none` (a mail catcher in development; refused together with credentials). A server that advertises STARTTLS but fails the handshake gets no `AUTH`, `MAIL`, `RCPT` or `DATA` either (`TestEmail_ACredentialIsNeverSentAfterAFailedStartTLSUpgrade`, next to the no-STARTTLS and untrusted-certificate tests) |
+| `CUSTOMER_CONTACT_QUERY_TOKEN` | the shared secret Customer Management requires before it answers the `contact=email` query (its env of the same name); a Secret (tmf-gitops, SOPS), sent with that query only and never logged. Unset: Customer Management refuses the query (`FORBIDDEN`), every e-mail send fails as a retried lookup and dead-letters: set it together with `SMTP_*` |
 
 **Compose smoke with a mail catcher (`gap-025-customer-engagement-smtp-compose-smoke`).**
 `docker-compose.yml` has a `mail-catcher` service (Mailpit, pinned by digest, profile
@@ -296,7 +297,31 @@ redelivered three times, one e-mail was sent in all) and the use case tests pin 
 (`TestDeliver_TheClaimIsCommittedBeforeTheSendAndTheSendHoldsNoTransaction`,
 `TestDeliver_ACrashBetweenTheSendAndTheMarkNeverSendsTwice`). Migration 000010 adds `claimed_at`;
 the previous image ignores the column and never sends a row that is not `initial`, so a rolling
-deploy is safe; its down file moves `inProgress` rows back to `initial` (`LOSSY`, it accepts a repeat).
+deploy is safe for the **event path**; its down file moves `inProgress` rows back to `initial`
+(`LOSSY`, it accepts a repeat).
+
+**The settle is fenced by the claim.** `MarkMessageSent`, `RecordSendFailure`, `CompleteResend` and
+`FailResend` each take the `claimed_at` their sender's `ClaimMessage` set and update `WHERE id = ?
+AND claimed_at = ?` (no migration: the column is the claim token; the use case takes the claim
+time at microsecond precision, as `timestamptz` stores it). A sender frozen past `StaleClaim`
+whose claim an operator's resend took over settles late into zero rows: the repository returns
+`domain.ErrClaimLost` and changes nothing, so it cannot release the takeover's claim to `initial`
+while the second send runs. The event path logs the dropped settle (`notification settle dropped,
+the claim was taken over`) and acknowledges the event (the takeover settles the message); a resend
+answers `409` like any resend that lost the claim. Tests: `TestSettles_AreFencedByTheClaim`
+(repository: each of the four settles, late after a takeover and after the takeover settled),
+`TestRecordSendFailure_ConcurrentSettlesOfOneClaimCountOnce`,
+`TestDeliver_ALateSettleAfterATakeoverChangesNothing`,
+`TestResend_ALateSettleAfterATakeoverIsAnInProgressConflict`.
+
+**Rolling deploy: one known duplicate.** The image before migration 000010 has no claim: its
+`Resend` sends any row that is not `completed`, so during a rollout an operator's resend served by
+an old pod can send an `inProgress` message the new pod's event path has claimed and is sending
+right now (and the old pod's settle, matching on id only, can then overwrite the new one's).
+This is accepted, not gated: a resend is an operator's explicit action on a message that is
+`failed` or stuck, the window is the rollout (minutes), and the `Message-ID` header lets the
+provider deduplicate. Operators should not resend during a rollout; the new image refuses it
+(`409`) while a claim is younger than `StaleClaim`. The same holds for a rollback past 000010.
 
 ## 4. The points rule
 **One point per whole currency unit of the order's recurring amount, rounded down, on the gross
@@ -570,7 +595,8 @@ Bearer JWT through `pkg/apiauth` (`docs/architecture/API_AUTH.md`), secure by de
   context ends). **At most once:** a send that succeeds but is not settled (connection lost,
   process killed) leaves the message `inProgress`, which no event and no resend within
   `StaleClaim` sends again (section 3.1); the `Message-ID` header lets the provider deduplicate
-  the one deliberate operator resend of a stale claim too. The gateway/BFF route and operator UI are not part of this task (section 9). Tests: `TestResend_*` (usecase, handler), `TestChannelSend_IsBoundedByADeadline`, `TestResend_ConcurrentResendsSendOnce`,
+  the one deliberate operator resend of a stale claim too. A sender that settles after the claim
+  was taken over changes nothing (section 3.1, the claim fence). The gateway/BFF route and operator UI are not part of this task (section 9). Tests: `TestResend_*` (usecase, handler), `TestChannelSend_IsBoundedByADeadline`, `TestResend_ConcurrentResendsSendOnce`,
   `TestLockMessageForResend_*`.
 * **Operator replay of dead-lettered completions** (section 4.5): `GET /engagement-api/v1/completedOrderDeadLetter`
   (`?state=dead_lettered|accrued`, `?reason=`, `offset`, `limit`, `X-Total-Count`; newest first; each

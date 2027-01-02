@@ -1,20 +1,20 @@
 # Notification channel provider contract
 
-Port: `Channel` at `services/customer-engagement/internal/core/ports/ports.go:112-114`
+Port: `Channel` at `services/customer-engagement/internal/core/ports/ports.go:118-120`
 (`Send(ctx, domain.Message) error`). Adapters: the e-mail channel over SMTP
 (`services/customer-engagement/internal/adapter/channel/email.go:81-93`, `Email`, selected with
 `NOTIFICATION_CHANNEL=smtp`), provider-neutral: any provider's SMTP submission service works, the
 provider, the sender identity and the credentials are the owner's choice
 (`real-channel-provider-selection`); and the mock `services/customer-engagement/internal/adapter/channel/log.go:12-15`
 (`Log`, asserted at `log.go:20`), the default, for test and staging only. The receiver's address
-comes through the `Contacts` port (`services/customer-engagement/internal/core/ports/ports.go:102-107`).
+comes through the `Contacts` port (`services/customer-engagement/internal/core/ports/ports.go:108-113`).
 
 ## 1. Purpose and caller
 
 Customer Engagement sends one notification per order and type (order created, completed, held,
 cancelled, not approved) when it consumes the order events, and one per bill (a new bill was
 issued) when it consumes Billing's `evt.bill.issued` (`docs/interfaces/billing-invoicing.json`).
-`deliver` in `services/customer-engagement/internal/usecase/engagement.go:580-617` (called by
+`deliver` in `services/customer-engagement/internal/usecase/engagement.go:580-623` (called by
 `notify` for an order and by `BillIssued` for a bill) stores and claims the message (`inProgress`,
 committed), calls `Channel.Send` with no transaction open, and marks it completed. The channel is the e-mail or SMS provider (or a gateway in front of both). A
 bill and an order message use the same port and the same contract: the provider sees one `Message`
@@ -22,19 +22,19 @@ either way.
 
 ## 2. Operations
 
-### 2.1 Send (`ports.go:113`)
+### 2.1 Send (`ports.go:119`)
 
 Delivers one message to its receiver.
 
-Request (`domain.Message`, `services/customer-engagement/internal/core/domain/domain.go:304-320`):
+Request (`domain.Message`, `services/customer-engagement/internal/core/domain/domain.go:308-324`):
 
 | Field | Type | Meaning |
 |---|---|---|
 | ID | string (UUID) | message id; the **idempotency key** |
-| Type | string | `orderCreated`, `orderCompleted`, `orderHeld`, `orderCancelled`, `orderRejected`, `billIssued` (`domain.go:261-269`) |
+| Type | string | `orderCreated`, `orderCompleted`, `orderHeld`, `orderCancelled`, `orderRejected`, `billIssued` (`domain.go:265-273`) |
 | ChannelType | string | the channel the service was configured with: `log` or `email` (`domain.ChannelLog`, `domain.ChannelEmail`; set by `deliver`, shown to clients as `messageType`) |
 | Subject | string | short subject |
-| Content | string | plain-text body, for example `Your order <id> is completed.` (`domain.go:331-342`), or for a bill `Your bill <billId> for 2026-12 is ready. Total 349.78 EUR, amount due 217.80 EUR. Bill date 2026-12-25T10:00:00Z.` (`NewBillMessage`, `domain.go:395-400`) |
+| Content | string | plain-text body, for example `Your order <id> is completed.` (`domain.go:335-346`), or for a bill `Your bill <billId> for 2026-12 is ready. Total 349.78 EUR, amount due 217.80 EUR. Bill date 2026-12-25T10:00:00Z.` (`NewBillMessage`, `domain.go:399-404`) |
 | CustomerID | string | opaque customer id, at most 128 characters; **the only receiver the message holds** |
 | OrderID | string (UUID) | the order; empty for a bill message |
 | BillID | string (UUID) | the bill (the customer's reference, also in the content); empty for an order message. Exactly one of OrderID and BillID is set |
@@ -85,11 +85,11 @@ recipient, so it is dropped.
 | Provider outcome | Adapter returns | Platform behaviour |
 |---|---|---|
 | Accepted (2xx) | `nil` | Message marked `completed` with the send time |
-| Transient: unreachable, timeout, 5xx, 429 | non-nil error | Failure counted and the claim released; below `MaxSendAttempts` (3, `domain.go:290`) the error is returned and the event retried; at the ceiling the message becomes `failed` and the event is acknowledged for an operator (`engagement.go:600-617`) |
+| Transient: unreachable, timeout, 5xx, 429 | non-nil error | Failure counted and the claim released; below `MaxSendAttempts` (3, `domain.go:294`) the error is returned and the event retried; at the ceiling the message becomes `failed` and the event is acknowledged for an operator (`engagement.go:600-623`) |
 | Definite: invalid address, no consent, blocked recipient | non-nil error | Same path today: retried until the ceiling, then `failed`. A typed error that fails at once is a follow-up (section 11) |
 
 An adapter's error may carry the resolved contact, so the use case does not log it
-(`engagement.go:611-612`). The **adapter** logs its own cause, redacted: message id, type,
+(`engagement.go:618-619`). The **adapter** logs its own cause, redacted: message id, type,
 provider status code, never the address, phone number, subject or content.
 
 ## 5. Timeouts and retries
@@ -99,7 +99,7 @@ provider status code, never the address, phone number, subject or content.
   the context ends. The consumer's message
   timeout is 30 s (`usecase.ConsumerMessageTimeout`, `services/customer-engagement/internal/usecase/engagement.go:42`, for the order queue; `services/customer-engagement/cmd/server/main.go:279` for the bill queue).
 - Retries are made by the platform: the shared consumer redelivers the event, three attempts in all
-  (`domain.go:276-278`, `cmd/server/main.go:297-305`). The adapter does not retry inside `Send` beyond
+  (`domain.go:280-282`, `cmd/server/main.go:297-305`). The adapter does not retry inside `Send` beyond
   its deadline.
 
 ## 6. Authentication and authorization
