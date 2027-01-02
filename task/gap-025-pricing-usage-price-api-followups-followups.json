@@ -47,6 +47,10 @@
     {
       "step": "Review finding (PR #1299): docs/KUBERNETES.md network policy paragraph has one very long line after the egress.auth edit (reflow to the file's ~100 column wrap)",
       "done": false
+    },
+    {
+      "step": "Review finding (PR #1299, round 2): TestRepublishOfferings_WritesTheOutboxEventsWithAFreshLastUpdate cleans the outbox with DELETE FROM outbox_event_models but the table is outbox_events, so the cleanup is a no-op and the test fails under go test -count=2 (stale off-* rows accumulate; the new off-race test adds to them). Fix the table name (or use the model) and add a cleanup to the new test",
+      "done": false
     }
   ],
   "decisions": [

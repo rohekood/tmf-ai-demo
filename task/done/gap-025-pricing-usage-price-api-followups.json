@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-pricing-usage-price-api",
   "description": "Work split off gap-025-pricing-usage-price-api (PR #972, Pricing's usagePrice endpoint) that touched shared areas or other services, or is hardening found in review. Usage rating stays 503 in Rating until Rating is wired to this endpoint.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "releases/charts, docker-compose.yml, services/rating, services/pricing",
   "depends_on": [
@@ -107,17 +107,10 @@
     "pushed_at": "2027-01-02T03:20:49Z"
   },
   "review": {
-    "reviewed_at": "2027-01-02T03:11:56Z",
+    "reviewed_at": "2027-01-02T03:25:31Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1299",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "pr-decision override (PR #1299): services/product-catalog-management/internal/usecase/offering/republish_offerings.go:47-54 reads the offering with repo.Get (no row lock, read committed) and writes the whole row back with repo.Update (offering_repo.go:86-92, Updates(model) of every column) with a fresh lastUpdate, then publishes that stale copy. A PATCH committed between the Get and the Update is silently reverted in catalog data, and replicas receive an event with the stale body and a newer lastUpdate, so they keep the stale data too. This is a lost update on catalog data, not a cosmetic note, so it blocks. Fix: SELECT ... FOR UPDATE in the read inside the transaction (or update only last_update) and add a test that proves a concurrent change survives. Then drop or tick the matching item in the -followups task (editable: created by this PR).",
-        "file": "services/product-catalog-management/internal/usecase/offering/republish_offerings.go",
-        "line": 47
-      }
-    ],
-    "notes": "Ran: race tests for product-catalog-management, pricing, rating (all ok, TESTCONTAINERS_HOST_OVERRIDE set); coverage gate 100% for the three modules; golangci-lint, go vet, gofmt clean; check-helm-charts.sh OK; shellcheck v0.12.0 clean; republish-offerings.test.sh ok; docker compose config ok. Mutation-checked republish (usage-prices filter removed and lastUpdate stamp removed both fail tests). Chart bumps per KUBERNETES.md s.6 (pricing 0.4.0, rating 0.4.0, umbrella 0.69.0) distinct from #1091's rating 0.3.0. Four non-blocking findings tracked in gap-025-pricing-usage-price-api-followups-followups. Go CI jobs had not started on the PR at review time (only CodeQL queued); local runs stand in. OVERRIDE by pr-decision: non-blocking finding 1 (lost update in republish) is blocking; see comments."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1. GetForUpdate takes SELECT ... FOR UPDATE on the transaction connection (WriteTx, ErrNoTransaction outside one); the republish locks one row per transaction and the PATCH path reads plain then updates that one row, so no lock-order deadlock. TestRepublishOfferings_AConcurrentChangeSurvives passes -race -count=5 (a locked PATCH just blocks until the republish commits, so the 750 ms wait cannot fail it spuriously). Mutation: removing the locking clause fails both new tests. Coverage gate 100% for product-catalog-management, golangci-lint 0 issues, vet and gofmt clean. Removing the redundant item from the -followups file is allowed: that file is created by this PR and absent from origin/main, and the task checklist asks for it. One non-blocking finding tracked in gap-025-pricing-usage-price-api-followups-followups (outbox cleanup deletes from a wrong table name, so the flow test fails under -count>1). CI results not awaited beyond local runs."
+  }
 }
