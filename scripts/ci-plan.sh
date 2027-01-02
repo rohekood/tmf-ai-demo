@@ -30,13 +30,19 @@ touched() {
 }
 
 # ui_inputs: one extended-regex alternative per `ui <path>` line of scripts/ci-module-inputs.txt (the
-# files the UI tests read from outside services/self-service/ui/); a trailing / is a directory prefix,
+# files the UI tests read from outside services/self-service/ui/; a filter on one is an error); a trailing / is a directory prefix,
 # anything else one file. ci-changed-modules.sh has already validated the file.
 ui_inputs=""
-while read -r mod prefix _; do
+while read -r mod prefix filter _; do
   mod="${mod%$'\r'}"
   prefix="${prefix%$'\r'}"
+  filter="${filter%$'\r'}"
   [ "$mod" = ui ] || continue
+  # A ui rule takes no filter (go-only would be ignored and over-trigger): fail closed, also without a base.
+  if [ -n "$filter" ]; then
+    echo "FAIL: a ui rule takes no filter in scripts/ci-module-inputs.txt: $mod $prefix $filter" >&2
+    exit 1
+  fi
   # shellcheck disable=SC2001 # a bracket-expression escape, not expressible as a parameter expansion
   esc="$(sed 's/[][\.*^$+?(){}|]/\\&/g' <<<"$prefix")"
   case "$prefix" in */) ;; *) esc="$esc\$" ;; esac

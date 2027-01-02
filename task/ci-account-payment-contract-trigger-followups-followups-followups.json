@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from ci-account-payment-contract-trigger-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #1278 (https://github.com/rohekood/tmf-ai-demo/pull/1278), parent task ci-account-payment-contract-trigger-followups-followups.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "scripts/, .github/workflows/",
+  "depends_on": [
+    "ci-account-payment-contract-trigger-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "PR #1278 added header comment lines that overrun the file's ~120 column wrap: scripts/ci-module-inputs.txt line 12 (132 chars) and scripts/ci-plan.sh line 33 (131 chars). Re-wrap them",
+      "done": false
+    },
+    {
+      "step": "The new 'too many fields' rule also rejects a trailing inline comment on a rule line (e.g. `pkg services/ # why`), which the header of scripts/ci-module-inputs.txt does not say (it lists only whole-line # comments). State in that header that a # comment must be on its own line, and add a bad-rules case for it in ci-changed-modules.test.sh",
+      "done": false
+    }
+  ]
+}
