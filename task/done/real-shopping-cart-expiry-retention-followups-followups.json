@@ -47,5 +47,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Docs-only. Items 1 and 2 verified against code (defaultPruneMax=10000, defaultPruneInterval=1h, 240k/day arithmetic, 105ms/100k measurement extrapolation, failed 500k run noted). Item 3 is triggered by the future real-audit-log-retention delete, so it stays unticked and the task stays inprogress; the reminder is recorded in ARCHITECTURE.md 4.3a and the named test exists."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T11:43:31Z",
+    "verdict": "merge",
+    "notes": "Rebased onto origin/main (was 14 behind); diff is docs/ARCHITECTURE.md plus board files only; new task real-audit-log-retention-shopping-cart-recheck is well formed (open, in task/, depends_on resolves, single unticked item holding the original item 3 text verbatim, no foreign checklist edited); validate_tasks.py clean; MOVED item ticked per owner 2027-01-02 rule."
   }
 }
