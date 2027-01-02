@@ -13,5 +13,11 @@
       "step": "docs/RELEASING.md: the mock-providers note, now placed before the 'To cut the first release' steps, says 'the untagged-service steps above do not apply'; change 'above' to 'below'. Also rewrap the 'pkg/** starts 31 runs' paragraph, whose second line is now over-long",
       "done": true
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/release-pipeline-remaining-services-followups-followups-followups-followups",
+    "pr_number": 1380,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1380",
+    "pushed_at": "2027-01-02T09:22:19Z"
+  }
 }
