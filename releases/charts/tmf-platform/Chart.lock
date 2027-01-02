@@ -91,9 +91,9 @@ dependencies:
   version: 0.1.1
 - name: service-ordering
   repository: file://../service-ordering
-  version: 0.1.0
+  version: 0.1.1
 - name: shopping-cart
   repository: file://../shopping-cart
   version: 0.7.1
-digest: sha256:7c64ab49b9acbaf5fbc50adea28047d51fbb55a2b76f53b650ca52bf41ab1602
-generated: "2027-01-02T06:21:39.554425947Z"
+digest: sha256:ab139f220bbe6273c79b904c8bd026164aded8bc88d4037fcb1caca418348b4e
+generated: "2027-01-02T07:38:46.556531497Z"
