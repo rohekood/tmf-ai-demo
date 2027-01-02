@@ -1,7 +1,7 @@
 {
   "title": "service-ordering: index the audit redaction lookup",
   "description": "Parent task real-gdpr-erasure-audit-redact-scan-cost added to the erasure kit the opt-in indexed lookup of audit.redact_subject: audit.redact_subject scans all of audit.logged_actions in the erase transaction (measured 4 to 6 s over 1 000 000 audit rows, linear in the table, under the per-customer advisory lock). The kit now renders, as new migrations, the expression indexes (erasure.AuditRedactIndexMigrations: one CREATE INDEX CONCURRENTLY file each) and the function re-rendered with AuditRedactConfig.IndexedLookup true (13 to 24 ms). This task adopts them in service-ordering (services/service-ordering (open PR #1099)). Read docs/architecture/MIGRATIONS.md s.3 (CONCURRENTLY files) first.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/service-ordering",
   "depends_on": [
@@ -22,7 +22,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "questions": [],
   "decisions": [
     {
@@ -57,16 +56,10 @@
     "pushed_at": "2027-01-02T05:43:31Z"
   },
   "review": {
-    "reviewed_at": "2027-01-02T05:44:25Z",
+    "reviewed_at": "2027-01-02T05:57:04Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1333",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Version gap at 000012 is unsafe. PR #1269 (open, not merged) adds service-ordering 000012_installation_gate. If #1333 merges first and deploys, databases reach version 18; golang-migrate stores one number and Up only applies versions above it, so a later-merged 000012 is never applied and nothing reports it (docs/architecture/MIGRATIONS.md s.1 and s.2: a file numbered at or below a deployed version is skipped silently; gaps are fine only when nothing merges into them later). Renumber to the next free versions after main's 000011: index files 000012-000016, function re-render 000017 (rename both .up.sql and .down.sql, update the file names the migration tests read, keep the step counts -17 and -15 which do not change since the total stays 17 migrations). Whichever PR merges second renumbers on rebase (#1269 then takes 000018).",
-        "file": "services/service-ordering/internal/adapter/repository/migrations/000013_audit_redact_original_customer_id.up.sql",
-        "line": 1
-      }
-    ],
-    "notes": "Blocking finding only from the numbering check; CI, coverage, lint and mutation checks were not run because the renumber changes file names and the tests must be re-run after it. #1269 must renumber to the next free version on rebase if #1333 merges first (its task is not edited here)."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after renumber: no gap (main ends 000011; indexes 000012-000016, function 000017, 000017 down equals 000011 up), files equal the kit rendering, migrate_test steps -17/-15 correct, ARCHITECTURE.md updated, renumber decision appended, #1269 task untouched. Coverage gate 100% for service-ordering (race, -p 1), golangci-lint 0 issues, board validator clean. Mutation (user_name index changed) fails four tests. Non-blocking: none. Note: #1269 must renumber to 000018 on rebase if this merges first. GitHub CI jobs were still pending at review time; local tests ran with containers."
   }
 }
