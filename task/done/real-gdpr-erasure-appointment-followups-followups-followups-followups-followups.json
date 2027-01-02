@@ -1,8 +1,7 @@
 {
   "title": "Follow-ups from real-gdpr-erasure-appointment-followups-followups-followups-followups review",
   "description": "Non-blocking findings of the review of PR #1354 (https://github.com/rohekood/tmf-ai-demo/pull/1354), task real-gdpr-erasure-appointment-followups-followups-followups-followups.",
-  "status": "inprogress",
-  "stage": "in_review",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/appointment",
   "depends_on": [
@@ -13,5 +12,12 @@
       "step": "docs/ERASURE_RUNBOOK.md section 3 hardcodes 'more than 4 live visits' (1 attempt + rabbitmq.DefaultMaxRetries); word it as 'more than 1 + DefaultMaxRetries' or guard it so a changed retry count does not leave the runbook stale",
       "done": true
     }
-  ]
+  ],
+  "review": {
+    "reviewed_at": "2027-01-02T07:44:47Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1362",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs-only at 4d64cf264. Runbook section 3 and appointment ARCHITECTURE.md (Runbook: a dead-lettered erase) now say 1 + DefaultMaxRetries; accurate against pkg/rabbitmq/consumer.go (DefaultMaxRetries = 3, message tried at most DefaultMaxRetries+1 times). No other hard-coded 4 for this limit remains in either doc. check-external-doc-citations.sh ok (248), board validator clean. No code changed; CI jobs pending at review time (no tests affected). One non-blocking finding filed in the -followups task."
+  }
 }
