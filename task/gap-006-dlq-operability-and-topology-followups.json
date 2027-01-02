@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-006-dlq-operability-and-topology review",
+  "description": "Non-blocking findings from the review of PR #1276 (https://github.com/rohekood/tmf-ai-demo/pull/1276) of gap-006-dlq-operability-and-topology.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "tmf-gitops, docs, pkg/rabbitmq",
+  "depends_on": [
+    "gap-006-dlq-operability-and-topology"
+  ],
+  "checklist": [
+    {
+      "step": "After the owner's maintenance-window recreate of tmf-gitops rabbitmq-per-queue-dlx (its task file on gitops main is still inprogress with the window items open), confirm on the live broker that the 11 queues carry x-dead-letter-exchange and drop the 'Until then the live queues have no DLX' caveat from the production bullet of pkg/rabbitmq/README.md",
+      "done": false
+    },
+    {
+      "step": "When tmf-gitops rabbitmq-queue-metrics-dlq-alerts merges, replace the sentence in 'Replaying dead letters' in pkg/rabbitmq/README.md saying the DLQ-depth alert is tracked on the gitops board with the alert name and a statement that it exists",
+      "done": false
+    }
+  ]
+}

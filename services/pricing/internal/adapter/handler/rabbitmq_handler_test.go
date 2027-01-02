@@ -30,6 +30,7 @@ type fakeUC struct {
 	removedID        string
 	removedAt        time.Time
 	customerAt       time.Time
+	country          string
 	customerID, tier string
 	campaign         domain.Campaign
 	err              error
@@ -71,9 +72,9 @@ func (f *fakeUC) RemoveUsagePrices(_ context.Context, id string, at time.Time) e
 	return f.usageErr
 }
 
-func (f *fakeUC) SyncCustomerTier(_ context.Context, id, tier string, at time.Time) error {
+func (f *fakeUC) SyncCustomerTier(_ context.Context, id, tier, country string, at time.Time) error {
 	f.calls++
-	f.customerID, f.tier, f.customerAt = id, tier, at
+	f.customerID, f.tier, f.country, f.customerAt = id, tier, country, at
 	return f.err
 }
 
@@ -354,6 +355,22 @@ func TestHandleCustomerEvent_ReadsTheTierCharacteristic(t *testing.T) {
 	require.NoError(t, newHandler(uc).HandleCustomerEvent(context.Background(), []byte(payload)))
 	assert.Equal(t, "00000000-0000-4000-8000-0000000000b1", uc.customerID)
 	assert.Equal(t, "VIP", uc.tier)
+}
+
+func TestHandleCustomerEvent_ReadsTheCountryOfThePostalAddress(t *testing.T) {
+	const id = `"id": "00000000-0000-4000-8000-0000000000b1"`
+	for name, mediums := range map[string]string{
+		"none":                       `[]`,
+		"preferred postal wins":      `[{"mediumType": "postal", "country": "LV"}, {"mediumType": "Postal", "preferred": true, "country": " ee "}]`,
+		"first postal otherwise":     `[{"mediumType": "email", "preferred": true, "country": "XX"}, {"mediumType": "postal", "country": "LV"}, {"mediumType": "postal", "country": "FI"}]`,
+		"a postal without a country": `[{"mediumType": "postal", "preferred": true}, {"mediumType": "postal", "country": "LV"}]`,
+		"non-postal are ignored":     `[{"mediumType": "email", "country": "EE"}, {"mediumType": "phone", "country": "EE"}]`,
+	} {
+		uc := &fakeUC{}
+		require.NoError(t, newHandler(uc).HandleCustomerEvent(context.Background(), []byte(`{`+id+`, "contactMediums": `+mediums+`}`)), name)
+		want := map[string]string{"none": "", "preferred postal wins": "ee", "first postal otherwise": "LV", "a postal without a country": "LV", "non-postal are ignored": ""}[name]
+		assert.Equal(t, want, uc.country, name)
+	}
 }
 
 func TestHandleCustomerEvent_OrdersByUpdatedAt(t *testing.T) {

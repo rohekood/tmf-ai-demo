@@ -138,12 +138,45 @@ func TestMigration000008_DownAndUpAgain(t *testing.T) {
 		return n == 1
 	}
 	require.True(t, exists())
+	t.Cleanup(func() { _ = m.Up() })
+	require.NoError(t, m.Migrate(11), "past the audit lookup indexes (000012 to 000017), which these steps do not cover")
 
-	require.NoError(t, m.Steps(-3), "000010, 000009 and 000008 down")
+	require.NoError(t, m.Steps(-4), "000011, 000010, 000009 and 000008 down")
 	assert.False(t, exists(), "the down file drops the table")
 	var one int
 	require.NoError(t, db.Raw(`SELECT 1 FROM price_lookup LIMIT 1`).Scan(&one).Error, "the other replicas are untouched")
 
-	require.NoError(t, m.Steps(3), "000008, 000009 and 000010 up again")
+	require.NoError(t, m.Steps(4), "000008, 000009, 000010 and 000011 up again")
 	assert.True(t, exists(), "and up again")
+}
+
+// Migration 000011 adds the customer's country: its down file drops the column (LOSSY) and the
+// tier replica keeps working without it, as an older image sees it.
+func TestMigration000011_DownAndUpAgain(t *testing.T) {
+	db := setupDB(t)
+	m, err := migrate.New("file://../../../internal/infrastructure/postgres/migrations", testDBURL())
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = m.Close() })
+	hasCountry := func() bool {
+		var n int64
+		require.NoError(t, db.Raw(`SELECT count(*) FROM information_schema.columns WHERE table_name = 'customer_tiers' AND column_name = 'country'`).Scan(&n).Error)
+		return n == 1
+	}
+	require.True(t, hasCountry())
+	t.Cleanup(func() { _ = m.Up() })
+	require.NoError(t, m.Migrate(11), "past the audit lookup indexes (000012 to 000017), which these steps do not cover")
+	id := uuid.NewString()
+	require.NoError(t, db.Exec(`INSERT INTO customer_tiers (id, tier, source_updated_at) VALUES (?, 'VIP', now())`, id).Error)
+	var country string
+	require.NoError(t, db.Raw(`SELECT country FROM customer_tiers WHERE id = ?`, id).Scan(&country).Error)
+	assert.Empty(t, country, "a row written without a country (an older image) has none")
+
+	require.NoError(t, m.Steps(-1), "000011 down")
+	assert.False(t, hasCountry())
+	var tier string
+	require.NoError(t, db.Raw(`SELECT tier FROM customer_tiers WHERE id = ?`, id).Scan(&tier).Error, "the tier survives")
+	assert.Equal(t, "VIP", tier)
+
+	require.NoError(t, m.Steps(1), "000011 up again")
+	assert.True(t, hasCountry())
 }

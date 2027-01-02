@@ -1,7 +1,7 @@
 import { formatMoney } from '../../lib/format';
 import { Button } from '../../components/button/Button';
 import type { Cart, CartItem } from './types';
-import { hasTax, isPricing, percent } from './cartState';
+import { hasTax, isPricing, percent, rateLabel } from './cartState';
 
 /** Net and tax rows above the gross total; renders nothing without tax or while pricing. */
 export function TaxBreakdown({ cart }: { cart: Cart | null | undefined }) {
@@ -52,12 +52,30 @@ export function OneTimeFee({ cart }: { cart: Cart | null | undefined }) {
     );
 }
 
-/** An item's own fee, a small line under its monthly price; nothing for an item without one. */
+/**
+ * An item's own fee, a small line under its monthly price (or alone for a one-time-only line), with the
+ * fee's own VAT rate when known, which can differ from the recurring price's; nothing for an item without one.
+ */
 export function ItemFee({ item }: { item: CartItem }) {
     if (!item.oneTime) return null;
+    const rate = rateLabel(item.oneTime.taxRate);
     return (
         <p className="cart-item__fee" data-testid="item-onetime">
-            {`+ ${formatMoney(item.oneTime.amount, item.oneTime.currency)} one-time install fee`}
+            {`+ ${formatMoney(item.oneTime.amount, item.oneTime.currency)} one-time install fee${rate ? `, incl. ${rate} VAT` : ''}`}
+        </p>
+    );
+}
+
+/**
+ * An item's own VAT rate under its monthly price, e.g. "incl. 9% VAT". Nothing when the rate is unknown
+ * or zero (never "0%"): the cart total's effective rate is informational, taxAmount is authoritative.
+ */
+export function ItemTaxRate({ item }: { item: CartItem }) {
+    const label = rateLabel(item.taxRate);
+    if (!label) return null;
+    return (
+        <p className="cart-item__fee" data-testid="item-taxrate">
+            {`incl. ${label} VAT`}
         </p>
     );
 }

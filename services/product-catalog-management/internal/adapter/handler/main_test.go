@@ -84,6 +84,9 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		log.Fatalf("failed to get amqp url: %v", err)
 	}
+	if err = awaitBroker(amqpURL, brokerReadyTimeout); err != nil {
+		log.Fatalf("rabbitmq container started but the broker is not ready: %v", err)
+	}
 
 	rabbitConn, err = amqp.Dial(amqpURL)
 	if err != nil {

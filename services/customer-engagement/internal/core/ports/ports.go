@@ -17,8 +17,12 @@ type Repository interface {
 	CreateMessage(ctx context.Context, m domain.Message) (stored domain.Message, inserted bool, err error)
 	// MarkMessageSent moves the message to completed at sentAt.
 	MarkMessageSent(ctx context.Context, id string, sentAt time.Time) error
-	// RecordSendFailure counts one failed channel send of the message and moves it to failed once
-	// the count reaches ceiling; it returns the message's state afterwards.
+	// ClaimMessage moves the message to inProgress at at, in its own transaction before the channel
+	// is called, so a crash after the send leaves a claim that nothing sends again (at most once).
+	ClaimMessage(ctx context.Context, id string, at time.Time) error
+	// RecordSendFailure counts one failed channel send of the claimed message, releases the claim
+	// and moves the message to failed once the count reaches ceiling (else back to initial); it
+	// returns the message's state afterwards.
 	RecordSendFailure(ctx context.Context, id string, ceiling int) (state string, err error)
 	// LockMessageForResend locks the message row until the transaction ends and returns it, so
 	// one sender (a resend or the event consumer's delivery) at a time holds it. domain.ErrNotFound for an unknown id,
@@ -94,8 +98,17 @@ type Customers interface {
 	PartyType(ctx context.Context, customerID string) (string, error)
 }
 
-// Channel delivers a message to its receiver. The first slice has one implementation, the mock
-// channel that writes a redacted line to the log.
+// Contacts resolves where to reach a customer (Customer Management owns that). The address is
+// returned to the channel for one send and is never stored or logged by this service.
+type Contacts interface {
+	// Email returns the customer's e-mail address. domain.ErrNoContact when the customer has none
+	// (or is unknown), any other error is a failure of the lookup itself (retryable).
+	Email(ctx context.Context, customerID string) (string, error)
+}
+
+// Channel delivers a message to its receiver. Implementations: the mock channel that writes a
+// redacted line to the log, and the e-mail channel (SMTP) that resolves the address through
+// Contacts at send time. An error must not carry the contact: the use case does not log it.
 type Channel interface {
 	Send(ctx context.Context, m domain.Message) error
 }

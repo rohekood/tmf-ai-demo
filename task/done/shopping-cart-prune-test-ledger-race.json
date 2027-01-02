@@ -1,0 +1,40 @@
+{
+  "title": "Fix the TestRun_PrunesAbandonedCartsAndTheOldLedger race with the startup migration",
+  "description": "services/shopping-cart/cmd/server TestRun_PrunesAbandonedCartsAndTheOldLedger fails on origin/main (7c727ca2) with `relation \"erased_customers\" does not exist`, even when run alone. The test retries the cart insert with require.Eventually but inserts the erased_customers ledger rows with a bare require.NoError (cmd/server/main_test.go around line 1440), so it races the service's startup migration (the ledger table is created by a later migration than carts). This likely breaks CI for every shopping-cart PR. Fix by waiting on the real readiness condition (the insert succeeding once the table exists), not a sleep. A follow-up item for the same flake exists in PR #1307's new task test-date-timebomb-untagged-followups (not yet on main); it is deliberately not edited here.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/shopping-cart",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Wrap the erased_customers ledger insert in services/shopping-cart/cmd/server/main_test.go in require.Eventually (30s, 100ms, with a failure message) so it waits for the migration instead of failing on a missing table.",
+      "done": true
+    },
+    {
+      "step": "Stability proof: TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal go test -race -p 1 -count=20 -run TestRun_PrunesAbandonedCartsAndTheOldLedger ./cmd/server in services/shopping-cart passes.",
+      "done": true
+    },
+    {
+      "step": "COVERAGE_MODULES=services/shopping-cart scripts/coverage-gate.sh go reaches 100% and golangci-lint is clean for services/shopping-cart.",
+      "done": true
+    }
+  ],
+  "git": {
+    "branch": "task/shopping-cart-prune-test-ledger-race",
+    "pr_number": 1326,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1326",
+    "pushed_at": "2027-01-02T05:27:45Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T05:34:49Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1326",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Reproduced: with the fix reverted, -race -p 1 -count=5 fails on the first run with 'relation \"erased_customers\" does not exist (SQLSTATE 42P01)' at main_test.go:1440. With the fix: -count=20 passes (ok, 42s). Coverage gate for services/shopping-cart passes at 100% (with TESTCONTAINERS_HOST_OVERRIDE set; without it the worker package's container tests fail locally, unrelated), golangci-lint 0 issues, gofmt clean. Eventually is bounded at 30s; any insert error is retried, not only a missing relation, so a real failure still fails in 30s but with the misleading message 'never migrated' and without the SQL error (follow-up filed). No other unguarded migration-dependent insert found in main_test.go (carts, outbox_events and product_prices inserts are already in Eventually; the remaining db calls are reads after the service has handled requests). Only this test and the task file changed; no other task edited. CI check runs were still pending at review time (only CodeQL analyses listed)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T05:36:10Z",
+    "verdict": "merge",
+    "notes": "Skimmed the diff (test-only Eventually around the erased_customers insert plus task files). Re-ran -race -p 1 -count=5 of TestRun_PrunesAbandonedCartsAndTheOldLedger with TESTCONTAINERS_HOST_OVERRIDE set: ok. golangci-lint 0 issues; board validator clean; follow-up task is well formed and carries the 'Eventually hides the SQL error' finding."
+  }
+}

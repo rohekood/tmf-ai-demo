@@ -290,3 +290,36 @@ func TestBreaker_APanickingProbeReleasesTheProbe(t *testing.T) {
 	require.NoError(t, err, "the next call probes again: the breaker is not wedged open")
 	assert.Equal(t, "Individual", got)
 }
+
+func TestEmail_AsksForTheContactAndNothingElseCarriesIt(t *testing.T) {
+	r := &fakeRequester{reply: `{"id":"c1","partyType":"Individual","email":"a@example.test"}`}
+	got, err := customer.New(r).Email(context.Background(), "c1")
+	require.NoError(t, err)
+	assert.Equal(t, "a@example.test", got)
+	assert.Equal(t, "query.customer.get", r.key)
+	assert.Equal(t, map[string]string{"customerId": "c1", "contact": "email"}, r.payload,
+		"the reply carries the address only when the request asks for it")
+	assert.True(t, r.deadline)
+
+	// The party type lookup never asks for the address.
+	p := &fakeRequester{reply: `{"partyType":"Individual"}`}
+	_, err = customer.New(p).PartyType(context.Background(), "c1")
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"customerId": "c1"}, p.payload)
+}
+
+func TestEmail_NoAddressIsNoContact(t *testing.T) {
+	for name, reply := range map[string]string{
+		"not recorded": `{"id":"c1","partyType":"Individual"}`,
+		"unknown":      `{"error":"customer not found","code":"NOT_FOUND"}`,
+	} {
+		_, err := customer.New(&fakeRequester{reply: reply}).Email(context.Background(), "c1")
+		assert.ErrorIs(t, err, domain.ErrNoContact, name)
+	}
+}
+
+func TestEmail_AFailedLookupIsRetryable(t *testing.T) {
+	_, err := customer.New(&fakeRequester{err: errors.New("timeout")}).Email(context.Background(), "c1")
+	require.ErrorIs(t, err, customer.ErrLookup)
+	assert.NotErrorIs(t, err, domain.ErrNoContact)
+}

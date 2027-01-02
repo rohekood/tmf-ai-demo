@@ -74,6 +74,10 @@ func TestMain(m *testing.M) {
 			log.Printf("rabbitmq url: %v", err)
 			return
 		}
+		if err = awaitBroker(rabbitURL, brokerReadyTimeout); err != nil {
+			log.Printf("rabbitmq container started but the broker is not ready: %v", err)
+			return
+		}
 		if err = declareListenerTopology(rabbitURL); err != nil {
 			log.Printf("rabbitmq topology: %v", err)
 			return
@@ -544,6 +548,7 @@ func TestRun_ResumesPublishingAndConsumingAfterBrokerConnectionLoss(t *testing.T
 	t.Cleanup(func() { _ = rmq.Terminate(ctx) })
 	url, err := rmq.AmqpURL(ctx)
 	require.NoError(t, err)
+	require.NoError(t, awaitBroker(url, brokerReadyTimeout), "rabbitmq container started but the broker is not ready")
 	require.NoError(t, declareListenerTopology(url))
 
 	oldDelay := rabbitRetryDelay

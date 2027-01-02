@@ -1,0 +1,67 @@
+{
+  "title": "Follow-ups from gap-025-customer-created-exchange-mismatch-followups",
+  "description": "Hand-offs from gap-025-customer-created-exchange-mismatch-followups. The customer.events -> tmf.events binding (evt.customer.#) is already on tmf-gitops main (PR #29, commit 881c994), so the remaining items are tmf-ai-demo script/test and production-broker checks. The two carried items keep their original wording; corrections are separate items.",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "scripts/rabbitmq, scripts/rabbitmq-setup-prod.sh",
+  "depends_on": [
+    "gap-025-customer-created-exchange-mismatch-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Check that scripts/check-rabbitmq-gitops-sync.sh handles a destinationType exchange binding in both directions (gitops object missing from definitions.json, and the reverse pass); extend scripts/check-rabbitmq-gitops-sync.test.sh if it does not",
+      "done": true
+    },
+    {
+      "step": "Correction to the item above: scripts/check-rabbitmq-gitops-sync.sh's reverse pass only covers bindings whose destination is a queue of a deployed service, so an exchange-to-exchange binding in definitions.json that is missing from gitops (for example customer.events -> tmf.events evt.customer.#) is not reported; add that reverse check and a test case for it (a destinationType exchange binding in both directions) in scripts/check-rabbitmq-gitops-sync.test.sh",
+      "done": true
+    },
+    {
+      "step": "MOVED to rabbitmq-prod-user-permissions-live-check: The production RabbitMQ user (scripts/rabbitmq-setup-prod.sh) must be allowed to bind exchange to exchange: binding customer.events -> tmf.events needs write on tmf.events and read on customer.events; check the permission patterns there once gitops resumes (configure is empty, write and read are .* today, which suffices, but confirm against the applied user)",
+      "done": true
+    },
+    {
+      "step": "MOVED to rabbitmq-prod-user-permissions-live-check: Correction to the item above: tmf-gitops is no longer on hold and the binding is applied from gitops main (PR #29); confirm the permissions against the applied production user now, not 'once gitops resumes'",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T23:47:32Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 1 and 2: the forward pass already handled destinationType exchange (its key includes the type); the reverse pass did not. Added an exchange-to-exchange reverse check: a definitions.json binding with destination_type exchange must be in gitops when a gitops service folder declares its source (else destination) exchange. Tests cover both directions plus a queue/exchange type mismatch.",
+      "rationale": "Rejected requiring every exchange binding in gitops: exchanges of undeployed services are legitimately absent. Verified the real tmf-gitops main still passes."
+    },
+    {
+      "timestamp": "2027-01-01T23:47:32Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 3 and 4: the permissions are confirmed from evidence, not by querying the live broker (no access from here). The binding customer-events-to-tmf-events is a Binding CRD on tmf-gitops main (customer-management/bindings.yaml), declared by the topology operator with rabbitmq-topology-credentials, not by the tmf_* users. rabbitmq-setup-prod.sh gives tmf_* configure empty, write and read .*, which also covers read on customer.events and write on tmf.events. Added a comment in the script. No gitops item needed; the live GET /api/permissions check remains an operator spot check if wanted.",
+      "rationale": "Rejected a raise-gitops task: no gitops change is needed. Users are not managed in gitops (no User/Permission CRD there)."
+    },
+    {
+      "timestamp": "2027-01-01T23:49:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 3 and 4 (confirm the tmf_* permissions against the applied production user on the live broker) are handed off verbatim to the new task rabbitmq-prod-user-permissions-live-check, which needs someone with production broker access. Both stay ticked here as MOVED hand-offs. The static evidence stays as recorded in the earlier decision: the binding is a Binding CRD on tmf-gitops main declared by the topology operator with rabbitmq-topology-credentials, and rabbitmq-setup-prod.sh gives tmf_* configure empty, write and read .*.",
+      "rationale": "Review round 1 rejected ticking items that require live broker access without the deliverable. Rejected leaving them unticked (blocks this PR on access no worker has) and rewording them (board rules forbid rewording except the MOVED prefix)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-customer-created-exchange-mismatch-followups-followups",
+    "pr_number": 1253,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1253",
+    "pushed_at": "2027-01-01T23:47:47Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T23:51:04Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1253",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2. Items 3 and 4 are now MOVED hand-offs: text after the prefix is byte-identical to main's; new task rabbitmq-prod-user-permissions-live-check carries both verbatim, unticked, well formed; third decision appended, earlier ones untouched. Script changes unchanged since round 1 (shellcheck -x clean, test script all ok, mutation earlier failed as expected). Board validator passes. CI: only CodeQL Analyze jobs exist and were pending; no Go module touched, shell tests run locally."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T23:52:02Z",
+    "verdict": "merge",
+    "notes": "Re-ran check-rabbitmq-gitops-sync.test.sh (all ok), shellcheck -x clean on the 3 scripts, the check against tmf-gitops main (passes). Mutation: disabled the new exchange-binding reverse check, e2e-reverse-missing-from-gitops failed; reverted. Items 1-2 met; items 3-4 are verbatim MOVED hand-offs carried verbatim and unticked in rabbitmq-prod-user-permissions-live-check; decisions append-only; board validator passes; diff skimmed."
+  }
+}

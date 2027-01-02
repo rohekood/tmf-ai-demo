@@ -1,0 +1,59 @@
+{
+  "title": "Follow-ups from gap-025-rating-api-auth review",
+  "description": "Non-blocking findings from the review of PR #839 (https://github.com/rohekood/tmf-ai-demo/pull/839) for gap-025-rating-api-auth.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/rating, services/billing-invoicing",
+  "depends_on": [
+    "gap-025-rating-api-auth"
+  ],
+  "checklist": [
+    {
+      "step": "Billing's ratingclient keeps a cached token until it nears expiry even when Rating answers 401 (a rotated signing key or a revoked client): drop the cached token on a 401 and retry once (pkg/apiauth.ClientCredentials has no invalidate), with a test; today the bill runs answer 502 chargesUnavailable until the cache expires",
+      "done": true
+    },
+    {
+      "step": "gap-025-invoicing-periodic-run (the scheduler) must read Rating through the same ratingclient/RATING_CLIENT_* credential and must not add a second credential or an unauthenticated path: note it in that task's description when it starts",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T07:52:50Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 needed no new code: services/billing-invoicing/internal/adapter/tokenrefresh (Renewing + Do, merged in #1001/#1010) already drops the cached client-credentials token on a 401 and retries once, and ratingclient.page sends through tokenrefresh.Do with renewing(ratingTokens) wired in cmd/server/main.go. Verified by ratingclient TestCharges_A401DropsTheTokenAndThePageIsRequestedOnceMoreWithANewOne; both packages run at 100.0% coverage.",
+      "rationale": "The checklist text predates that work (it says pkg/apiauth has no invalidate, which is still true, and the billing-side wrapper is the fix). Re-implementing would duplicate it; pkg/ is untouched as instructed."
+    },
+    {
+      "timestamp": "2027-01-02T07:52:50Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2: the note was recorded as an appended decisions entry on gap-025-invoicing-periodic-run, not as a description edit.",
+      "rationale": "CLAUDE.md board rules forbid editing another task's checklist and make decisions append-only on every task; they do not list the description as editable, so it is left unchanged. A decisions entry is allowed and is read with the task when it starts. Rejected: a 'MOVED to' hand-off (not wanted) and editing the description. The item is ticked on the understanding that the note exists in that task's decisions, not its description."
+    },
+    {
+      "timestamp": "2027-01-02T07:55:14Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 is met by PR #1248 (branch task/gap-025-invoicing-periodic-run, still OPEN and not merged at the time of this decision). In that branch's services/billing-invoicing/cmd/server/main.go the periodic cycle worker (worker.NewCycleWorker(uc, cycle.interval)) runs on the same usecase built with ratingclient.New(ratingURL, ratingTimeout, renewing(ratingTokens)), where ratingTokens comes from ratingCredential(getEnv) reading RATING_CLIENT_ID/RATING_CLIENT_SECRET. There is no second credential and no unauthenticated path. Item 2 is ticked on the understanding that it holds once #1248 merges.",
+      "rationale": "Reviewer asked for this instead of editing task/gap-025-invoicing-periodic-run.json, which #1248 moves to done/ and would conflict with. The earlier decision entry (note appended on the periodic-run task) is superseded and that file is reverted to origin/main. Rejected: leaving item 2 unticked (the behaviour exists on the #1248 branch) and editing the periodic-run file again."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-rating-api-auth-followups",
+    "pr_number": 1366,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1366",
+    "pushed_at": "2027-01-02T07:53:20Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T07:56:14Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1366",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only diff (this task file only; periodic-run task untouched). Item 1 reconfirmed: tokenrefresh.Do drops the cached token on a 401 and retries once, wired via renewing(ratingTokens); mutation-verified last round. Item 2: the third decision accurately describes #1248's main.go (ratingCredential from RATING_CLIENT_*, ratingclient.New(..., renewing(ratingTokens)), worker.NewCycleWorker(uc, ...) on that usecase, no second credential). It is ticked while #1248 is open, but the decision says so openly, so it is honest as a conditional; #1366 must merge only after #1248 merges (orchestrator will order them). The second decision's claim that a note was appended on the periodic-run task is superseded by the third (append-only, so not edited). Board validator passes."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T07:56:53Z",
+    "verdict": "merge",
+    "notes": "Diff touches only this task's JSON (moved to done/). Mutation of tokenrefresh.Do (forced no retry on 401) made tokenrefresh and ratingclient tests fail (TestCharges_A401DropsTheTokenAndThePageIsRequestedOnceMoreWithANewOne and the 401-burst test); reverted. #1248 (open) branch main.go confirmed: ratingCredential from RATING_CLIENT_ID/SECRET, ratingclient.New(..., renewing(ratingTokens)), worker.NewCycleWorker(uc, ...) on that usecase. Board validator passes. Branch not behind origin/main. Merge #1366 only after #1248."
+  }
+}
