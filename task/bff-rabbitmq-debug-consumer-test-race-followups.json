@@ -1,22 +1,39 @@
 {
   "title": "Follow-ups from bff-rabbitmq-debug-consumer-test-race review",
   "description": "Non-blocking findings from the review of PR #1044 (task bff-rabbitmq-debug-consumer-test-race).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/self-service/bff",
-  "depends_on": ["bff-rabbitmq-debug-consumer-test-race"],
+  "depends_on": [
+    "bff-rabbitmq-debug-consumer-test-race"
+  ],
   "checklist": [
     {
       "step": "Remove the stray blank line left before the closing brace in TestDebugConsumer_HandleMessages and in the TestDebugConsumer_HandleMessages_OrderingExchanges sub-test in debug_consumer_test.go (left where close(msgs) was deleted).",
-      "done": false
+      "done": true
     },
     {
       "step": "Make closeReasonWait injectable instead of a mutable package-level var read by the production handleMessages loop (for example a field on DebugConsumer and on fanout consumer, which already copies it as reasonWait), so tests stop rewriting shared state and the race class cannot return; production never writes it, so this is hardening only.",
-      "done": false
+      "done": true
     },
     {
       "step": "Clarify in bff-payment-method-refusal-echo-test-flake-followups that the PRECONDITION_FAILED on -count>1 for TestFanoutConsumer_EveryInstanceReceivesEveryEvent, _QueueDisappearsWithConnectionAndGapEventsAreLost and _PassiveRequiresProvisionedExchanges only appears when they run after the other fanout tests in the same package run (each passes alone at -count=2), so the fix there is exchange declaration hygiene between tests.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T23:49:20Z",
+      "recorded_by": "task-worker",
+      "decision": "Made closeReasonWait a const default; DebugConsumer gets a reasonWait field (zero = default) and closeReason takes the wait as a parameter; fanout tests set the existing FanoutConsumer.reasonWait field after construction instead of rewriting the global.",
+      "rationale": "Rejected adding a constructor parameter to newFanoutConsumer/NewDebugConsumer (touches many call sites and production wiring for a test-only knob). A struct field keeps production unchanged and removes all shared mutable state."
+    },
+    {
+      "timestamp": "2027-01-01T23:49:20Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3 was delivered as a context note appended to the description of the open task bff-payment-method-refusal-echo-test-flake-followups-followups, not its checklist.",
+      "rationale": "The named task bff-payment-method-refusal-echo-test-flake-followups is already closed in done/ and its PR merged; its open successor carries the exchange-hygiene work. Rejected editing the closed task or the successor's checklist (another task's checklist). The 'each passes alone at -count=2' claim comes from the review finding; not re-run here."
     }
   ]
 }
