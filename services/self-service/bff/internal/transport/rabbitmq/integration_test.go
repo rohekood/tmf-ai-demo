@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -190,27 +191,58 @@ func TestClient_Close_NilRPCClient(t *testing.T) {
 	(&Client{}).Close() // must not panic
 }
 
+// exchangeChannel is the slice of *amqp.Channel the exchange helpers use.
+type exchangeChannel interface {
+	ExchangeDeclare(name, kind string, durable, autoDelete, internal, noWait bool, args amqp.Table) error
+	ExchangeDelete(name string, ifUnused, noWait bool) error
+	Close() error
+}
+
+// declareExchangesWithCleanup declares the named non-durable topic exchanges on a
+// channel from open. The delete cleanup is registered BEFORE the declare loop, so a
+// failure partway through (e.g. PRECONDITION_FAILED, which also closes the channel)
+// still deletes the exchanges already declared. The cleanup deletes on a fresh
+// channel, so a closed or broken declare channel cannot leave exchanges behind on
+// the shared broker, and reports every delete error through report.
+func declareExchangesWithCleanup(t testing.TB, open func() (exchangeChannel, error), names []string, report func(format string, args ...any)) (exchangeChannel, error) {
+	t.Helper()
+	ch, err := open()
+	if err != nil {
+		return nil, err
+	}
+	t.Cleanup(func() { _ = ch.Close() }) // registered first: runs after the delete below
+	t.Cleanup(func() {
+		fresh, err := open()
+		if err != nil {
+			report("open channel to delete exchanges: %v", err)
+			return
+		}
+		defer func() { _ = fresh.Close() }()
+		for _, ex := range names {
+			if err := fresh.ExchangeDelete(ex, false, false); err != nil {
+				report("delete exchange %s: %v", ex, err)
+			}
+		}
+	})
+	for _, ex := range names {
+		if err := ch.ExchangeDeclare(ex, "topic", false, false, false, false, nil); err != nil {
+			return ch, fmt.Errorf("declare %s: %w", ex, err)
+		}
+	}
+	return ch, nil
+}
+
 // declareDebugExchanges creates the exchanges StartSubscribing binds to. They are
 // non-durable, so they are deleted when the test ends: the broker is shared with the
 // fanout tests, which declare the same exchanges durable (PRECONDITION_FAILED otherwise).
 func declareDebugExchanges(t *testing.T, c *Client) *amqp.Channel {
 	t.Helper()
-	ch, err := c.Connection().Channel()
+	open := func() (exchangeChannel, error) { return c.Connection().Channel() }
+	ch, err := declareExchangesWithCleanup(t, open, debugExchanges, t.Errorf)
 	if err != nil {
-		t.Fatalf("channel: %v", err)
+		t.Fatalf("%v", err)
 	}
-	t.Cleanup(func() { _ = ch.Close() })
-	for _, ex := range debugExchanges {
-		if err := ch.ExchangeDeclare(ex, "topic", false, false, false, false, nil); err != nil {
-			t.Fatalf("declare %s: %v", ex, err)
-		}
-	}
-	t.Cleanup(func() { // runs before the channel is closed
-		for _, ex := range debugExchanges {
-			_ = ch.ExchangeDelete(ex, false, false)
-		}
-	})
-	return ch
+	return ch.(*amqp.Channel)
 }
 
 func TestDebugConsumer_StartSubscribing_ForwardsBrokerMessages(t *testing.T) {
@@ -344,5 +376,122 @@ func TestDebugConsumer_StartSubscribing_BindsEveryExchange(t *testing.T) {
 	}
 	if len(f.bound) != len(debugExchanges) {
 		t.Errorf("bound %v, want %v", f.bound, debugExchanges)
+	}
+}
+
+// fakeExchangeChannel scripts declare/delete outcomes and records what happened.
+type fakeExchangeChannel struct {
+	declareFailOn string // exchange whose declare fails ("" = none)
+	deleteErr     error
+	declared      []string
+	deleted       []string
+	closed        bool
+}
+
+func (f *fakeExchangeChannel) ExchangeDeclare(name, _ string, _, _, _, _ bool, _ amqp.Table) error {
+	if name == f.declareFailOn {
+		return errors.New("PRECONDITION_FAILED")
+	}
+	f.declared = append(f.declared, name)
+	return nil
+}
+
+func (f *fakeExchangeChannel) ExchangeDelete(name string, _, _ bool) error {
+	f.deleted = append(f.deleted, name)
+	return f.deleteErr
+}
+
+func (f *fakeExchangeChannel) Close() error { f.closed = true; return nil }
+
+// A declare failure partway through the loop must still delete the exchanges that
+// were declared before it (cleanup registered before the loop), on a fresh channel.
+func TestDeclareExchangesWithCleanup_FailurePathStillDeletes(t *testing.T) {
+	names := []string{"ex1", "ex2", "ex3"}
+	declareCh := &fakeExchangeChannel{declareFailOn: "ex2"}
+	freshCh := &fakeExchangeChannel{}
+	chans := []*fakeExchangeChannel{declareCh, freshCh}
+	open := func() (exchangeChannel, error) {
+		c := chans[0]
+		chans = chans[1:]
+		return c, nil
+	}
+	var reports []string
+	var gotErr error
+	t.Run("inner", func(t *testing.T) {
+		_, gotErr = declareExchangesWithCleanup(t, open, names, func(f string, a ...any) {
+			reports = append(reports, fmt.Sprintf(f, a...))
+		})
+	}) // inner cleanups have run here
+	if gotErr == nil || !strings.Contains(gotErr.Error(), "declare ex2") {
+		t.Fatalf("err = %v, want declare ex2 failure", gotErr)
+	}
+	if len(declareCh.declared) != 1 || declareCh.declared[0] != "ex1" {
+		t.Fatalf("declared = %v, want [ex1] before the failure", declareCh.declared)
+	}
+	if len(declareCh.deleted) != 0 {
+		t.Errorf("deleted on the broken declare channel: %v", declareCh.deleted)
+	}
+	if strings.Join(freshCh.deleted, ",") != "ex1,ex2,ex3" {
+		t.Errorf("fresh channel deleted %v, want all names", freshCh.deleted)
+	}
+	if !freshCh.closed || !declareCh.closed {
+		t.Errorf("channels closed: fresh=%v declare=%v", freshCh.closed, declareCh.closed)
+	}
+	if len(reports) != 0 {
+		t.Errorf("unexpected reports: %v", reports)
+	}
+}
+
+func TestDeclareExchangesWithCleanup_ReportsDeleteErrors(t *testing.T) {
+	declareCh := &fakeExchangeChannel{}
+	freshCh := &fakeExchangeChannel{deleteErr: errors.New("channel closed")}
+	chans := []*fakeExchangeChannel{declareCh, freshCh}
+	open := func() (exchangeChannel, error) {
+		c := chans[0]
+		chans = chans[1:]
+		return c, nil
+	}
+	var reports []string
+	var gotErr error
+	t.Run("inner", func(t *testing.T) {
+		_, gotErr = declareExchangesWithCleanup(t, open, []string{"a", "b"}, func(f string, a ...any) {
+			reports = append(reports, fmt.Sprintf(f, a...))
+		})
+	})
+	if gotErr != nil {
+		t.Fatalf("err = %v", gotErr)
+	}
+	if len(reports) != 2 || !strings.Contains(reports[0], "delete exchange a: channel closed") ||
+		!strings.Contains(reports[1], "delete exchange b: channel closed") {
+		t.Errorf("reports = %v, want one per failed delete", reports)
+	}
+}
+
+func TestDeclareExchangesWithCleanup_OpenErrors(t *testing.T) {
+	boom := errors.New("no channel")
+	if _, err := declareExchangesWithCleanup(t, func() (exchangeChannel, error) { return nil, boom }, []string{"a"}, t.Errorf); !errors.Is(err, boom) {
+		t.Fatalf("err = %v, want %v", err, boom)
+	}
+
+	// The fresh channel for the delete cleanup cannot be opened: reported, not lost.
+	declareCh := &fakeExchangeChannel{}
+	calls := 0
+	open := func() (exchangeChannel, error) {
+		calls++
+		if calls == 1 {
+			return declareCh, nil
+		}
+		return nil, boom
+	}
+	var reports []string
+	t.Run("inner", func(t *testing.T) {
+		if _, err := declareExchangesWithCleanup(t, open, []string{"a"}, func(f string, a ...any) {
+			reports = append(reports, fmt.Sprintf(f, a...))
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if len(reports) != 1 || !strings.Contains(reports[0], "open channel to delete exchanges: no channel") {
+		t.Errorf("reports = %v", reports)
 	}
 }
