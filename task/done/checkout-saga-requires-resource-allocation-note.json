@@ -38,5 +38,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Note verified: pocv saga sends cmd.inventory.resource.reserve/release answered by resource-allocation; qualification queries query.inventory.resource.capacity (services/qualification/internal/adapter/rpc/inventory_client.go), also answered by resource-allocation. Umbrella 0.57.2 is a patch (docs-only); Chart.lock holds dependency digests only, so it needs no change. scripts/check-helm-charts.sh OK; board validator clean. Item 2: a pointer decision on gap-025-checkout-capacity-hold-followups is the rules-compliant form (decisions are append-only, checklist untouched); accepted as met. No Go code changed, so no Go test/coverage job applies; only CodeQL Analyze jobs were pending at review time."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T00:02:54Z",
+    "verdict": "merge",
+    "notes": "Re-ran scripts/check-helm-charts.sh (helm charts OK) and the board validator (no violations). Grepped code: resource-allocation handles cmd.inventory.resource.reserve/release (handler/checkout.go) and query.inventory.resource.capacity (handler/capacity.go), so README and values note are right. Umbrella 0.57.0 to 0.57.2 is a docs/comment-only patch per docs/KUBERNETES.md section 6; Chart.lock untouched and no subchart changed. gap-025 diff vs main is a pure append of a decisions entry, checklist untouched. Skimmed all 6 diff files."
   }
 }
