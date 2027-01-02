@@ -23,6 +23,10 @@
     {
       "step": "Do not turn the consumer on before real-gdpr-erasure-billing-invoicing-ledger has landed, or accept that every confirmation says retained: until then the bills stay keyed by the customer id, and a bill run after an erase writes the customer id into a new outbox row (the ledger check on writes belongs to that task)",
       "done": false
+    },
+    {
+      "step": "Add a repository test that an evt.bill.overdue / dunning outbox row (payload carries customerId and billingAccountId, internal/adapter/publisher/dunning.go) is scrubbed by EraseCustomer too; erase_test.go only uses evt.bill.issued payloads, though the match is on the payload keys and would cover it",
+      "done": false
     }
   ],
   "questions": [],
