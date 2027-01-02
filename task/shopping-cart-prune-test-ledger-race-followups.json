@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from shopping-cart-prune-test-ledger-race review",
   "description": "Non-blocking findings from the review of shopping-cart-prune-test-ledger-race (PR #1326).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/shopping-cart",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "In services/shopping-cart/cmd/server/main_test.go TestRun_PrunesAbandonedCartsAndTheOldLedger, make the insertCart and ledger require.Eventually conditions keep the last insert error and report it in the failure message (or retry only on SQLSTATE 42P01 and fail at once on any other error), so a real failure such as a bad column is not reported as 'the erased_customers table was never migrated' after 30s.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T07:13:29Z",
+      "recorded_by": "task-worker",
+      "decision": "Retry the inserts on any error and report the last insert error on timeout, rather than retrying only on SQLSTATE 42P01.",
+      "rationale": "Tried 42P01-only first: the test failed at once with SQLSTATE 42703 (column of carts does not exist), because carts is created first and its columns are added by later migrations, so transient errors other than 42P01 are expected during startup. A shared helper now keeps the last error and fails with it after 30s."
     }
   ]
 }
