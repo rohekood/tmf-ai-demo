@@ -1,7 +1,7 @@
 {
   "title": "service-inventory: index the audit redaction lookup",
   "description": "Parent task real-gdpr-erasure-audit-redact-scan-cost added to the erasure kit the opt-in indexed lookup of audit.redact_subject: audit.redact_subject scans all of audit.logged_actions in the erase transaction (measured 4 to 6 s over 1 000 000 audit rows, linear in the table, under the per-customer advisory lock). The kit now renders, as new migrations, the expression indexes (erasure.AuditRedactIndexMigrations: one CREATE INDEX CONCURRENTLY file each) and the function re-rendered with AuditRedactConfig.IndexedLookup true (13 to 24 ms). This task adopts them in service-inventory (services/service-inventory/internal/infrastructure/postgres/migrations). Read docs/architecture/MIGRATIONS.md s.3 (CONCURRENTLY files) first.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/service-inventory",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T05:10:00Z",
@@ -35,5 +34,12 @@
     "pr_number": 1317,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1317",
     "pushed_at": "2027-01-02T05:09:57Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T05:15:25Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1317",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "service-inventory tests (-race -p 1), coverage gate 100%, golangci-lint, vet, gofmt, modules-standalone and external-doc-citations pass locally; mutation (000008 down made a no-op) fails both new tests. Kit-equality holds: the lock_timeout prefix on 000010 is hand-added (lockTimeout+kit rendering, same as 000006), not part of the kit rendering; MIGRATIONS.md s.3 exempts CREATE OR REPLACE FUNCTION plus GRANT files from lock_timeout, so bare and prefixed are both conformant and #1309 and #1312 are not wrong. CI jobs were still pending at review time."
   }
 }
