@@ -40,6 +40,19 @@ env:
     clientId: ""
     secretName: ""
     clientSecretKey: APPOINTMENT_CLIENT_SECRET
+  # Recommendation (TMF680; the caller's up-sell and cross-sell offers, GET /api/me/recommendations).
+  # Off while url is empty: no RECOMMENDATION_URL variable is set and the route is not registered.
+  # The offers are advisory: while the service is down or slow the BFF answers an empty list. The
+  # service's API takes no credential yet (gap-025-recommendation-api-auth), so no client id or secret.
+  # Enable the recommendation chart's networkPolicy.ingress.bffPods when its policy is on.
+  #   url: RECOMMENDATION_URL, e.g. http://<release>-recommendation:8080 (the recommendation chart's Service).
+  #   external: not used by this chart; the umbrella reads it. The umbrella refuses a url while
+  #     recommendation.enabled=false unless external=true (the url points at a recommendation of
+  #     another release or namespace).
+  # env.extra must not set RECOMMENDATION_* while url is set (duplicate env names): the render fails.
+  recommendation:
+    url: ""
+    external: false
   # Order Management (the order confirmation page's order read, GET /api/me/orders/{id}; the
   # appointment ownership check; cancel). Off while url is empty: no ORDER_MANAGEMENT_* variable is
   # set, and those routes answer that the order is not available. With url set, the BFF calls Order
@@ -268,6 +281,12 @@ networkPolicy:
     # selects the appointment pods of the same release (chart name appointment); use ipBlock or
     # selectors if it runs elsewhere. Ports must match the URL.
     appointment:
+      to: []
+      ports: [8080]
+    # Recommendation (env.recommendation.url), rendered only when that is set. Empty `to` selects
+    # the recommendation pods of the same release (chart name recommendation); use ipBlock or
+    # selectors if it runs elsewhere. Ports must match the URL.
+    recommendation:
       to: []
       ports: [8080]
     # Order Management (env.orderManagement.url), rendered only when that is set. Empty `to`

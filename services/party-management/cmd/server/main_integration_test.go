@@ -94,6 +94,11 @@ func stack(t *testing.T) (postgresURL, amqpURL string) {
 			return
 		}
 		rabbitURL, stackErr = rmqC.AmqpURL(ctx)
+		if stackErr == nil {
+			if e := awaitBroker(rabbitURL, brokerReadyTimeout); e != nil {
+				stackErr = fmt.Errorf("rabbitmq container started but the broker is not ready: %w", e)
+			}
+		}
 	})
 	if stackErr != nil {
 		t.Skipf("Skipping integration test: testcontainers unavailable: %v", stackErr)

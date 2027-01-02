@@ -47,7 +47,9 @@ type CartItemTable struct {
 	OneTimeTaxRate    float64 `gorm:"type:decimal(7,4);not null"`
 	OneTimeNetAmount  float64 `gorm:"type:decimal(10,2);not null"`
 	OneTimeTaxAmount  float64 `gorm:"type:decimal(10,2);not null"`
-	CreatedAt         time.Time
+	// The priceAlteration list of the recurring price (migration 000011); NULL = none.
+	PriceAlterations []domain.PriceAlteration `gorm:"type:jsonb;serializer:json"`
+	CreatedAt        time.Time
 }
 
 func (CartItemTable) TableName() string {
@@ -99,6 +101,7 @@ func toDomainCart(t *CartTable) *domain.Cart {
 			OneTimeTaxRate:    item.OneTimeTaxRate,
 			OneTimeNetAmount:  item.OneTimeNetAmount,
 			OneTimeTaxAmount:  item.OneTimeTaxAmount,
+			PriceAlterations:  item.PriceAlterations,
 		}
 	}
 	return &domain.Cart{
@@ -143,6 +146,7 @@ func toDAOCart(d *domain.Cart) *CartTable {
 			OneTimeTaxRate:    item.OneTimeTaxRate,
 			OneTimeNetAmount:  item.OneTimeNetAmount,
 			OneTimeTaxAmount:  item.OneTimeTaxAmount,
+			PriceAlterations:  item.PriceAlterations,
 		}
 	}
 

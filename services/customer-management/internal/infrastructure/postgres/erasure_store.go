@@ -180,8 +180,8 @@ func (s *ErasureStore) RecordAttempt(ctx context.Context, requestID string, caus
 	}).Error
 }
 
-// outcomeNothingFound is the erasure.Outcome a service reports when it had nothing left to change.
-const outcomeNothingFound = "nothing_found"
+// outcomeNothingFound is the outcome a service reports when it had nothing left to change.
+const outcomeNothingFound = string(erasure.OutcomeNothingFound)
 
 // AddConfirmation stores the confirmation on the customer's latest request, under its row lock. A
 // nothing_found confirmation does not replace a stored retained or erased one of the same service.

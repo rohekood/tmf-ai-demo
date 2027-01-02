@@ -110,3 +110,22 @@ func TestCartItem_MarshalJSON_RealZeroTaxRateIsEmitted(t *testing.T) {
 	require.Len(t, prices, 1)
 	assert.Equal(t, map[string]any{"priceType": "recurring", "unitPrice": 40.0, "currency": "EUR", "taxRate": 0.0}, prices[0])
 }
+
+// TMF622/TMF663: a discounted item carries the alterations as priceAlteration of the recurring
+// itemPrice entry, each with a negative duty-free amount in the item's currency; the flat fields and
+// an item without alterations are unchanged.
+func TestCartItem_MarshalJSON_PriceAlteration(t *testing.T) {
+	item := domain.CartItem{ID: "i", UnitAmount: 35, Currency: "EUR", TaxRate: fp(0.24), PriceAlterations: []domain.PriceAlteration{
+		domain.NewPriceAlteration("VIP tier discount", -4, "EUR"), domain.NewPriceAlteration("Summer", -1.01, "EUR"),
+	}}
+	prices := marshalMap(t, item)["itemPrice"].([]any)
+	require.Len(t, prices, 1)
+	assert.Equal(t, map[string]any{
+		"priceType": "recurring", "unitPrice": 35.0, "currency": "EUR", "taxRate": 0.24,
+		"priceAlteration": []any{
+			map[string]any{"name": "VIP tier discount", "priceType": "recurring", "price": map[string]any{"dutyFreeAmount": map[string]any{"unit": "EUR", "value": -4.0}}},
+			map[string]any{"name": "Summer", "priceType": "recurring", "price": map[string]any{"dutyFreeAmount": map[string]any{"unit": "EUR", "value": -1.01}}},
+		},
+	}, prices[0])
+	assert.NotContains(t, marshalMap(t, item), "priceAlterations", "no flat field")
+}

@@ -40,9 +40,13 @@ func (u *usagePrice) QuoteUsage(ctx context.Context, q domain.UsageQuery) (domai
 	if !found {
 		return domain.UsageQuote{}, fmt.Errorf("%w: %s", domain.ErrCustomerNotReplicated, q.CustomerID)
 	}
+	region, err := u.repo.GetCustomerCountry(ctx, q.CustomerID)
+	if err != nil {
+		return domain.UsageQuote{}, err
+	}
 	campaigns, err := u.repo.GetCampaigns(ctx)
 	if err != nil {
 		return domain.UsageQuote{}, err
 	}
-	return domain.QuoteUsage(price, q, tier, campaigns, u.tax), nil
+	return domain.QuoteUsage(price, q, tier, region, campaigns, u.tax), nil
 }

@@ -23,7 +23,7 @@ new_repo() {
 }
 
 printf 'go 1.22\n\nuse (\n\t./pkg\n\t./services/a\n\t./services/b\n)\n' >"$tmp/go.work"
-printf '# comment\n\nservices/b services/a/shared/\nservices/b services/a/one.txt\nui docs/ui-only/\nui docs/ui.json\n* docs/interfaces/\n' >"$tmp/inputs.txt"
+printf '# comment\n\nservices/b services/a/shared/\nservices/b services/a/one.txt\nui docs/ui-only/\nui docs/ui.json\nservices/b docs/goonly/ go-only\n* docs/interfaces/\n' >"$tmp/inputs.txt"
 new_repo "$tmp/repo" "$tmp/go.work" "$tmp/inputs.txt"
 repo="$tmp/repo"
 
@@ -69,6 +69,13 @@ run_case input-file '["services/a","services/b"]' main services/a/one.txt
 run_case input-file-lookalike '["services/a"]' main services/a/one.txt2
 run_case input-dir-lookalike '["services/a"]' main services/a/sharedx/y.go
 run_case input-dir-substring-lookalike '[]' main vendor/services/a/shared/x.go
+# go-only rules: Go sources and module files select, anything else under the path does not.
+run_case go-only-go-file '["services/b"]' main docs/goonly/deep/x.go
+run_case go-only-go-mod '["services/b"]' main docs/goonly/go.mod
+run_case go-only-go-sum '["services/b"]' main docs/goonly/sub/go.sum
+run_case go-only-readme '[]' main docs/goonly/README.md
+run_case go-only-sql '[]' main docs/goonly/migrations/1.sql
+run_case go-only-go-lookalike '[]' main docs/goonly/x.gox
 # The ui pseudo-module is a valid rule target but never selects a go.work module or enters the matrix.
 run_case ui-input-dir-not-in-matrix '[]' main docs/ui-only/cases.json
 run_case ui-input-file-not-in-matrix '[]' main docs/ui.json
@@ -76,7 +83,9 @@ run_case input-star "$all" main docs/interfaces/x.json
 run_case input-star-lookalike '[]' main docs/interfaces.md
 
 # A bad or missing rules file fails closed, also when a shared input selects everything anyway.
-for bad in 'services/nope services/a/' 'services/b'; do
+# (a fourth field is never ignored; a ui rule takes no filter, ci-plan.sh would not honour it)
+for bad in 'services/nope services/a/' 'services/b' 'services/b services/a/ gofiles' \
+  'services/b services/a/ go-only extra' 'services/b services/a/ extra' 'ui docs/ui-only/ go-only'; do
   printf '%s\n' "$bad" >"$tmp/bad.txt"
   new_repo "$tmp/bad" "$tmp/go.work" "$tmp/bad.txt"
   mkdir -p "$tmp/bad/pkg"
@@ -105,6 +114,29 @@ else
   echo "ok: crlf-rules"
 fi
 rm -rf "$tmp/crlf"
+# A CRLF go-only line keeps a \r on the filter (and, after trailing blanks, on a lone last field): both are stripped.
+# crlf_go_only_case <name> <rules line, printf format> <file changed> <expected stdout>
+crlf_go_only_case() {
+  local name="$1" got
+  # shellcheck disable=SC2059 # the rules line is a printf format with \r escapes
+  printf "$2" >"$tmp/crlf-go.txt"
+  new_repo "$tmp/crlf" "$tmp/go.work" "$tmp/crlf-go.txt"
+  mkdir -p "$tmp/crlf/$(dirname "$3")"
+  echo x >>"$tmp/crlf/$3"
+  git -C "$tmp/crlf" add -A
+  git -C "$tmp/crlf" commit -q -m change
+  got="$("$tmp/crlf/scripts/ci-changed-modules.sh" main~1 2>&1)"
+  if [ "$got" != "$4" ]; then
+    echo "FAIL: $name: got $got, want $4"; failures=$((failures + 1))
+  else
+    echo "ok: $name"
+  fi
+  rm -rf "$tmp/crlf"
+}
+crlf_go_only_case crlf-go-only-go-file 'services/b docs/goonly/ go-only\r\n' docs/goonly/x.go '["services/b"]'
+crlf_go_only_case crlf-go-only-readme 'services/b docs/goonly/ go-only\r\n' docs/goonly/README.md '[]'
+crlf_go_only_case crlf-go-only-trailing-blank 'services/b docs/goonly/ go-only \r\n' docs/goonly/x.go '["services/b"]'
+crlf_go_only_case crlf-no-filter-trailing-blank 'services/b docs/goonly/ \r\n' docs/goonly/README.md '["services/b"]'
 
 # A directory rule without the trailing slash fails (it would be an exact-file rule that never matches).
 printf 'services/b services/a/shared\n' >"$tmp/noslash.txt"
@@ -236,6 +268,25 @@ for svc in customer-management party-management product-catalog-management shopp
   real_case "e2e-builds-$svc" "services/$svc/x.go" "services/$svc,tests/e2e"
 done
 real_case import-guards-walk-tests tests/e2e/x.go pkg,services/pocv
+# The import guards read Go sources only: a non-Go file under services/ or tests/ selects neither pkg nor pocv.
+real_case_absent() { # <name> <file changed> <module that must NOT be selected>
+  local name="$1" file="$2" got
+  git -C "$repo" checkout -q -B "real-$name" main
+  mkdir -p "$repo/$(dirname "$file")"
+  echo "$name" >>"$repo/$file"
+  git -C "$repo" add -A
+  git -C "$repo" commit -q -m "$name"
+  got="$("$repo/scripts/ci-changed-modules.sh" main 2>&1)"
+  if grep -qF "\"$3\"" <<<"$got"; then
+    echo "FAIL: real-$name: $3 selected in $got"; failures=$((failures + 1))
+  else
+    echo "ok: real-$name"
+  fi
+}
+real_case_absent import-guards-ignore-readme services/rating/README.md pkg
+real_case_absent import-guards-ignore-migration services/rating/internal/migrations/1_x.sql services/pocv
+real_case import-guards-go-mod services/rating/go.mod pkg,services/pocv
+real_case pocv-reads-self-service-contracts services/self-service/docs/contracts/new.json services/pocv
 real_case pkg-erasure-docs-personal-data docs/architecture/PERSONAL_DATA.md pkg
 real_case pkg-erasure-docs-secrets docs/PRODUCTION_SECRETS.md pkg
 real_case pkg-erasure-docs-backup docs/BACKUP_RESTORE.md pkg

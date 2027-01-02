@@ -369,6 +369,9 @@ func TestDebugSubscriber_ReconcileDoesNotStartWhileRunning(t *testing.T) {
 	f := &subFake{}
 	active := true
 	s := newTestSubscriber(f, &active)
+	// Registered up front so the timeout t.Fatal path below also stops the
+	// subscriber and its consumer.
+	t.Cleanup(s.Stop)
 	var starts atomic.Int32
 	s.start = func(dc *DebugConsumer, ex string) error {
 		if starts.Add(1) > 1 {
@@ -386,7 +389,6 @@ func TestDebugSubscriber_ReconcileDoesNotStartWhileRunning(t *testing.T) {
 	if n := starts.Load(); n != 1 {
 		t.Errorf("start called %d times, want 1 (a consumer was started while one was current)", n)
 	}
-	s.Stop()
 }
 
 // Stop must not wait for a slow broker start, and the consumer that start

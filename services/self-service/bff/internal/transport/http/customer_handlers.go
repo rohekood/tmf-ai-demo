@@ -35,6 +35,7 @@ type Handler struct {
 	productHandler *ProductHandler
 	meOrderHandler *MeOrderHandler
 	appointment    *MeAppointmentHandler
+	recommendation *RecommendationHandler
 	hub            *Hub
 }
 
@@ -50,6 +51,7 @@ func NewHandler(client RPCClient, hub *Hub) *Handler {
 		productHandler: NewProductHandler(client),
 		meOrderHandler: meOrders,
 		appointment:    NewMeAppointmentHandler(meOrders),
+		recommendation: NewRecommendationHandler(client),
 		hub:            hub,
 	}
 }
@@ -105,6 +107,10 @@ func (h *Handler) SetAppointmentTokenSource(ts TokenSource) { h.appointment.SetT
 // empty keeps the routes off (they also need Order Management, see EnableOrderManagement).
 func (h *Handler) EnableAppointment(baseURL string) { h.appointment.Enable(baseURL) }
 
+// EnableRecommendation points GET /api/me/recommendations at the Recommendation service's base URL;
+// empty keeps the route off.
+func (h *Handler) EnableRecommendation(baseURL string) { h.recommendation.Enable(baseURL) }
+
 // RegisterRoutes registers all API routes
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	// Customer routes
@@ -136,6 +142,10 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	// The caller's installation appointment of their own order (auth required; registered only when
 	// Appointment Management and Order Management are configured)
 	h.appointment.RegisterRoutes(mux)
+
+	// The caller's own product recommendations (auth required; registered only when the
+	// Recommendation service is configured)
+	h.recommendation.RegisterRoutes(mux)
 }
 
 func getHeaders(r *http.Request) map[string]any {

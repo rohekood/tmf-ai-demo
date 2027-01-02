@@ -64,6 +64,29 @@ type Item struct {
 	// OneTime is the item's one-time fee (an install fee) next to the recurring UnitAmount; nil
 	// when the offering has none. Net of VAT, in Currency; absent from the JSON when nil.
 	OneTime *OneTimeFee `json:"oneTime,omitempty"`
+	// PriceAlterations explain UnitAmount: the tier discount and campaigns (TMF622/TMF663
+	// priceAlteration of the cart's recurring itemPrice entry), per unit, copied as the cart
+	// published them. Absent from the JSON when the item was not discounted.
+	PriceAlterations []PriceAlteration `json:"priceAlteration,omitempty"`
+}
+
+// PriceAlteration is a priceAlteration of the recurring price of one unit, in the shape the cart
+// publishes (docs/interfaces/shopping-cart.json): a negative duty-free amount.
+type PriceAlteration struct {
+	Name      string          `json:"name"`
+	PriceType string          `json:"priceType"`
+	Price     AlterationPrice `json:"price"`
+}
+
+// AlterationPrice is the price of a PriceAlteration.
+type AlterationPrice struct {
+	DutyFreeAmount Money `json:"dutyFreeAmount"`
+}
+
+// Money is a TMF amount with its currency.
+type Money struct {
+	Unit  string  `json:"unit"`
+	Value float64 `json:"value"`
 }
 
 // OneTimeFee is the oneTime price of an item as the cart carries it (itemPrice[] with priceType
@@ -124,6 +147,8 @@ func ParsePricedCart(payload []byte) (PricedCart, error) {
 				TaxRate   *float64 `json:"taxRate"`
 				Net       float64  `json:"netAmount"`
 				Tax       float64  `json:"taxAmount"`
+				// PriceAlteration is on the recurring entry of a discounted item.
+				PriceAlteration []PriceAlteration `json:"priceAlteration"`
 			} `json:"itemPrice"`
 		} `json:"items"`
 		TotalPrice []struct {
@@ -158,10 +183,12 @@ func ParsePricedCart(payload []byte) (PricedCart, error) {
 		items[i].Currency = strings.TrimSpace(ci.Currency)
 		items[i].OneTime = nil
 		items[i].TaxRate = nil
+		items[i].PriceAlterations = nil
 		for _, p := range ci.ItemPrice {
 			switch p.PriceType {
 			case priceTypeRecurring:
 				items[i].TaxRate = p.TaxRate
+				items[i].PriceAlterations = p.PriceAlteration
 			case priceTypeOneTime:
 				var rate float64
 				if p.TaxRate != nil {

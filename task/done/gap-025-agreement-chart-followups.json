@@ -1,0 +1,57 @@
+{
+  "title": "Follow-ups from gap-025-agreement-chart",
+  "description": "Items left out of PR for gap-025-agreement-chart because they depend on other tasks or touch other charts.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "releases/charts",
+  "depends_on": [
+    "gap-025-agreement-chart"
+  ],
+  "checklist": [
+    {
+      "step": "MOVED to gap-025-agreement-chart-auth-wiring: When the BFF calls agreement (gap-025-agreement-read-api-auth item 3), add an opt-in networkPolicy.ingress.bffPods peer to releases/charts/agreement (as order-management has), the bff chart's AGREEMENT_URL env and umbrella/check-helm-charts.sh assertions; the bff chart is not touched by gap-025-agreement-chart",
+      "done": true
+    },
+    {
+      "step": "MOVED to gap-025-agreement-chart-auth-wiring: When gap-025-agreement-read-api-auth lands, wire AUTH_ISSUER_URL, AUTH_AUDIENCE and CUSTOMER_ID_CLAIM_KEY (and APP_ENV if read) in releases/charts/agreement, the HTTPS 443 egress for the issuer's JWKS, an umbrella auth guard like rating's and check-helm-charts.sh cases; update values.yaml and the umbrella comment that say the API is unauthenticated",
+      "done": true
+    },
+    {
+      "step": "Close raise-gitops-agreement-deployment-items or raise-gitops-agreement-chart-items as a duplicate of the other (overlapping scope)",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T23:39:41Z",
+      "recorded_by": "task-worker",
+      "decision": "No chart change in this task: items 1 and 2 are handed off to a new task depending on gap-025-agreement-read-api-auth, item 3 to its own task.",
+      "rationale": "Items 1 and 2 wire a BFF caller and auth env that do not exist yet (read-api-auth is open); adding values now would be untestable dead config and would be rewritten by that task. Item 3 closes a task, which a worker never does, and the target task is on open PR #1223. Rejected: editing either gitops raise task here (another task's checklist)."
+    },
+    {
+      "timestamp": "2027-01-01T23:41:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3 needs no action: both raise-gitops-agreement-deployment-items (PR #1223) and raise-gitops-agreement-chart-items are already closed on main, so no duplicate remains open. The remaining overlap is tracked by item 8 of raise-gitops-agreement-deployment-items-followups. The duplicate-gitops task created earlier in this PR is deleted.",
+      "rationale": "Review found the premise of item 3 no longer holds. Rejected: keeping a separate task to close an already-closed task, which would be dead work."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-agreement-chart-followups",
+    "pr_number": 1249,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1249",
+    "pushed_at": "2027-01-01T23:39:56Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T23:42:43Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1249",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework 1 (board-only PR). Duplicate task file deleted; item 3 text identical to main and ticked; items 1 and 2 verbatim MOVED, carried unticked on gap-025-agreement-chart-auth-wiring; decisions append-only; validator clean. Both raise-gitops tasks confirmed closed in task/done on main (#1223). Minor: decision cites 'item 8' but the overlap/dedup item in raise-gitops-agreement-deployment-items-followups is item 7 (7 items on main); tracked in gap-025-agreement-chart-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T23:43:41Z",
+    "verdict": "merge",
+    "notes": "Board-only PR. Re-checked: item 3 text identical to main and ticked; items 1 and 2 verbatim MOVED, carried unticked in gap-025-agreement-chart-auth-wiring (depends_on gap-025-agreement-read-api-auth); no duplicate gitops task on main or branch; both raise-gitops-agreement-chart-items and -deployment-items are in task/done on main; decisions append-only (main had none); follow-up file well formed (item 8 is really item 7, confirmed against main); validate_tasks.py clean (1264 files). No code changed, so tests/coverage not applicable."
+  }
+}

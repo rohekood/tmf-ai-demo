@@ -62,11 +62,31 @@ func (r *Repo) MarkMessageSent(ctx context.Context, id string, sentAt time.Time)
 		return err
 	}
 	return tx.Model(&MessageModel{}).Where("id = ?", id).
-		Updates(map[string]any{"state": domain.StateCompleted, "send_time": sentAt}).Error
+		Updates(map[string]any{"state": domain.StateCompleted, "send_time": sentAt, "claimed_at": nil}).Error
+}
+
+// ClaimMessage marks the message inProgress at at, before the channel is called: the claim is
+// committed on its own, so a sender that dies after the send leaves a claim, never an unsent-looking
+// message. A completed message is not claimed (domain.ErrNotFound: nothing to claim).
+func (r *Repo) ClaimMessage(ctx context.Context, id string, at time.Time) error {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	res := tx.Model(&MessageModel{}).Where("id = ? AND state <> ?", id, domain.StateCompleted).
+		Updates(map[string]any{"state": domain.StateInProgress, "claimed_at": at})
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
 }
 
 // RecordSendFailure adds one to the message's failed sends and moves it to failed when the count
-// reaches ceiling, in one statement; it returns the state afterwards.
+// reaches ceiling, in one statement, and releases the claim (below the ceiling the message is
+// initial again, for the next attempt); it returns the state afterwards.
 func (r *Repo) RecordSendFailure(ctx context.Context, id string, ceiling int) (string, error) {
 	tx, err := WriteTx(ctx)
 	if err != nil {
@@ -74,10 +94,11 @@ func (r *Repo) RecordSendFailure(ctx context.Context, id string, ceiling int) (s
 	}
 	var m MessageModel
 	res := tx.Model(&m).Clauses(clause.Returning{Columns: []clause.Column{{Name: "state"}}}).
-		Where("id = ? AND state = ?", id, domain.StateInitial).
+		Where("id = ? AND state IN ?", id, []string{domain.StateInitial, domain.StateInProgress}).
 		Updates(map[string]any{
-			"attempts": gorm.Expr("attempts + 1"),
-			"state":    gorm.Expr("CASE WHEN attempts + 1 >= ? THEN ? ELSE state END", ceiling, domain.StateFailed),
+			"attempts":   gorm.Expr("attempts + 1"),
+			"state":      gorm.Expr("CASE WHEN attempts + 1 >= ? THEN ? ELSE ? END", ceiling, domain.StateFailed, domain.StateInitial),
+			"claimed_at": nil,
 		})
 	if res.Error != nil {
 		return "", res.Error
@@ -123,7 +144,7 @@ func (r *Repo) CompleteResend(ctx context.Context, id string, sentAt time.Time) 
 		return err
 	}
 	return tx.Model(&MessageModel{}).Where("id = ?", id).
-		Updates(map[string]any{"state": domain.StateCompleted, "send_time": sentAt, "attempts": 0}).Error
+		Updates(map[string]any{"state": domain.StateCompleted, "send_time": sentAt, "attempts": 0, "claimed_at": nil}).Error
 }
 
 // FailResend leaves the message failed, its count reset to the one refusal of the resend.
@@ -133,7 +154,7 @@ func (r *Repo) FailResend(ctx context.Context, id string) error {
 		return err
 	}
 	return tx.Model(&MessageModel{}).Where("id = ?", id).
-		Updates(map[string]any{"state": domain.StateFailed, "attempts": 1}).Error
+		Updates(map[string]any{"state": domain.StateFailed, "attempts": 1, "claimed_at": nil}).Error
 }
 
 // OrderCustomer returns the customer of any message stored for the order, "" when there is none.

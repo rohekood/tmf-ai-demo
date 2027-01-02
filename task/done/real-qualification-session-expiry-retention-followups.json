@@ -1,0 +1,50 @@
+{
+  "title": "Follow-ups from real-qualification-session-expiry-retention review",
+  "description": "Non-blocking findings from the review of real-qualification-session-expiry-retention (PR https://github.com/rohekood/tmf-ai-demo/pull/1100).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/qualification",
+  "depends_on": [
+    "real-qualification-session-expiry-retention"
+  ],
+  "checklist": [
+    {
+      "step": "Add a test that runs Get and the SessionPruner under a non-UTC session TimeZone (SET TIME ZONE 'America/New_York' or PGTZ on the connection) and shows expiry and deletion are unchanged; today seedSession writes expires_at with the same dbNowUTC expression, so a TZ mismatch would not be caught",
+      "done": true
+    },
+    {
+      "step": "Pruner.pruneOn: the `redacted` count scanned from audit.redact_sessions is unused; assert it equals the number of deleted sessions' audit rows or drop the variable",
+      "done": true
+    },
+    {
+      "step": "Make the postgres package tests less container-hungry (many startPG per package exceeded the 9m timeout on a loaded machine); e.g. share one container per test group",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T06:09:09Z",
+      "recorded_by": "task-worker",
+      "decision": "Dropped the unused `redacted` count in Pruner.pruneOn (ExecContext instead of QueryRowContext+Scan); shared one Postgres container per test package run using a template database per migration version, cloned per test.",
+      "rationale": "Asserting the count would need pruneOn to return it, a production API change for a test; the redaction outcome is already asserted row by row. Sharing one container per test group was rejected because tests assert global audit/outbox counts; per-test databases cloned from a migrated template keep isolation while booting one container. The two tests that named `testdb` now use current_database()."
+    }
+  ],
+  "git": {
+    "branch": "task/real-qualification-session-expiry-retention-followups",
+    "pr_number": 1338,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1338",
+    "pushed_at": "2027-01-02T06:09:31Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T06:12:25Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1338",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Package tests -race -p 1 -count=2 pass (32s); qualification coverage gate 100%; golangci-lint 0 issues; gofmt/vet clean. Mutation dbNowUTC -> localtimestamp makes the new TimeZone test fail for both zones. Template clones are safe (migrate closes its connection before CREATE DATABASE ... TEMPLATE; per-test DB dropped WITH FORCE). PR #1330 (erase_test.go) only uses startPGAt(t, 11) and no testdb, so it works under the shared helpers after both merge. Follow-up: session_repository_test.go and cmd/server/main_test.go still boot their own containers."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T06:16:35Z",
+    "verdict": "merge",
+    "notes": "Rebased onto origin/main (#1310, #1323 in). Re-ran postgres pkg tests -race -p 1 -count=1 (pass), coverage-gate services/qualification 100%, golangci-lint 0 issues, gofmt/vet clean, board validator clean. Mutation: dbNowUTC -> now() fails the new non-UTC TimeZone test. Skimmed diff: shared container + template DBs, TestMain terminate, pruneOn ExecContext. Follow-up task has 2 well-formed items."
+  }
+}

@@ -188,10 +188,13 @@ export default function OrderStatusPage() {
         );
     }
 
+    // TMF622 ProductOrder state "held" is distinct from "inProgress": nothing is being processed until the review is
+    // decided, so a held order gets its own heading and no step tracker (every step would read as an empty circle).
+    const held = statusData?.status === 'HELD';
     return (
         <div className="page page--narrow">
             <div className="text-center">
-                <h1 className="page-title">Processing Order</h1>
+                <h1 className="page-title">{held ? 'Order Under Review' : 'Processing Order'}</h1>
                 <p className="page-subtitle mono">Saga ID: {sagaId}</p>
                 {statusData?.status && (
                     <StatusBadge status={statusData.status} tone={statusData.status === 'HELD' ? 'warning' : undefined} />
@@ -199,7 +202,7 @@ export default function OrderStatusPage() {
             </div>
 
             <div className="card">
-                <OrderStepTracker sagaStatus={statusData?.status} currentStep={statusData?.currentStep} />
+                {!held && <OrderStepTracker sagaStatus={statusData?.status} currentStep={statusData?.currentStep} />}
 
                 {statusData?.status === 'HELD' && (
                     <UnderReviewNotice

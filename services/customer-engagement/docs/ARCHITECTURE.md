@@ -9,8 +9,9 @@ both are driven by the same two Order Management events and neither has another 
   -rejected notifications, and the new-bill notification (Billing's `evt.bill.issued`, section 2).
 * **Loyalty Management** (TMF658): the points a completed order earns.
 
-This is the **first slice**: notifications go through a **mock channel** that writes a redacted
-line to the log, and the points follow one rule (section 4). Northbound: a REST API (read-only but for the operator message resend),
+Notifications go through a channel chosen by `NOTIFICATION_CHANNEL`: the **mock channel** that
+writes a redacted line to the log (the default) or the **e-mail channel** over SMTP (section 3.1),
+and the points follow one rule (section 4). Northbound: a REST API (read-only but for the operator message resend),
 behind a bearer token (section 5.1). Southbound: one RPC query to
 Customer Management (`query.customer.get`, section 4.4) to learn whether a customer is B2C or B2B;
 the service publishes no events (so it has no outbox). Notifications leave through the
@@ -31,12 +32,13 @@ ex.domain.billing evt.bill.issued               -> q.customer.engagement.bills -
 ## 1. Model (`internal/core/domain`)
 * **Message** (TMF681 `CommunicationMessage`): `type` (`orderCreated`, `orderCompleted`,
   `orderHeld`, `orderCancelled`, `orderRejected`, `billIssued`),
-  `channelType` (`log`, the mock channel; TMF `messageType`), `state` (`initial`, then `completed`
-  once the channel took it, or `failed` once it refused the send `MaxSendAttempts` = 3 times; the
-  count is `attempts`, not exposed), `subject`, `content`, the receiver (the **opaque customer id**) and the
+  `channelType` (`log`, the mock channel, or `email`; TMF `messageType`), `state` (`initial`, then
+  `inProgress` while a sender holds the claim (section 3.1), then `completed` once the channel took
+  it, or `failed` once it refused the send `MaxSendAttempts` = 3 times; the count is `attempts`,
+  not exposed, and so is `claimed_at`), `subject`, `content`, the receiver (the **opaque customer id**) and the
   order id or, for a bill notification, the bill id (a `characteristic` `orderId` or `billId`: a
   message is about exactly one of them). **No name, e-mail address or phone number is stored or logged**:
-  the real channel (follow-up) resolves the contact from Customer Management when it sends.
+  the e-mail channel resolves the address from Customer Management when it sends (section 3.1).
 * **LoyaltyAccount** (TMF658): one per customer, `balance` in points (`unit: point`). Created by the
   customer's first accrual.
 * **Accrual**: the audit row of one order: points, the amount they were computed from (gross for a
@@ -169,36 +171,25 @@ replicas:
   account (`loyalty_accounts`, upsert on `customer_id`, `balance = balance + points`) are **one
   transaction**: a duplicate inserts nothing and credits nothing, and a failure after the insert
   rolls the ledger row back with it.
-* **Send** is store, claim, send, mark, in **one transaction** (`gap-025-customer-engagement-resend-followups`):
-  the row is inserted `initial` (or read back), claimed with the row lock Resend takes
-  (`SELECT ... FOR UPDATE SKIP LOCKED`), the channel is called, the row becomes `completed`, and the
-  transaction commits. A row another transaction holds (a resend, or another consumer replica) is
-  not sent: deliver first **waits** for the holder, looking again every 250ms for up to
-  `DefaultLockWait` (12s: the 10s send bound plus a margin for the holder's commit; below the
-  consumer's 30s message timeout), because the consumer's own retries (500ms, 1s, 2s: about 3.5s)
-  are shorter than a send and would dead-letter a valid event behind a slow resend. Only a row
-  still held after that returns `domain.ErrResendInProgress` (transient, never `Permanent`: the
-  consumer retries the event), which then finds the message
-  completed or, if the holder rolled back, sends it; so an event and an operator resend of the
-  same `initial` message cannot both send it. A failure returns an error, the consumer retries the
-  event (three attempts in all, then it is dead-lettered and an operator replays it) and the send is
-  repeated: **at-least-once send, exactly-once record**. The remaining window is a send that
-  succeeded whose **commit** then fails (or the process dies between the two): the row is still
-  `initial`, so the retry sends again; see section 5.1. For the log channel a repeat is one
-  more log line; a real channel needs the protection listed in `gap-025-customer-engagement-real-channel`.
-  Tests: `TestDeliver_*`, `TestDeliver_ConcurrentDeliveriesAndResendsSendOnce` (real Postgres).
-  Tests: `TestDeliver_WaitsForAHolderThatSettlesWithinTheLockWait`,
+* **Send** is a three-step state machine (section 3.1): store and claim (one transaction, the row
+  becomes `inProgress` and that commits), send (no transaction open), settle (one transaction:
+  `completed`, or the failure counted). A row another transaction holds during the claim (an
+  operator resend claiming the same message, or another consumer replica) is not sent: deliver
+  first **waits** for the holder, looking again every 250ms for up to `DefaultLockWait` (12s; the
+  holder now keeps the row only for its short claim, so the wait rarely lasts, but it was sized for
+  the send bound and stays below the consumer's 30s message timeout). Only a row still held after
+  that returns `domain.ErrResendInProgress` (transient, never `Permanent`: the consumer retries
+  the event). An event that finds the message `inProgress` (another sender is on it, or one died
+  mid-send) is acknowledged without a send. Tests: `TestDeliver_*`,
+  `TestDeliver_ConcurrentDeliveriesAndResendsSendOnce` (real Postgres),
+  `TestDeliver_WaitsForAHolderThatSettlesWithinTheLockWait`,
   `TestDeliver_GivesUpAfterTheLockWaitWithTheTransientError`,
   `TestEvents_AHeldMessageIsRetriedNotDeadLettered`.
-  **Connection budget**: a delivery holds one pooled connection for the whole transaction, up to
-  the 10s send bound, or up to 12s more while it waits for a holder. The orders and the bills
-  consumer run in parallel (one delivery each at a time), next to the outbox relay (one
-  connection) and the HTTP requests (a resend holds one for up to 10s). The `pkg/dbpool` default
-  `MaxOpenConns` of 10 covers the two consumers and the relay with 7 left for requests; a
-  deployment that lowers `DB_MAX_OPEN_CONNS` below 4 (two consumers, relay, one request) can
-  stall deliveries and must raise it instead of the send bound.
+  **Connection budget**: a delivery now holds a pooled connection only for the claim and for the
+  settle, never across the provider call (it used to hold one for the whole transaction, up to
+  the 10s send bound, or 12s more while waiting for a holder), which is what makes a slow provider cheap.
 * **A channel that refuses the send** is counted (`RecordSendFailure`, one statement, only on an
-  `initial` row): below `MaxSendAttempts` (3) the error is returned and the event is retried; the
+  claimed (`initial` or `inProgress`) row, which it releases: below the ceiling it is `initial` again): below `MaxSendAttempts` (3) the error is returned and the event is retried; the
   shared consumer retries a handler three times in process, so one delivery reaches the ceiling:
   the message becomes `failed` and the event is **acknowledged** (an error log with ids only; the
   channel's own cause is not logged here, it may hold a contact). A `failed` message is not sent
@@ -216,6 +207,96 @@ replicas:
 Tests: `TestAccrue_ConcurrentRedeliveriesCreditOnce`, `TestCreateMessage_ConcurrentDuplicatesInsertOne`
 (8 racers: one winner), `TestOrderCompleted_AccruesPointsAndNotifiesOncePerOrder`, and
 `TestRun_EndToEnd` (real broker and database: duplicated events change nothing).
+
+### 3.1 The real channel and the at-most-once send (`gap-025-customer-engagement-real-channel`)
+**Decision: e-mail over SMTP.** TMF681 `messageType` is a free string and the service holds no
+contact, so the channel is one adapter behind `ports.Channel` that any provider's SMTP submission
+service (or a relay in front of an SMS or push gateway) can serve; no provider SDK, no new
+dependency (`net/smtp`). SMS is the same port with a different adapter; the provider, the sender
+identity and the credentials are the owner's choice (`real-channel-provider-selection`), so the
+default stays the log channel. The settings, all from the environment:
+
+| Variable | Meaning |
+| --- | --- |
+| `NOTIFICATION_CHANNEL` | `log` (default) or `smtp`; anything else stops the start |
+| `SMTP_ADDR`, `SMTP_FROM` | submission server `host:port` and the verified sender address (a bare address); required for `smtp` |
+| `SMTP_USERNAME`, `SMTP_PASSWORD` | PLAIN authentication, both or neither; the password is a Secret (tmf-gitops, SOPS), never in the chart values |
+| `SMTP_TLS` | `starttls` (default: the connection is upgraded before credentials or mail go out, a server without it is refused) or `none` (a mail catcher in development; refused together with credentials) |
+
+**Compose smoke with a mail catcher (`gap-025-customer-engagement-smtp-compose-smoke`).**
+`docker-compose.yml` has a `mail-catcher` service (Mailpit, pinned by digest, profile
+`mail-catcher`, off by default, local compose only: never a chart image) and customer-engagement
+passes `NOTIFICATION_CHANNEL`, `SMTP_ADDR`, `SMTP_FROM` and `SMTP_TLS` through from the
+environment, all empty by default (the log channel). To send into the catcher:
+
+```
+NOTIFICATION_CHANNEL=smtp SMTP_ADDR=mail-catcher:1025 SMTP_FROM=noreply@example.test \
+  SMTP_TLS=none docker compose --profile mail-catcher up -d
+```
+
+The caught messages are at `http://localhost:${MAIL_CATCHER_PORT:-8025}` (UI) and
+`/api/v1/messages` (API). Result of a run with rabbitmq, postgres, customer-management,
+order-management, customer-engagement and the catcher: a customer onboarded with an Email contact
+medium, then `cmd.order.management.create` for that customer, gave exactly one caught message
+(`From noreply@example.test`, `To` the contact medium's address, subject `Order received`, body
+naming the order id); the `communication_messages` row was `completed` with the customer id only,
+and a grep of the customer-engagement, customer-management and order-management logs and of a
+`pg_dump` of the service database found neither the address nor the sender domain. (The catcher's
+own log and UI hold the address: that is its job.) Customer Management's command consumer needs
+an `Authorization` header to be present on the command (presence only), so a hand-published
+onboard command carries one.
+
+Chart values (`releases/charts/customer-engagement`, version 0.2.0): `notificationChannel` (default `log`),
+`smtp.addr`, `smtp.from`, `smtp.username`, `smtp.tls` and `smtp.passwordSecret{name,key}`, which renders
+`SMTP_PASSWORD` only through a `secretKeyRef`. The render fails for `notificationChannel=smtp` without
+`smtp.addr` and `smtp.from`. No provider values are set in the chart.
+
+**The contact is resolved at send time and kept nowhere.** `Email.Send` asks Customer Management
+for the customer's address (`query.customer.get` with `contact: email`, section 4.4 of the
+Customer Management architecture: the reply carries `email` only when asked, so the pricing
+summary other services read holds no personal data), holds it in memory for that one send, and
+forgets it. The address is checked to be a bare address (no display name, no line break). Nothing
+about it is stored (the `communication_messages` row has the customer id only) or logged; an SMTP
+server's reply text often echoes the recipient, so the adapter drops it: its error and its log line
+carry the stage and the reply code only (`smtp recipient failed (reply 550)`), plus the message id,
+type, customer id and order or bill id. The use case does not log the channel's error either.
+A customer with no usable address is `domain.ErrNoContact` (a failed send like any other: retried
+up to the ceiling, then `failed` for an operator; a typed fail-at-once is not built). Pinned by
+`TestEmailChannel_ResolvesTheContactAtSendTimeAndKeepsNothing` and
+`TestEmailChannel_AProviderRefusalThatEchoesTheAddressIsNeitherStoredNorLogged` (real Postgres and a
+real SMTP dialogue: after the sends, every row of every table including the audit trail, and the
+whole log, are grepped for the address) and `TestEmail_*` (the adapter's own log for every stage).
+`Message.ID` is the RFC 5322 `Message-ID` (`<id@sender-domain>`), the key a provider can
+deduplicate on. The Date header, subject (RFC 2047) and body (UTF-8, quoted-printable) are built
+with a line break stripped from the subject, so no header can be injected.
+
+**At most once across a crash.** The old design sent inside the row-lock transaction, so a crash
+(or a failed commit) after the provider had accepted the message rolled the row back to `initial`
+and the retry mailed the customer again. Now the claim is committed first:
+
+```
+tx 1  insert (once) ; lock the row ; initial -> inProgress (claimed_at = now) ; commit
+      send through the channel                  (no transaction, no row lock, no pooled connection)
+tx 2  inProgress -> completed ; or the failed send counted: initial again, or failed at the ceiling
+```
+
+A crash between the send and tx 2 leaves the row `inProgress`. Nothing sends an `inProgress`
+message: a redelivered event finds it claimed and is acknowledged, and an operator's `Resend` is
+`409` while the claim is younger than `domain.StaleClaim` (5 min; a send is bounded at 10s). After
+that the operator may resend it, knowing the first send may have reached the customer: that is the
+one deliberate duplicate, and the price of the guarantee is that a message whose sender died
+*before* it sent waits for the operator too. Such messages are found by
+`SELECT id, claimed_at FROM communication_messages WHERE state = 'inProgress' AND claimed_at < now() - interval '5 minutes'`
+(a `inProgress` count above zero for minutes is the alert; the `notification send not settled` log
+line names the message when tx 2 itself fails). The settle runs on a context detached from the
+event's, bounded at 10s, so a shutdown right after a successful send still records it. The repository
+tests drive the crash (`TestEmailChannel_ACrashBetweenTheSendAndTheMarkNeverSendsTwice`: the
+transaction manager dies before tx 2, the service restarts over the same database, the event is
+redelivered three times, one e-mail was sent in all) and the use case tests pin the order
+(`TestDeliver_TheClaimIsCommittedBeforeTheSendAndTheSendHoldsNoTransaction`,
+`TestDeliver_ACrashBetweenTheSendAndTheMarkNeverSendsTwice`). Migration 000010 adds `claimed_at`;
+the previous image ignores the column and never sends a row that is not `initial`, so a rolling
+deploy is safe; its down file moves `inProgress` rows back to `initial` (`LOSSY`, it accepts a repeat).
 
 ## 4. The points rule
 **One point per whole currency unit of the order's recurring amount, rounded down, on the gross
@@ -255,8 +336,9 @@ their original ids.
   discount on an order of `orderAmount` (a decimal string, up to six decimals) in `currency` (an
   ISO 4217 code, three capitals; otherwise `ErrInvalidRequest`). **The discount is rounded down to
   the currency's minor unit** (never up) and written with exactly that many decimals: 2 for most
-  (`0.99`), 0 for JPY, KRW, VND and the like (`999`), 3 for KWD, BHD and the like (`0.999`), 4 for CLF and UYW (`0.0012`), from a
-  table in `domain.MinorUnits`; the same for `RedemptionLimit.MaxDiscount`. **What a point is
+  (`0.99`), 0 for JPY, KRW, VND and the like (`999`), 3 for KWD, BHD and the like (`0.999`), 4
+  for CLF and UYW (`0.0012`), from a table in `domain.MinorUnits`; the same for
+  `RedemptionLimit.MaxDiscount`. **What a point is
   worth** is `LOYALTY_POINT_VALUE` (a decimal above 0 and up to 1000 with at most six decimals,
   default `0.01`: 1 point = 0.01 in the order's currency; points are currency-agnostic) and **the
   largest share of the order points may pay for** is `LOYALTY_REDEEM_MAX_SHARE` (above 0 and up to
@@ -271,8 +353,9 @@ their original ids.
   table also has `CHECK (balance >= 0)` as the last guard. The `reference` makes a redemption
   idempotent per customer: a repeat spends nothing more and is not an error, even when the balance
   would no longer cover it. **Redemption is a use case with no caller in this service**: it is not
-  on the REST API (a write needs its own scope and caller design first: section 5.1) and no bus command reaches it. The checkout flow that spends points as a discount, with
-  the points reserved in the saga and released on compensation, is the task
+  on the REST API (a write needs its own scope and caller design first: section 5.1) and no bus
+  command reaches it. The checkout flow that spends points as a discount, with the points
+  reserved in the saga and released on compensation, is the task
   `real-loyalty-checkout-redemption`; it takes the limit and the discount from here. Points
   earned and redeemed are currency-agnostic, so the B2C gross / B2B net rule above is about earning
   only; a redemption is capped on the order amount the checkout passes.
@@ -282,7 +365,8 @@ their original ids.
   past its date, one transaction per lot, as one `expiry` entry per order. A lot that was spent,
   reversed or expired meanwhile takes nothing. A lot whose expiry fails (a poison lot) is logged
   (`lotId`), skipped for the rest of the sweep and counted, the sweep goes on with the other lots and
-  then fails with the count and the first failure; it gives up after 50 failing lots.
+  then fails with the count and the first failure; it gives up after 50 failing lots (the later due lots then wait for the next sweep). What to do
+  with a poison lot: section 8.2.
 
 ### 4.3 Reversal of a cancelled order
 A completed order can be cancelled (TMF622 `cancelProductOrder`, `evt.order.management.cancelled`
@@ -465,9 +549,10 @@ Bearer JWT through `pkg/apiauth` (`docs/architecture/API_AUTH.md`), secure by de
   (no body) puts a `failed` or `initial` message through the channel once more. Only
   `communication:resend:any` allows it (`403` otherwise, before the id is read; no customer scope, a
   customer cannot resend anything; grant it to named operators, never to a customer-facing or service
-  credential). The use case locks the message row (`SELECT ... FOR UPDATE SKIP LOCKED`) for the whole
-  step, lock, send, settle, in one transaction, so concurrent resends send **once**: a loser that
-  finds the row held answers `409` (it sends nothing), one that arrives after the commit finds the
+  credential). The use case claims the message as deliver does (section 3.1: lock, check, `inProgress`,
+  commit; send outside any transaction; settle), so concurrent resends send **once**: a loser that
+  finds the row held, or the message `inProgress` with a claim younger than `domain.StaleClaim`,
+  answers `409` (it sends nothing), one that arrives after the settle finds the
   message completed. Answers: `200` with the message (`completed`) after a send, and `200` with the
   message unchanged for one already `completed` (a repeat is a no-op, not an error, so a retried
   click is harmless); `404` for an unknown id; `409` while another resend holds it; `502
@@ -476,22 +561,16 @@ Bearer JWT through `pkg/apiauth` (`docs/architecture/API_AUTH.md`), secure by de
   `attempts` to 0. The operator's token subject is the audit user of the change and is logged
   (`message resend requested by an operator`). Erasure (`real-gdpr-erasure-customer-engagement`)
   deletes an erased customer's messages (`docs/architecture/PERSONAL_DATA.md` 3.5), so a resend of
-  one is `404` and nothing is sent. The event path takes the same row lock (section 3, Send), so a
+  one is `404` and nothing is sent. The event path claims the same way (section 3, Send), so a
   resend and an event consumer never send one message at once (the loser of a resend is `409`, the
-  event is retried). **Send deadline:** `Channel.Send` runs inside the open row-lock transaction
-  (one pooled connection held per resend or delivery), so both paths call it under a context
-  deadline, `usecase.DefaultSendTimeout` (10s, `WithSendTimeout`), kept below the database's
-  statement and idle-in-transaction timeouts and the consumer's 30s message timeout; a provider
-  that hangs becomes a refused send (counted; `502` on a resend), never a stuck lock. A real
-  channel must honour the context it is given, and any database timeout configured for the
-  service must stay above this bound. **At-least-once, commit after send:** a send that succeeds
-  but whose commit then fails (connection lost, process killed) leaves the message `initial` or
-  `failed`, so the next event retry or operator resend sends it again. This holds for Resend as
-  for the event path, so the real channel's protection must cover both: **the provider (or the
-  channel adapter) deduplicates by `Message.ID`**, which is stable across every retry and resend
-  of a message, or a claimed `sending` state is committed before the send; a `Resend` of a
-  message whose earlier send may have reached the provider is then a no-op for the customer.
-  The gateway/BFF route and operator UI are not part of this task (section 9). Tests: `TestResend_*` (usecase, handler), `TestChannelSend_IsBoundedByADeadline`, `TestResend_ConcurrentResendsSendOnce`,
+  event is retried or acknowledged). **Send deadline:** `Channel.Send` is called under a context
+  deadline, `usecase.DefaultSendTimeout` (10s, `WithSendTimeout`), below the consumer's 30s message
+  timeout; a provider that hangs becomes a refused send (counted; `502` on a resend). A real
+  channel must honour the context it is given (the e-mail channel closes its connection when the
+  context ends). **At most once:** a send that succeeds but is not settled (connection lost,
+  process killed) leaves the message `inProgress`, which no event and no resend within
+  `StaleClaim` sends again (section 3.1); the `Message-ID` header lets the provider deduplicate
+  the one deliberate operator resend of a stale claim too. The gateway/BFF route and operator UI are not part of this task (section 9). Tests: `TestResend_*` (usecase, handler), `TestChannelSend_IsBoundedByADeadline`, `TestResend_ConcurrentResendsSendOnce`,
   `TestLockMessageForResend_*`.
 * **Operator replay of dead-lettered completions** (section 4.5): `GET /engagement-api/v1/completedOrderDeadLetter`
   (`?state=dead_lettered|accrued`, `?reason=`, `offset`, `limit`, `X-Total-Count`; newest first; each
@@ -529,7 +608,9 @@ afterwards is notified again. Take a backup before rolling back past 000006.
 ## 7. PII and logging
 The service holds the opaque customer id and the order id (or bill id), nothing else about a person.
 The mock channel logs `{channel, messageId, type, customerId, orderId or billId}`: not the subject,
-not the content (the bill amounts are in the content).
+not the content (the bill amounts are in the content). The e-mail channel logs the same fields and,
+on a refusal, the stage and SMTP reply code; never the address (resolved for one send, section 3.1),
+the subject, the content or the server's reply text.
 HTTP request logs carry method, path, status and correlation id, **never the query string**
 (it names the customer). `TestLog_SendWritesARedactedSummary`, `TestLog_SendNamesTheBillOfABillNotificationAndLogsNoText` and
 `TestMiddleware_EchoesTheCorrelationIdAndNeverLogsTheQuery` pin both.
@@ -778,12 +859,94 @@ Migration `000008_canonical_customer_id` rewrites customer ids in five tables, i
   dirty) and that the queues drain. If the pod keeps restarting with a lock timeout, find the holder
   (`pg_stat_activity`, `pg_locks`) before starting again.
 
+### 8.2 A poison lot: a loyalty lot that will not expire
+`ExpirePoints` (section 4.2) skips a lot whose expiry fails, logs it and goes on; the hourly sweep then
+fails with `N loyalty lot(s) failed to expire` and tries the lot again, so until a person fixes it the
+alert fires every hour. **At most 50 lots are skipped per sweep**: past that the sweep stops, and the due
+lots after them (oldest expiry first) wait for the next sweep, so a backlog of poison lots holds the
+healthy ones back. Fix them, oldest first.
+
+1. **Find the lot.** The log line `loyalty lot expiry failed, skipping it` carries `lotId` and `error`
+   (one line per failing lot, just before the `loyalty points expiry sweep failed` alert). Read the
+   `error` first: a timeout or connection error heals itself, and nothing below applies. The case this
+   runbook fixes is `duplicate key value violates unique constraint "loyalty_transactions_order_type_key"`:
+   the lot's order already has an `expiry` row (a redemption reversed onto the lot after it was forfeited,
+   see section 8.1), so `Expire` cannot write a second one.
+2. **Confirm it** (one row back means the lot is due and already has its expiry row; no row means this
+   is another cause, stop and read the `error`):
+
+   ```sql
+   SELECT l.id, l.customer_id, l.points, l.remaining, l.expires_at, x.id AS expiry_id, x.points AS expiry_points
+   FROM loyalty_transactions l
+   JOIN loyalty_transactions x ON x.type = 'expiry' AND x.order_id = l.order_id
+   WHERE l.id = '<lotId>' AND l.type = 'accrual' AND l.remaining > 0;
+   ```
+3. **Decide: forfeit the remainder (the default) or leave it.** The points on the lot were given back
+   after the forfeit, so the customer's balance holds them and they are past their validity (TMF658).
+   To forfeit them, **add them to the lot's one expiry row** (the order may have only one) and zero the
+   lot, in one transaction that also lowers the balance, so the ledger sum, the balance and the lots
+   still agree. Do not set `remaining` to 0 on its own (the balance would keep points no lot holds) and
+   do not insert a second `expiry` row (the unique key refuses it). If the points should not be
+   forfeited (the owner decides the customer keeps them), do not run this: that needs a ledger
+   correction of its own, agreed with the owner.
+4. **Run the fix** with psql, as a person, rehearsing with `ROLLBACK` first, then `COMMIT`:
+   `psql -v ON_ERROR_STOP=1 -v lot=<lotId> -v finish=ROLLBACK -f poison.sql`. The script ends with
+   `:finish;`, so it never commits unless told to. It aborts, changing nothing, when the lot is not a due
+   accrual with an expiry row, when the customer does not have exactly one account row, or when the
+   balance is not the ledger sum afterwards. It is run by `TestRunbook82_*` in
+   `internal/adapter/repository/runbook_8_2_test.go`, which reads this block from the file.
+
+   ```sql
+   -- poison.sql: psql -v ON_ERROR_STOP=1 -v lot=<lotId> -v finish=ROLLBACK|COMMIT -f poison.sql
+   BEGIN;
+   SET LOCAL lock_timeout = '5s';
+
+   -- 1. The lot: an accrual with points left and an expiry row for its order. Exactly one, or abort.
+   CREATE TEMP TABLE poison ON COMMIT DROP AS
+     SELECT l.id, l.customer_id, l.order_id, l.remaining FROM loyalty_transactions l
+     WHERE l.id = :'lot' AND l.type = 'accrual' AND l.remaining > 0
+       AND EXISTS (SELECT 1 FROM loyalty_transactions x WHERE x.type = 'expiry' AND x.order_id = l.order_id);
+   DO $check$ BEGIN
+     IF (SELECT count(*) FROM poison) <> 1 THEN
+       RAISE EXCEPTION 'the lot is not an accrual with points left and an expiry row for its order';
+     END IF;
+   END $check$;
+
+   -- 2. Add the remainder to the order's expiry row, zero the lot, lower the balance.
+   UPDATE loyalty_transactions x SET points = x.points - p.remaining
+     FROM poison p WHERE x.type = 'expiry' AND x.order_id = p.order_id;
+   UPDATE loyalty_transactions l SET remaining = 0 FROM poison p WHERE l.id = p.id;
+   CREATE TEMP TABLE poison_accounts ON COMMIT DROP AS
+     WITH u AS (UPDATE loyalty_accounts a SET balance = a.balance - p.remaining, updated_at = now()
+                FROM poison p WHERE a.customer_id = p.customer_id RETURNING a.id)
+     SELECT * FROM u;
+   DO $check$ BEGIN
+     IF (SELECT count(*) FROM poison_accounts) <> 1 THEN
+       RAISE EXCEPTION 'expected one account row, changed %', (SELECT count(*) FROM poison_accounts);
+     END IF;
+     IF (SELECT a.balance FROM loyalty_accounts a, poison p WHERE a.customer_id = p.customer_id)
+        <> (SELECT sum(t.points) FROM loyalty_transactions t, poison p WHERE t.customer_id = p.customer_id) THEN
+       RAISE EXCEPTION 'the balance is not the ledger sum';
+     END IF;
+   END $check$;
+
+   :finish;
+   ```
+5. **Check**: the next hourly sweep no longer logs the lot, and the alert clears once no other lot fails.
+
 ## 9. Known limitations
 * No chart (`gap-025-customer-engagement-chart`); the chart must set `AUTH_ISSUER_URL` and
   `AUTH_AUDIENCE` (the service does not start without them) and restrict traffic to the API.
 * BFF and self-service view: `gap-025-customer-engagement-bff-ui`.
-* A real channel and its at-most-once send protection: `gap-025-customer-engagement-real-channel`;
-  the gateway/BFF route and operator UI for the resend are `gap-025-customer-engagement-resend-operator-ui`
+* The e-mail channel is built (section 3.1) and smoked in compose against a mail catcher, but not
+  deployed: the chart carries no
+  `NOTIFICATION_CHANNEL`/`SMTP_*` settings yet (`gap-025-customer-engagement-smtp-chart`, with the
+  Secret in tmf-gitops), and the provider, sender identity and credentials are the owner's choice
+  (`real-channel-provider-selection`). No SMS adapter, no per-customer channel preference or consent
+  record (the messages are transactional: order status and the bill notice, sent on the contract,
+  TMF681 carries no consent for them), no delivery status callback, no typed fail-at-once for a
+  bounced address, no compose mail catcher smoke (`gap-025-customer-engagement-smtp-compose-smoke`).
+  The gateway/BFF route and operator UI for the resend are `gap-025-customer-engagement-resend-operator-ui`
   (the service route exists, section 5.1; `gap-025-customer-engagement-bff-ui` covers only the customer's reads).
 * Redemption has no caller yet: the checkout flow is `real-loyalty-checkout-redemption` (on the
   board). That flow spends points as a discount with the point value and maximum share above; the

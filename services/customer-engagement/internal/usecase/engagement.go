@@ -24,6 +24,7 @@ type Service struct {
 	now       func() time.Time
 
 	sendTimeout time.Duration
+	channelType string
 	lockWait    time.Duration
 	lockPoll    time.Duration
 	sleep       func(context.Context, time.Duration) error
@@ -103,6 +104,9 @@ func (s *Service) send(ctx context.Context, m domain.Message) error {
 	return s.channel.Send(ctx, m)
 }
 
+// WithChannelType sets the messageType recorded on the messages it sends (default domain.ChannelLog).
+func WithChannelType(t string) Option { return func(s *Service) { s.channelType = t } }
+
 // Option tunes the service.
 type Option func(*Service)
 
@@ -112,7 +116,7 @@ func WithRules(r domain.Rules) Option { return func(s *Service) { s.rules = r } 
 // New returns the service over its repository, transaction manager, notification channel and
 // customer lookup.
 func New(repo ports.Repository, tm ports.TransactionManager, channel ports.Channel, customers ports.Customers, opts ...Option) *Service {
-	s := &Service{repo: repo, tm: tm, channel: channel, customers: customers, now: time.Now, sendTimeout: DefaultSendTimeout,
+	s := &Service{repo: repo, tm: tm, channel: channel, customers: customers, now: time.Now, sendTimeout: DefaultSendTimeout, channelType: domain.ChannelLog,
 		lockWait: DefaultLockWait, lockPoll: DefaultLockPoll, sleep: sleepCtx}
 	for _, o := range opts {
 		o(s)
@@ -556,38 +560,46 @@ func (s *Service) BillIssued(ctx context.Context, e domain.BillEvent) error {
 }
 
 // deliver stores the message (once), claims it, sends it through the channel and marks it sent;
-// see notify. Store, claim, send and settle are one transaction: the claim is the row lock Resend
-// takes (SELECT ... FOR UPDATE SKIP LOCKED), so a concurrent resend of the message cannot send it
-// too. A row another transaction holds is not sent: its holder is sending it, and the returned
-// domain.ErrResendInProgress has the event redelivered, which then finds the message settled (or,
-// if the holder rolled back, sends it); before that, deliver waits for the holder up to
-// DefaultLockWait (lockForDelivery), longer than a send can take, so the consumer's short
-// retries are not spent on a holder that is merely sending. A failed send is counted in the same transaction, which
-// commits; the send's own error is returned after the commit.
+// see notify. It is a send-state machine in three steps, so that a crash can never send twice:
+//
+//  1. store and claim, one transaction: the message row is created, locked (the lock Resend takes,
+//     SELECT ... FOR UPDATE SKIP LOCKED) and moved to inProgress, and that commits;
+//  2. send, outside any transaction (no row lock or pooled connection is held while the provider
+//     answers);
+//  3. settle, one transaction: completed, or the failed send counted (initial again below the
+//     ceiling, failed at it).
+//
+// A crash between 2 and 3 leaves the row inProgress. Nothing sends an inProgress message (the
+// redelivered event finds it claimed and is acknowledged), so the customer gets at most one send;
+// an operator's resend takes a claim over once domain.StaleClaim has passed. The price is that a
+// send that did not happen because the process died before it is not retried by itself either: an
+// inProgress message older than StaleClaim is the operator's to resend. A row another
+// transaction holds during step 1 is waited for up to DefaultLockWait (lockForDelivery); if it is
+// still held, domain.ErrResendInProgress has the event redelivered. The send's own error is
+// returned after the settle commits.
 func (s *Service) deliver(ctx context.Context, m domain.Message) error {
-	var sendErr error
+	m.ChannelType = s.channelType
+	msg, claimed, err := s.claim(ctx, m)
+	if err != nil || !claimed {
+		return err
+	}
+	sendErr := s.send(ctx, msg)
+	// The settle is not cancelled with the event (a shutdown right after a successful send must
+	// still record it), only bounded.
+	settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
+	defer cancel()
 	var failedAt string
-	var msg domain.Message
-	if err := s.tm.Run(ctx, func(ctx context.Context) error {
-		stored, _, err := s.repo.CreateMessage(ctx, m)
-		if err != nil {
-			return err
-		}
-		if stored.State != domain.StateInitial {
-			return nil
-		}
-		if msg, err = s.lockForDelivery(ctx, stored.ID); err != nil {
-			return err
-		}
-		if msg.State != domain.StateInitial {
-			return nil
-		}
-		if sendErr = s.send(ctx, msg); sendErr != nil {
+	if err := s.tm.Run(settleCtx, func(ctx context.Context) error {
+		if sendErr != nil {
+			var err error
 			failedAt, err = s.repo.RecordSendFailure(ctx, msg.ID, domain.MaxSendAttempts)
 			return err
 		}
 		return s.repo.MarkMessageSent(ctx, msg.ID, s.now().UTC())
 	}); err != nil {
+		refKey, refID := msg.Ref()
+		slog.ErrorContext(ctx, "notification send not settled, the message stays inProgress for an operator",
+			"messageId", msg.ID, "type", msg.Type, refKey, refID, "sent", sendErr == nil)
 		return err
 	}
 	if sendErr == nil {
@@ -604,6 +616,35 @@ func (s *Service) deliver(ctx context.Context, m domain.Message) error {
 	return nil
 }
 
+// settleTimeout bounds the transaction that records the outcome of a send.
+const settleTimeout = 10 * time.Second
+
+// claim is step 1 of deliver: it stores the message and claims it for sending. claimed is false
+// when there is nothing to send (the message is settled or another sender claimed it).
+func (s *Service) claim(ctx context.Context, m domain.Message) (msg domain.Message, claimed bool, err error) {
+	err = s.tm.Run(ctx, func(ctx context.Context) error {
+		stored, _, err := s.repo.CreateMessage(ctx, m)
+		if err != nil {
+			return err
+		}
+		if stored.State != domain.StateInitial {
+			return nil
+		}
+		if msg, err = s.lockForDelivery(ctx, stored.ID); err != nil {
+			return err
+		}
+		if msg.State != domain.StateInitial {
+			return nil
+		}
+		if err := s.repo.ClaimMessage(ctx, msg.ID, s.now().UTC()); err != nil {
+			return err
+		}
+		claimed = true
+		return nil
+	})
+	return msg, claimed && err == nil, err
+}
+
 func (s *Service) GetMessage(ctx context.Context, id string) (domain.Message, error) {
 	if _, err := uuid.Parse(id); err != nil {
 		return domain.Message{}, domain.ErrNotFound
@@ -611,30 +652,46 @@ func (s *Service) GetMessage(ctx context.Context, id string) (domain.Message, er
 	return s.repo.GetMessage(ctx, id)
 }
 
-// Resend sends a failed or initial message once more, as the operator's action. The message row is
-// locked for the whole step (lock, send, settle in one transaction), so a second resend either
-// finds the row held (domain.ErrResendInProgress) or, once the first committed, finds the message
-// completed and changes nothing. Its failed-send count is reset: a success leaves 0, a refusal
-// leaves the message failed with the one refusal counted. A message completed already is returned
-// as it is, sent by no one.
+// Resend sends a failed or initial message once more, as the operator's action, in the same three
+// steps as deliver: claim (row lock, state check, inProgress, commit), send outside the
+// transaction, settle. A second resend, or the event consumer, finds the message inProgress and
+// gets domain.ErrResendInProgress until the claim is older than domain.StaleClaim (the sender died
+// between its send and its mark: the operator then takes the claim over, knowing the first send may
+// have reached the customer). Its failed-send count is reset: a success leaves 0, a refusal leaves
+// the message failed with the one refusal counted. A message completed already is returned as it
+// is, sent by no one.
 func (s *Service) Resend(ctx context.Context, id string) (domain.Message, error) {
 	if _, err := uuid.Parse(id); err != nil {
 		return domain.Message{}, domain.ErrNotFound
 	}
 	var out domain.Message
-	var refused bool
+	var send bool
 	if err := s.tm.Run(ctx, func(ctx context.Context) error {
 		m, err := s.repo.LockMessageForResend(ctx, id)
 		if err != nil {
 			return err
 		}
 		out = m
-		if m.State == domain.StateCompleted {
+		switch {
+		case m.State == domain.StateCompleted:
 			return nil
+		case m.State == domain.StateInProgress && (m.ClaimedAt == nil || s.now().Sub(*m.ClaimedAt) < domain.StaleClaim):
+			return domain.ErrResendInProgress
 		}
-		if s.send(ctx, m) != nil {
+		send = true
+		return s.repo.ClaimMessage(ctx, id, s.now().UTC())
+	}); err != nil {
+		return domain.Message{}, err
+	}
+	if !send {
+		return out, nil
+	}
+	refused := s.send(ctx, out) != nil
+	settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
+	defer cancel()
+	if err := s.tm.Run(settleCtx, func(ctx context.Context) error {
+		if refused {
 			// The cause is not logged: a real channel's error may carry the contact it resolved.
-			refused = true
 			out.State, out.Attempts = domain.StateFailed, 1
 			return s.repo.FailResend(ctx, id)
 		}

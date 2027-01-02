@@ -1,0 +1,56 @@
+{
+  "title": "account-payment: index the audit redaction lookup",
+  "description": "Parent task real-gdpr-erasure-audit-redact-scan-cost added to the erasure kit the opt-in indexed lookup of audit.redact_subject: audit.redact_subject scans all of audit.logged_actions in the erase transaction (measured 4 to 6 s over 1 000 000 audit rows, linear in the table, under the per-customer advisory lock). The kit now renders, as new migrations, the expression indexes (erasure.AuditRedactIndexMigrations: one CREATE INDEX CONCURRENTLY file each) and the function re-rendered with AuditRedactConfig.IndexedLookup true (13 to 24 ms). This task adopts them in account-payment (services/account-payment/internal/infrastructure/postgres/migrations). Read docs/architecture/MIGRATIONS.md s.3 (CONCURRENTLY files) first.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/account-payment",
+  "depends_on": [
+    "real-gdpr-erasure-audit-redact-scan-cost"
+  ],
+  "checklist": [
+    {
+      "step": "Reuse the service's AuditRedactConfig (same Tables, AppRole and PseudonymiseActor as its current audit redact migration). Add one new migration pair per entry of erasure.AuditRedactIndexMigrations(cfg), in the order returned, each .up.sql and .down.sql being exactly the rendered Up and Down (single statement, no transaction, no lock_timeout), then one further pair whose up re-renders audit.redact_subject with IndexedLookup true (down restores the previous rendering). Next free versions on main; no edit to an applied file",
+      "done": true
+    },
+    {
+      "step": "The service's migration test asserts the files equal the kit's rendering (as its existing audit redact test does), applies them on a real Postgres from the previous version with audit rows in place, checks the indexes are valid and that an erase redacts the same rows as before",
+      "done": true
+    },
+    {
+      "step": "Run the service's erase tests and coverage gate; note in the service docs/ARCHITECTURE.md the indexes and that rolling back past the function migration needs nothing (the older function works with the indexes)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:02:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Migrations 000013-000017 are the five index files (account_id and customer_id on original_data and new_data, then user_name), 000018 the indexed function re-render; no chart change.",
+      "rationale": "Follows the kit's AuditRedactIndexMigrations order with the service's current config (000012 whitelist, PseudonymiseActor). Migrations ship in the image and are applied by the service itself, so no chart or umbrella bump is needed; rejected: touching the chart, which would contend for the umbrella bump. The upgrade test walks a separate database from version 12 to the top and back, so the shared test database stays untouched."
+    },
+    {
+      "timestamp": "2027-01-01T23:28:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed the migration test's audit-row assertion with a twin: the customer erased by the scanning function at version 12 is the identical-seed twin, and its audit row count is compared for equality with the customer erased by the indexed function, plus a no-deletion check (count after >= count before erase) and the existing residue/confirmation-counts checks.",
+      "rationale": "wantAudit was counted before EraseCustomer, but the erase's own UPDATEs fire the audit trigger and add rows, so equality was wrong (4 vs 8). Rejected a bare >= as near-vacuous; the twin comparison proves the new migrations keep the erase result. The code was right; only the test was wrong."
+    }
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-audit-redact-index-account-payment",
+    "pr_number": 1172,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1172",
+    "pushed_at": "2027-01-01T21:02:22Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T23:38:05Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1172",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review at cb2061ef. Full account-payment tests (-race -p 1 -count=1) pass; coverage gate 100%; golangci-lint 0 issues; gofmt/vet clean. Mutation (drop 'OR new_data->>account_id' from the indexed function in 000018) makes TestTheAuditLookupMigrationsKeepTheEraseResult fail (residue 3, audit row count 8 vs twin 11) and the kit-rendering test fail; reverted. Items 2 and 3 proven; ARCHITECTURE.md note present; decisions append-only."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T23:40:49Z",
+    "verdict": "merge",
+    "notes": "Re-ran at 87d54513: TestTheAuditLookupMigrationsKeepTheEraseResult passes (-race -p 1); coverage gate account-payment 100%; golangci-lint 0 issues; board validator clean. Mutation (dropped new_data account_id predicate from 000018 redaction WHERE) fails the test (audit rows 8 vs 11), reverted. Items 2 and 3 met (test applies from v12 with twin comparison, ARCHITECTURE.md documents indexes and rollback); decisions append-only with real timestamps."
+  }
+}

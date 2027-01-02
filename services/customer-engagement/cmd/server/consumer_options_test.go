@@ -10,18 +10,18 @@ import (
 	"tmf/services/customer-engagement/internal/adapter/customer"
 )
 
-// TestEngagementConsumerOptions_KeepTheRetryDefaults pins the consumer options main.go passes for
-// q.customer.engagement. customer.BreakerCooldown is derived from the pkg/rabbitmq retry
-// defaults (DefaultMaxRetries, DefaultRetryBackoff): the consumer must still retry with them. An
-// option is opaque, so the test counts them: a message timeout and the dead-letter hook. If this
-// fails because WithMaxRetries or WithRetryBackoff (or any other option that changes how long an
-// event is retried) was added, first revisit customer.BreakerCooldown (its last retry must still
-// find the cool-down over), then update the expected count.
+// TestEngagementConsumerOptions_KeepTheRetryDefaults pins what the q.customer.engagement consumer
+// retries with. customer.BreakerCooldown is derived from the pkg/rabbitmq retry defaults
+// (DefaultMaxRetries, DefaultRetryBackoff): the options main.go passes must leave them as they
+// are. The test reads the effective settings (prabbit.EffectiveRetryPolicy) rather than counting
+// opaque options, so it fails only when a retry setting really changes. If it does, first revisit
+// customer.BreakerCooldown (its last retry must still find the cool-down over).
 func TestEngagementConsumerOptions_KeepTheRetryDefaults(t *testing.T) {
-	const wantOptions = 2
 	opts := engagementConsumerOptions(func(context.Context, string, []byte, error) {})
-	assert.Len(t, opts, wantOptions, "revisit customer.BreakerCooldown before changing the engagement consumer options")
+	got := prabbit.EffectiveRetryPolicy(opts...)
+	assert.Equal(t, prabbit.DefaultMaxRetries, got.MaxRetries, "revisit customer.BreakerCooldown before changing the engagement consumer retries")
+	assert.Equal(t, prabbit.DefaultRetryBackoff, got.Backoff, "revisit customer.BreakerCooldown before changing the engagement consumer retries")
 
-	// The cool-down is still half the wait before the last retry of the defaults.
-	assert.Equal(t, (prabbit.DefaultRetryBackoff<<(prabbit.DefaultMaxRetries-1))/2, customer.BreakerCooldown)
+	// The cool-down is still half the wait before the last retry of the effective settings.
+	assert.Equal(t, (got.Backoff<<(got.MaxRetries-1))/2, customer.BreakerCooldown)
 }

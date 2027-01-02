@@ -110,6 +110,18 @@ func WithRetryBackoff(d time.Duration) ConsumerOption {
 	return func(c *rabbitConsumer) { c.retryBackoff = d }
 }
 
+// EffectiveRetryPolicy returns the retry policy a consumer built with opts applies to a failing
+// delivery: DefaultMaxRetries and DefaultRetryBackoff unless WithMaxRetries / WithRetryBackoff
+// override them. Options are opaque functions, so this is how a service asserts (in a test) what
+// its consumer really retries with, e.g. when a cool-down is derived from the defaults.
+func EffectiveRetryPolicy(opts ...ConsumerOption) RetryPolicy {
+	c := &rabbitConsumer{maxRetries: DefaultMaxRetries, retryBackoff: DefaultRetryBackoff}
+	for _, opt := range opts {
+		opt(c)
+	}
+	return RetryPolicy{MaxRetries: c.maxRetries, Backoff: c.retryBackoff}
+}
+
 // WithDeadLetterExchange overrides the per-queue dead-letter exchange name (default
 // "<queue>.dlx"), e.g. to share one exchange between queues. The exchange is declared
 // as a durable fanout exchange; the queue's DLQ "<queue>.dlq" is bound to it.

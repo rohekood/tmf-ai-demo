@@ -1,0 +1,92 @@
+{
+  "title": "Show the campaign (and tier) discount as a TMF priceAlteration on cart, quote and order",
+  "description": "Owner 2026-12-24: the cart/order should show the campaign effect as a TMF priceAlteration. Checked 2026-12-31: Pricing's cmd.cart.price.update carries itemPrices[].discounts [{name, amount}] but cart, quote and order contracts have no priceAlteration. Map each discount to a priceAlteration (name, priceType, price.dutyFreeAmount negative, applicationDuration) without changing Pricing's contract. Design: docs/design/05_promotion_campaign_flow.md; contract: docs/interfaces/promotion.json.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/shopping-cart, services/quote, services/order-management, docs/interfaces",
+  "depends_on": [
+    "gap-023-pricing-campaigns"
+  ],
+  "checklist": [
+    {
+      "step": "Cart stores and returns priceAlteration[] per item built from discounts[]; contract in docs/interfaces/shopping-cart.json; tests",
+      "done": true
+    },
+    {
+      "step": "Quote and order carry the same alterations through (docs/interfaces/quote.json, order-management.json); amounts match Pricing's rounding",
+      "done": true
+    },
+    {
+      "step": "Checks and coverage pass; smoke shows a discounted cart line with its alteration",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:38:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Each Pricing discounts[] entry becomes one priceAlteration {name, priceType: recurring, price.dutyFreeAmount {unit: item currency, value: Pricing's negative per-unit amount}} on the RECURRING itemPrice entry of the item (cart), quoteItemPrice unitPrice entry (quote) and orderItemPrice (order); unitPrice stays the price after alterations.",
+      "rationale": "TMF663 cartItem.itemPrice / TMF622 orderItemPrice / TMF648 QuotePrice each carry priceAlteration[]; TMF622 Price is what the customer pays and PriceAlteration explains the reduction (priceType, name, price). The discount applies to the recurring price only (the one-time fee is never discounted, docs/design/05 s.4). Rejected: a cart-level alteration (discounts are per item) and a new flat field (the additive itemPrice shape is the established pattern)."
+    },
+    {
+      "timestamp": "2027-01-01T21:38:30Z",
+      "recorded_by": "task-worker",
+      "decision": "applicationDuration is omitted.",
+      "rationale": "TMF622 PriceAlteration.applicationDuration is optional (number of periods the alteration applies; absent = not limited). Pricing's contract carries no duration and must not change; a campaign's validFor bounds when it can be bought, not how long a bought price is discounted, so inventing a duration would misstate the price. The task text lists applicationDuration, but TMF leaves it optional and nothing settles a value. Rejected: a made-up duration or extending Pricing's contract."
+    },
+    {
+      "timestamp": "2027-01-01T21:38:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Amounts are copied as Pricing sent them (already rounded to the cent), never recomputed; stored as JSONB cart_items.price_alterations (cart migration 000011, nullable, lock_timeout set, LOSSY down marker); quote and order need no migration because quote items are JSON and order stores the cart document as received.",
+      "rationale": "Copying guarantees 'amounts match Pricing's rounding' with no second rounding path. Rejected: a separate price_alterations table (over-engineered for a display list) and normalised columns."
+    },
+    {
+      "timestamp": "2027-01-01T21:38:30Z",
+      "recorded_by": "task-worker",
+      "decision": "services/pocv (CartSnapshot) and order-management (test only) are touched minimally although other work is in flight there.",
+      "rationale": "An order started from an accepted quote is built from POCV's CartSnapshot, which otherwise drops the alterations; the diff is one struct field and a map entry. Order Management is pass-through JSON, so only a regression test was added in a new file to avoid merge conflicts."
+    },
+    {
+      "timestamp": "2027-01-01T21:38:30Z",
+      "recorded_by": "task-worker",
+      "decision": "No chart bump.",
+      "rationale": "No file under releases/charts changes; the migration is embedded in the service image."
+    },
+    {
+      "timestamp": "2027-01-01T22:45:50Z",
+      "recorded_by": "task-worker",
+      "decision": "cart_items.price_alterations is added to the dropped set of TestErasureAuditWhitelist_CoversEveryColumnOrDropsItOnPurpose; no new audit migration.",
+      "rationale": "PERSONAL_DATA.md 4.8 / migration 000009: audit.redact_subject keeps only a whitelist of columns and an unlisted column is dropped from the audit copy. price_alterations holds discount names and amounts from Pricing, not personal data, so keeping it is allowed but not required; the carts and cart_items rows and the quote and order rows keep ids, prices and totals, which is what an audit needs. Rejected: a new migration re-rendering redact_subject through erasure.AuditRedactMigration with the column kept (an extra migration on an audited hot table, plus a down, for a column no audit question needs; it can be added later if audit wants the discounts). The live column is deleted with the cart on erase, as before. The 000011 entry was also added to TestCharacterisation_SchemaColumns."
+    },
+    {
+      "timestamp": "2027-01-01T22:45:50Z",
+      "recorded_by": "task-worker",
+      "decision": "Checklist item 3 (compose smoke) stays unticked: the compose smoke was not run.",
+      "rationale": "The full docker compose stack (dozens of services built from source) does not fit this host: load average is about 14-19 and other workers own running containers and ports in the shared podman. Not run rather than half-run. Verified instead: the full tests of shopping-cart, quote, pocv and order-management pass with -race -p 1 (the integration tests run Postgres in testcontainers), the coverage gate printed 100.0% for all four, and golangci-lint reports 0 issues on each. The carry-through is covered by the tests of 000011, the repository round trip, and the quote and order mappers; a compose run of a discounted line is still owed."
+    },
+    {
+      "timestamp": "2027-01-01T22:52:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Compose smoke ran and passed; checklist item 3 ticked. Supersedes the earlier 'smoke not run' decision.",
+      "rationale": "Ran a dedicated compose project (cartpa: rabbitmq, postgres, product-catalog-management, shopping-cart, pricing, pocv, mock-billing, resource-allocation, order-management, and the dev-auth token issuer) and drove a real checkout: a 10% campaign event on a 100 EUR offering; Pricing priced the cart line to unitPrice 90 with itemPrice[0].priceAlteration [{name 'New Year 10', priceType recurring, dutyFreeAmount -10 EUR}]; the checkout saga COMPLETED; GET productOrder on Order Management (bearer token from the dev issuer) returned the same priceAlteration on the order item. Evidence: /tmp/claude-1000/s/137115921679/scratchpad/cart-order-price-alteration/smoke.log, cart-priced-event.json, order-create-cmd.json, order.json, service-*.log (no errors), smoke.sh, override.yml. Not exercised: the quote path, and the BFF and UI (no screenshot: this task changes no UI, and the BFF was not started, so the login through the BFF was not done; the issuer token was used directly against Order Management). Rejected the full stack because the host is loaded. The stack was torn down with down -v and its images removed."
+    }
+  ],
+  "git": {
+    "branch": "task/cart-order-price-alteration",
+    "pr_number": 1228,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1228",
+    "pushed_at": "2027-01-01T21:38:47Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T23:03:03Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1228",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review at a32f77dd. Shopping-cart repository tests pass (-race, TESTCONTAINERS_HOST_OVERRIDE); coverage gate 100.0% for shopping-cart, quote, pocv, order-management; golangci-lint 0 issues, go vet and gofmt clean. Both earlier blockers fixed: price_alterations added to TestCharacterisation_SchemaColumns and to the dropped set of the erasure audit whitelist test; the drop is sound (discount names/amounts from Pricing, not personal data; PERSONAL_DATA.md 4.8 keeps only what the audit needs) and is recorded as a decision (2027-01-01T22:45:50Z). Decisions are append-only (diff vs the needs_work commit only removed done:false and stage). Item 3 reads 'Checks and coverage pass; smoke shows a discounted cart line with its alteration': checks and coverage proven by this run; compose smoke evidence (smoke.log, cart-priced-event.json, order.json) shows Pricing's cart line with priceAlteration [{New Year 10, recurring, -10 EUR}], unitPrice 90, carried to the completed order; timestamps consistent with the decision. Wording does not require the quote path or a UI; the quote path not being smoked is tracked as a follow-up. PR CI: only CodeQL jobs pending at review time."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T23:14:15Z",
+    "verdict": "merge",
+    "notes": "Re-ran at 175877df with TESTCONTAINERS_HOST_OVERRIDE: coverage gate 100.0% for shopping-cart, quote, pocv, order-management; golangci-lint 0 issues on all four; board validator run. Mutation: removed the priceAlteration copy in pocv CartSnapshot, TestAcceptedQuote_CartSnapshotCarriesPriceAlterationOnTheRecurringEntry failed; reverted. Smoke evidence (order.json, smoke.log) shows discounted line priceAlteration New Year 10 recurring -10 EUR, unitPrice 90, carried to the completed order, matching item 3. Skimmed the full diff: priceAlteration shape (name, priceType, price.dutyFreeAmount{unit,value negative}, no applicationDuration) is consistent with TMF622/TMF663/TMF648. Audit-drop decision recorded (2027-01-01T22:45:50Z) and sound; decisions append-only; follow-up task well formed."
+  }
+}

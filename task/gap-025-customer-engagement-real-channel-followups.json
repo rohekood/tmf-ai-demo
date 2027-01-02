@@ -1,0 +1,35 @@
+{
+  "title": "Follow-ups from gap-025-customer-engagement-real-channel review",
+  "description": "Non-blocking findings from the review of PR #1275 (https://github.com/rohekood/tmf-ai-demo/pull/1275), parent task gap-025-customer-engagement-real-channel.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/customer-engagement, services/customer-management",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "gap-025-customer-engagement-real-channel"
+  ],
+  "checklist": [
+    {
+      "step": "Who may ask for contact=email: the broker has one guest user with full rights and the query handler identifies no caller, so any client on the broker can read any customer's e-mail address. Decide and enforce (a caller identity/allow-list checked in HandleGetCustomer, or per-service broker users limited to the query) and document the trust model in services/customer-management/docs/ARCHITECTURE.md; add a test that an unauthorised asker gets no address",
+      "done": false
+    },
+    {
+      "step": "Fence the settle by the claim: MarkMessageSent, RecordSendFailure, CompleteResend and FailResend update by id only, so a sender that was frozen past domain.StaleClaim and settles late can overwrite the claim an operator took over (releasing it to initial while the second send runs). Match claimed_at (or a claim token) in the settle and test the takeover race with a late settle",
+      "done": false
+    },
+    {
+      "step": "Rolling deploy: the previous image's Resend sends an inProgress row (it skips only completed), so during a rollout an operator resend can duplicate a claimed message. Document it in the migration comment and service docs or gate Resend on state",
+      "done": false
+    },
+    {
+      "step": "Add a test that a server advertising STARTTLS but failing the handshake never gets the AUTH or the message (credentials not sent after a failed upgrade), next to the existing no-STARTTLS and untrusted-certificate tests",
+      "done": false
+    },
+    {
+      "step": "Verify against TM Forum's published table which API number is Privacy Management and which is Policy Management: docs/ANALYSIS.md labels TMF644 'Policy Management' while the task decision on gap-025-customer-engagement-real-channel cites TMF644 as Privacy Management (not checked against spec text); fix whichever doc is wrong",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

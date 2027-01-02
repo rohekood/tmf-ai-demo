@@ -240,6 +240,7 @@ func TestErasureStore_NothingFoundDoesNotReplaceAnInformativeOutcome(t *testing.
 			{"a", "retained"}, {"a", "nothing_found"}, // the redelivery keeps retained
 			{"b", "nothing_found"}, {"b", "erased"}, // an informative outcome replaces nothing_found
 			{"b", "nothing_found"},
+			{"c", ""}, {"c", "nothing_found"}, // an empty (pre-migration) outcome is replaced
 		} {
 			_, _, err := store.AddConfirmation(ctx, "ref-1", step.service, conf(step.outcome))
 			require.NoError(t, err)
@@ -249,6 +250,7 @@ func TestErasureStore_NothingFoundDoesNotReplaceAnInformativeOutcome(t *testing.
 	require.NoError(t, err)
 	assert.Equal(t, "retained", got.Confirmations["a"].Outcome)
 	assert.Equal(t, "erased", got.Confirmations["b"].Outcome)
+	assert.Equal(t, "nothing_found", got.Confirmations["c"].Outcome)
 }
 
 func TestErasureStore_VoidRestoreAndCounts(t *testing.T) {
