@@ -13,5 +13,11 @@
       "done": true
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/bff-rabbitmq-debug-consumer-test-race-followups-followups",
+    "pr_number": 1328,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1328",
+    "pushed_at": "2027-01-02T05:31:25Z"
+  }
 }
