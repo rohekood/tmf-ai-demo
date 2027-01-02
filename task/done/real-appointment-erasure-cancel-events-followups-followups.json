@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-appointment-erasure-cancel-events-followups review",
   "description": "Non-blocking findings from the review of PR #1065 (https://github.com/rohekood/tmf-ai-demo/pull/1065), task real-appointment-erasure-cancel-events-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/appointment",
   "depends_on": [
@@ -13,11 +13,17 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/real-appointment-erasure-cancel-events-followups-followups",
     "pr_number": 1308,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1308",
     "pushed_at": "2027-01-02T04:56:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T04:57:32Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1308",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Rename only; new name matches the asserts (anonymised cancel events of both visits plus the confirmation, nothing naming customer/order). Old name survives only in the closed task real-gdpr-erasure-appointment-followups as a historical snapshot (not edited: another task's checklist). Package tests -race, coverage gate 100%, golangci-lint clean."
   }
 }
