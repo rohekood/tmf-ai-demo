@@ -25,5 +25,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "t.Cleanup(s.Stop) registered right after construction; Stop is idempotent (closed flag, detachLocked returns nil when no consumer) and safe without Start. Test uses in-memory subFake, no broker container, so cleanup ordering is moot. No assertion weakened. TestDebugSubscriber* -race -count=10 pass; coverage gate 100%; golangci-lint 0 issues; gofmt clean."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T00:52:35Z",
+    "verdict": "merge",
+    "notes": "Re-ran TestDebugSubscriber* with -race -p 1 -count=5 (TESTCONTAINERS_HOST_OVERRIDE set) green; coverage gate services/self-service/bff 100%; golangci-lint 0 issues; board validator clean. Diff: t.Cleanup(s.Stop) registered right after newTestSubscriber, trailing s.Stop() removed, Stop idempotent (closed flag, detachLocked nil when no consumer). Checklist item met as worded."
   }
 }
