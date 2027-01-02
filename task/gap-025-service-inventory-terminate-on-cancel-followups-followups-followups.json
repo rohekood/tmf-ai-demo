@@ -14,6 +14,13 @@
       "done": false
     }
   ],
-  "questions": [],
+  "questions": [
+    {
+      "timestamp": "2027-01-02T01:05:21Z",
+      "raised_by": "task-worker",
+      "question": "Blocked: the tmf-gitops PR carrying the q.service.inventory.cancel topology is not merged (and not yet raised). Who raises/merges it?",
+      "context": "Dependency raise-gitops-service-inventory-chart-items is closed but handed the topology to raise-gitops-service-inventory-chart-items-followups (open, no PR). tmf-gitops main has no service-inventory rabbitmq dir, so the only checklist item cannot be verified."
+    }
+  ],
   "decisions": []
 }
