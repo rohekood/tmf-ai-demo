@@ -41,6 +41,12 @@
       "recorded_by": "task-worker",
       "decision": "Item 2 (gitops items): no new gitops task created. raise-gitops-resource-inventory-chart-items-followups (on main) already carries the item 'resource-inventory.enabled=true ... with resource-inventory.env.authIssuerUrl and authAudience ... Auth0 scope resource:read:any'; a decision was appended there (its checklist is untouched) stating the values to use.",
       "rationale": "A second raise-gitops task would duplicate it. The tenant-specific values are the same issuer and audience as the other platform services in clusters/dev/release/apps/tmf-platform.yaml, so none is invented here."
+    },
+    {
+      "timestamp": "2027-01-02T01:54:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-bumped umbrella tmf-platform to 0.64.0 after rebase onto main (0.58.0).",
+      "rationale": "Mechanical rebase: assigned umbrella version for this PR is 0.64.0. Chart.lock dependency versions regenerate identically to main, so it is unchanged."
     }
   ],
   "git": {
