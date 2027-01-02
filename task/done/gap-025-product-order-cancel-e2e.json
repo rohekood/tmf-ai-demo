@@ -70,5 +70,10 @@
       }
     ],
     "notes": "Full e2e suite run locally: ok 129s incl. Test23/Test24. Mutation (releaseResources returns early) fails Test23; reverted. golangci-lint 0 issues on tests/e2e, vet and gofmt clean. Faking decomposition by publishing cmd.service.order.create keeps items 1-2 meaningful (real OM, Service Ordering, Resource Allocation run). Other task's file diff is decision-only, checklist untouched. Item 4 judged met: its deliverable (e2e coverage of the API cancel) is done; ticking the other task's items is left to its owner per the board rule. Only Analyze CI checks were reported on the PR (no Go job triggered), so the local full run is the test evidence."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T01:27:00Z",
+    "verdict": "merge",
+    "notes": "Re-ran full e2e suite (TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal): ok 126s incl. Test23/Test24. Mutation: service-ordering CreateOrder ignoring ProductCancelled fails Test24; reverted. golangci-lint tests/e2e 0 issues; board validator clean. Skimmed tests/e2e diff (suite setup adds service-ordering build, serviceordering DB, auth env). Other task's file diff is decision-only; followups file well-formed. Items 1-4 met as worded (item 4 ticking deferred to owner, tracked in followups)."
   }
 }
