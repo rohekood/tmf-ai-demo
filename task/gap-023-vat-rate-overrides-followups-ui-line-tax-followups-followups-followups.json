@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-023-vat-rate-overrides-followups-ui-line-tax-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-023-vat-rate-overrides-followups-ui-line-tax-followups-followups (PR #1367, https://github.com/rohekood/tmf-ai-demo/pull/1367).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/self-service",
+  "depends_on": [
+    "gap-023-vat-rate-overrides-followups-ui-line-tax-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Smoke checkCheckout: the wait on the third radio already guaranteed at least three radios, so the flake 'test card group does not hold the three test cards' implies more than three radios or a transient state; make the failure message report the actual radio count (and the labels) so the next occurrence reveals the real cause",
+      "done": false
+    },
+    {
+      "step": "Smoke checkCheckout: the settle poll counts input[type=radio] via querySelectorAll while the final assertion counts role=radio via Playwright; use one locator for both (or drop the poll and use expect-style retry on the role locator count) so they cannot disagree",
+      "done": false
+    }
+  ]
+}
