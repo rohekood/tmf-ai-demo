@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Test-only. Coverage gate services/service-ordering 100%; package tests -race -p 1 -count=1 all ok; golangci-lint 0 issues, gofmt/vet clean; board validator clean. Mutation (query = query in migration 000017) fails TestTheAuditLookupMigrationsKeepTheEraseResult ('Should be zero, but was 5') plus the kit-rendering pin; reverted. No visible surface, so no smoke run. No non-blocking findings. PR CI jobs were still pending at review time; local runs cover the same gates."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T07:22:38Z",
+    "verdict": "merge",
+    "notes": "Rebased onto origin/main. Read the diff (test-only). Repository package tests pass with -race -p 1 -count=1. Mutation query = NULL -> query = query in 000017 makes the new assertion fail (5 rows), reverted. golangci-lint 0 issues. Board validator clean."
   }
 }
