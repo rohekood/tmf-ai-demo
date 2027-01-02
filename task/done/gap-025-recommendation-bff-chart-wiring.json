@@ -1,7 +1,7 @@
 {
   "title": "Wire the BFF chart to Recommendation (RECOMMENDATION_URL, egress, product-inventory-style peer flag)",
   "description": "gap-025-recommendation-chart ships releases/charts/recommendation with no in-cluster caller (networkPolicy.ingress is `from` only), because the BFF does not call the service yet (gap-025-recommendation-bff-integration). When that integration lands, the BFF chart needs the matching wiring, like the bff to product-inventory wiring (#855): the Recommendation URL value (and any credential the integration adds), opt-in egress to the recommendation pods, a networkPolicy.ingress.bffPods flag on the recommendation chart, and umbrella guards that make the two policies and the enabled flags agree. The recommendation API has no authentication until gap-025-recommendation-api-auth lands, so check whether a token is then needed.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "releases/charts",
   "depends_on": [
@@ -47,11 +47,17 @@
       "rationale": "Matches the bff values.yaml comment from #1244. When that task lands, it adds the credential wiring. The gitops side (RECOMMENDATION_URL in the bff values, recommendation.networkPolicy.ingress.bffPods in the cluster values) is cluster-side: reported as a follow-up for the orchestrator, tmf-gitops is not edited here."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-recommendation-bff-chart-wiring",
     "pr_number": 1294,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1294",
     "pushed_at": "2027-01-02T02:07:23Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T02:09:40Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1294",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "All four ticks verified against main (#1244, acd75a44): bff env.recommendation + RECOMMENDATION_URL + env.extra guard + url-gated egress, recommendation networkPolicy.ingress.bffPods (release-scoped), umbrella guards.yaml, versions unchanged (bff 0.11.0, recommendation 0.2.0, umbrella 0.58.0), no chart file changed so no bump is right. New check-helm-charts.sh cases are real: mutating the bff egress selector (name: recommendation -> recommendationx) failed 'bff networkPolicy lacks egress to the recommendation pods'; breaking the env.extra RECOMMENDATION_ prefix guard failed 'bff renders env.extra RECOMMENDATION_*'. Restored. shellcheck -x clean; scripts/check-helm-charts.sh passes. docs/KUBERNETES.md bff row matches the chart and guards. Gitops values are tracked by raise-gitops-recommendation-bff-items (open). Scripts/docs only: no Go change, no visible surface, no smoke run. No blocking or non-blocking findings, so no follow-up task. GitHub CI (CodeQL Analyze jobs) was still pending at review time."
   }
 }
