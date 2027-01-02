@@ -544,6 +544,15 @@
       "arguments": {}
     },
     {
+      "name": "q.billing-invoicing.customer.erasure.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
       "name": "q.quote.cart.priced.dlx",
       "vhost": "/",
       "type": "fanout",
@@ -1464,6 +1473,15 @@
       }
     },
     {
+      "name": "q.billing-invoicing.customer.erasure",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.billing-invoicing.customer.erasure.dlx"
+      }
+    },
+    {
       "name": "q.qualification.customer.erasure.dlq",
       "vhost": "/",
       "durable": true,
@@ -1472,6 +1490,13 @@
     },
     {
       "name": "q.order-decomposition.customer.erasure.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.billing-invoicing.customer.erasure.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -2880,6 +2905,14 @@
       "arguments": {}
     },
     {
+      "source": "customer.events",
+      "vhost": "/",
+      "destination": "q.billing-invoicing.customer.erasure",
+      "destination_type": "queue",
+      "routing_key": "evt.customer.deleted",
+      "arguments": {}
+    },
+    {
       "source": "q.qualification.customer.erasure.dlx",
       "vhost": "/",
       "destination": "q.qualification.customer.erasure.dlq",
@@ -2891,6 +2924,14 @@
       "source": "q.order-decomposition.customer.erasure.dlx",
       "vhost": "/",
       "destination": "q.order-decomposition.customer.erasure.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "q.billing-invoicing.customer.erasure.dlx",
+      "vhost": "/",
+      "destination": "q.billing-invoicing.customer.erasure.dlq",
       "destination_type": "queue",
       "routing_key": "",
       "arguments": {}

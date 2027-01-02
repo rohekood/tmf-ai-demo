@@ -24,6 +24,7 @@ import (
 	"tmf/pkg/apiauth"
 	"tmf/pkg/dbpool/gormpool"
 	"tmf/pkg/envconfig"
+	"tmf/pkg/erasure"
 	"tmf/pkg/health"
 	"tmf/pkg/httpport"
 	"tmf/pkg/outbox"
@@ -67,6 +68,20 @@ const (
 	// defaultCollectionInterval is how often a replica looks for bills to charge, unless
 	// BILL_COLLECTION_INTERVAL says otherwise.
 	defaultCollectionInterval = 15 * time.Second
+)
+
+// The GDPR erasure consumer (docs/architecture/PERSONAL_DATA.md s.4.3): evt.customer.deleted on the
+// exchange customer.events, on the service's own durable queue (a queue per service, so one
+// service's failure never blocks another's erasure) named by BILLING_INVOICING_ERASURE_QUEUE,
+// normally q.billing-invoicing.customer.erasure, with its dead-letter exchange and DLQ in
+// scripts/rabbitmq/definitions.json. It is off while the variable is unset: the chart, compose and
+// tmf-gitops must provision ERASURE_REF_KEY and the queue first (services/billing-invoicing/docs/ARCHITECTURE.md,
+// "GDPR erasure"), because the broker declares queues passively and a queue missing there would
+// stop the consumers.
+const (
+	erasureQueueEnv    = "BILLING_INVOICING_ERASURE_QUEUE"
+	erasureExchange    = "customer.events"
+	evtCustomerDeleted = "evt.customer.deleted"
 )
 
 // Seams for tests: the process exit, the migration run, the HTTP bind and the broker publisher, so
@@ -223,6 +238,7 @@ func httpURL(raw string) bool {
 // bills are not charged until it is set) and BILL_COLLECTION_INTERVAL (how often a replica looks for bills to
 // charge, default 15s), DUNNING_ENABLED (true to start the dunning worker; default false) with its
 // DUNNING_* schedule (see dunningFromEnv),
+// BILLING_INVOICING_ERASURE_QUEUE (the queue of the GDPR erasure consumer; the consumer is off while unset),
 // HTTP_PORT (default 8080), BILLING_INVOICING_OUTBOX_RETENTION (how long published outbox rows are
 // kept, default 168h) and the DB_* pool settings of pkg/dbpool. A bill run never waits for the
 // broker: the relay publishes its events afterwards, and the consumers only record (which products
@@ -285,6 +301,18 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if !httpURL(paymentURL) {
 		return errors.New("ACCOUNT_PAYMENT_URL must be an http(s) URL")
 	}
+	// With the erasure consumer on, the erasure keys are required: without ERASURE_REF_KEY the
+	// service does not start, unless APP_ENV is one of dev, development, test or local (then the
+	// public development key is used and a warning logged).
+	erasureQueue := getEnv(erasureQueueEnv)
+	var erasureKeys *erasure.Keys
+	if erasureQueue != "" {
+		if erasureKeys, err = erasure.LoadConsumerKeys(getEnv); err != nil {
+			return err
+		}
+	} else {
+		slog.Warn(erasureQueueEnv + " is not set: evt.customer.deleted is not consumed, a deleted customer's outbox rows are not scrubbed")
+	}
 	retention, err := envconfig.PositiveDuration("BILLING_INVOICING_OUTBOX_RETENTION", getEnv("BILLING_INVOICING_OUTBOX_RETENTION"), defaultOutboxRetention, "168h")
 	if err != nil {
 		return err
@@ -346,7 +374,24 @@ func run(ctx context.Context, getEnv func(string) string) error {
 			_ = c.Close()
 			return nil, fmt.Errorf("failed to subscribe %s to %s: %w", terminationQueue, rabbitmq.EvtPaymentRefunded, err)
 		}
-		return func() { _ = c.Close() }, nil
+		closeAll := func() { _ = c.Close() }
+		if erasureKeys != nil {
+			// evt.customer.deleted: scrub the outbox rows naming the customer, write the tombstone
+			// and queue the confirmation in one transaction. A malformed body is dead-lettered
+			// without retries, a database failure is retried.
+			eraser := repository.NewEraser(sqlDB, erasureKeys, retention)
+			erasing, err := newConsumerFunc(conn, erasureExchange, erasureQueue, rabbitmq.WithMessageTimeout(30*time.Second))
+			if err != nil {
+				closeAll()
+				return nil, fmt.Errorf("failed to create consumer %s: %w", erasureQueue, err)
+			}
+			closeAll = func() { _ = c.Close(); _ = erasing.Close() }
+			if err := erasing.Subscribe(evtCustomerDeleted, erasure.Handler(eraser.EraseCustomer)); err != nil {
+				closeAll()
+				return nil, fmt.Errorf("failed to subscribe %s to %s: %w", erasureQueue, evtCustomerDeleted, err)
+			}
+		}
+		return closeAll, nil
 	}
 	conn, err := dialRabbit(rabbitURL)
 	if err != nil {

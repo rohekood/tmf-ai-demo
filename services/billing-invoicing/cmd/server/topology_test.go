@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -32,6 +33,27 @@ func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 	require.NoError(t, <-done)
 
 	topologytest.AssertConsumes(t, &rec, "q.billing.invoicing")
+}
+
+// With the erasure consumer on, the queue it consumes is the provisioned one too.
+func TestRun_ErasureQueueMatchesDefinitions(t *testing.T) {
+	var rec topologytest.Recorder
+	orig := newConsumerFunc
+	newConsumerFunc = rec.NewConsumerWithConnection
+	defer func() { newConsumerFunc = orig }()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, envWith(envWithErasure(newDatabase(t, "inv_topology_er"), testErasureQueue)))
+	}()
+
+	require.True(t, rec.Await(2, 60*time.Second), "consumers recorded: %v", rec.Queues())
+	cancel()
+	require.NoError(t, <-done)
+
+	topologytest.AssertConsumes(t, &rec, "q.billing.invoicing", testErasureQueue)
 }
 
 // The broker of the compose stack and of production is provisioned from definitions.json alone
@@ -106,4 +128,52 @@ func TestDefinitionsBindTheTerminationEvent(t *testing.T) {
 	}
 	assert.Equal(t, map[string]string{terminationQueue + ".dlx": "fanout", orderExchange: "topic"}, found,
 		"both exchanges are declared exactly once")
+}
+
+// The broker of the compose stack and of production is provisioned from definitions.json alone (its
+// queues are declared passively), so the erasure queue, its dead-letter exchange and queue and the
+// binding to evt.customer.deleted must be there before BILLING_INVOICING_ERASURE_QUEUE is set.
+func TestDefinitionsBindTheErasureQueue(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "scripts", "rabbitmq", "definitions.json"))
+	require.NoError(t, err)
+	var defs struct {
+		Exchanges []struct {
+			Name string `json:"name"`
+			Type string `json:"type"`
+		} `json:"exchanges"`
+		Queues []struct {
+			Name      string         `json:"name"`
+			Durable   bool           `json:"durable"`
+			Arguments map[string]any `json:"arguments"`
+		} `json:"queues"`
+		Bindings []struct {
+			Source      string `json:"source"`
+			Destination string `json:"destination"`
+			Key         string `json:"routing_key"`
+		} `json:"bindings"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &defs))
+
+	const queue = testErasureQueue
+	got := map[string]bool{}
+	for _, b := range defs.Bindings {
+		got[b.Source+" -> "+b.Destination+" : "+b.Key] = true
+	}
+	assert.True(t, got["customer.events -> "+queue+" : "+evtCustomerDeleted])
+	assert.True(t, got[queue+".dlx -> "+queue+".dlq : "])
+	queues := map[string]map[string]any{}
+	for _, q := range defs.Queues {
+		queues[q.Name] = q.Arguments
+		if strings.HasPrefix(q.Name, queue) {
+			assert.True(t, q.Durable, q.Name)
+		}
+	}
+	require.Contains(t, queues, queue)
+	assert.Equal(t, queue+".dlx", queues[queue]["x-dead-letter-exchange"])
+	assert.Contains(t, queues, queue+".dlq")
+	types := map[string]string{}
+	for _, e := range defs.Exchanges {
+		types[e.Name] += e.Type
+	}
+	assert.Equal(t, "fanout", types[queue+".dlx"], "declared exactly once")
 }
