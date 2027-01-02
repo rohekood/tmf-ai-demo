@@ -37,5 +37,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Coverage gate 100% (services/service-ordering, -race -p 1), golangci-lint 0 issues, gofmt/vet clean, external-doc citations ok, board validator clean. Mutation (disable the live-order guard) fails TestRetryFailedOrder_NotBesideALiveOrder. The guard is per product order, which is per service order: a service order carries all items of the product order and RetryRequest re-places every item, so there is no per-item retry to block. Retries are serialised by the product order advisory lock, and the except-own-externalId rule keeps redelivery idempotent. CI was still pending at review time."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T05:06:04Z",
+    "verdict": "merge",
+    "notes": "Re-ran coverage gate services/service-ordering (100%), golangci-lint (0 issues), board validator (clean). Read the diff. RetryRequest re-places every item of the failed order, so per-product-order equals per-service-order. LockExternalID(productOrderID) is taken before liveOrderOf in the same transaction. Mutation 1: drop the completed state from the live check -> TestRetryFailedOrder_NotBesideALiveOrder/completed fails. Mutation 2: drop the own-externalId exemption -> tests still pass (equivalent mutant: the redelivered ticket's own live order is then dropped by the guard, only the Warn log differs); harmless. Follow-up task is well-formed. Go CI jobs were not yet reported when checked."
   }
 }
