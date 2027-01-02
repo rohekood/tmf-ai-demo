@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T00:04:40Z",
@@ -41,5 +41,11 @@
       "decision": "Chart version rule: docs/KUBERNETES.md section 6 on main already decides it (comment-only/value/doc tweak = patch, new/changed template or value key or default = minor, lock-only refresh = no bump). Added a short 'Chart version bumps' section to docs/RELEASING.md restating it and linking to section 6, rather than inventing a second rule.",
       "rationale": "The premise (rule undocumented) is already resolved on main in KUBERNETES.md; the item asked for it in RELEASING.md, so it is mirrored there with a link to avoid the two drifting."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-appointment-order-integration-followups-followups",
+    "pr_number": 1268,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1268",
+    "pushed_at": "2027-01-02T00:17:26Z"
+  }
 }
