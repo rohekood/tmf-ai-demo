@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ci-shellcheck-devcontainer-setup review",
   "description": "Non-blocking findings from the review of PR #1152 (https://github.com/rohekood/tmf-ai-demo/pull/1152), parent task ci-shellcheck-devcontainer-setup.",
-  "status": "inprogress",
+  "status": "closed",
   "area": ".claude/harness.json, scripts/",
   "depends_on": [
     "ci-shellcheck-devcontainer-setup"
@@ -21,10 +21,9 @@
     },
     {
       "step": "MOVED to ci-shellcheck-devcontainer-setup-history-reword: Parent task ci-shellcheck-devcontainer-setup checklist text still mentions v0.10.0 (decision says left as history); reword when the task is next touched so the done items match the 0.12.0 pin",
-      "done": false
+      "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T00:32:26Z",
@@ -43,6 +42,12 @@
       "recorded_by": "task-worker",
       "decision": "Added scripts/shellcheck.test.sh but did not add it to the ci.yml script-tests list.",
       "rationale": "Editing .github/workflows needs the workflow token scope and is outside this task's scope (scripts/shellcheck.sh and scripts/README.md); it runs locally and is clean under shellcheck. Rejected: touching ci.yml here."
+    },
+    {
+      "timestamp": "2027-01-02T00:33:58Z",
+      "recorded_by": "pr-reviewer",
+      "decision": "Ticked item 4 (MOVED to ci-shellcheck-devcontainer-setup-history-reword) at accept so this task can close. The item is handed off verbatim and unticked to that task, which carries the real work and depends_on owner-board-moved-item-tick-policy.",
+      "rationale": "Follows the practice of recent reviews on this board (MOVED hand-off items ticked at accept with a decision); the owner's tick-policy question owner-board-moved-item-tick-policy stays open and this decision can be revisited under its outcome. The deliverable for this task (the hand-off) exists: target task verified to carry the original text verbatim and unticked. Rejected: leaving it unticked (the task could never close) and editing the closed parent's checklist (forbidden)."
     }
   ],
   "git": {
@@ -50,5 +55,12 @@
     "pr_number": 1273,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1273",
     "pushed_at": "2027-01-02T00:32:45Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T00:33:58Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1273",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Ran scripts/shellcheck.test.sh (7/7 ok), shellcheck 0.12.0 -x on both scripts clean, real scripts/shellcheck.sh exit 0. Mutations: removing the cleanup trap made docker-cp-fails fail; reverting the wrong-version message to 'not found' made wrong-version-no-docker fail; both reverted. Item 4 MOVED text verified verbatim, target task unticked. Non-blocking: new test not wired into ci.yml script-tests (tracked in ci-shellcheck-devcontainer-setup-followups-followups). PR CI main jobs had not started (only CodeQL pending) at review; change is shell scripts only."
   }
 }

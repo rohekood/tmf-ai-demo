@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from ci-shellcheck-devcontainer-setup-followups review",
+  "description": "Non-blocking findings from the review of PR #1273 (https://github.com/rohekood/tmf-ai-demo/pull/1273), parent task ci-shellcheck-devcontainer-setup-followups.",
+  "status": "open",
+  "milestone": "M5",
+  "area": ".claude/harness.json, scripts/",
+  "depends_on": [
+    "ci-shellcheck-devcontainer-setup-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Add scripts/shellcheck.test.sh to the script-tests list of the Scripts job in .github/workflows/ci.yml (needs workflow token scope) so the shellcheck.sh failure-message tests run in CI",
+      "done": false
+    }
+  ]
+}
