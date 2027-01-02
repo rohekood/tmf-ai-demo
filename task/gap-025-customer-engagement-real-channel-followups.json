@@ -57,11 +57,24 @@
       "rationale": "Source: TM Forum's TMF644 mirror https://github.com/tmforum-apis/TMF644_Privacy (swagger info.title 'Privacy', description 'TMF API Reference : TMF - 644 Privacy ... The Privacy Management API', Release 19.0 June 2019; paths /partyPrivacyProfile, /partyPrivacyProfileSpecification, /partyPrivacyAgreement). tmforum.org's own table returned 403 to a fetch; none of the 97 repositories of the tmforum-apis organisation is a policy API. Other 'TMF644-style' mentions in services/product-configurator and its chart are outside this task's area: follow-up gap-025-product-configurator-tmf644-label."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-025-customer-engagement-real-channel-followups",
     "pr_number": 1373,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1373",
     "pushed_at": "2027-01-02T08:29:58Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T08:37:18Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1373",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Regression in the documented local e-mail flow: docker-compose.yml passes CUSTOMER_CONTACT_QUERY_TOKEN to neither customer-management nor customer-engagement, so NOTIFICATION_CHANNEL=smtp with the mail-catcher (the opt-in flow documented in the compose comment) now fails every send as a FORBIDDEN lookup. Pass CUSTOMER_CONTACT_QUERY_TOKEN=${CUSTOMER_CONTACT_QUERY_TOKEN:-} to both services (a dev default or a documented required value when smtp is on) and say so in the compose smtp comment; the wiring follow-up covers charts and gitops only.",
+        "file": "docker-compose.yml",
+        "line": 721
+      }
+    ],
+    "notes": "Coverage gate 100% for both modules, golangci-lint 0 issues, go vet clean, gofmt clean, citations ok (248), board validator clean. Mutation (claimed_at condition removed from settleClaimed) fails the repository tests; reverted. Only customer-engagement sends contact; pricing, recommendation, assurance, BFF never do, so no other caller gets FORBIDDEN. Default log channel does not query the contact. tmf-gitops deploys customer-management only, no customer-engagement, so nothing deployed breaks. RecordSendFailure has one caller, which handles ErrClaimLost. Fence: Truncate(Microsecond) matches timestamptz. Shared secret is acceptable as an interim trust model (constant time, fail closed, never logged) with the broker-user follow-up. CI: '* docs/interfaces/' in scripts/ci-module-inputs.txt makes every module run, so CI is slow and PR waits on #1301 (open); CI was still pending at review time."
   }
 }
