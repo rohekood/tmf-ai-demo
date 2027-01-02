@@ -82,11 +82,24 @@
       "rationale": "Host load and the docker limits of this environment; the UI change was smoke-tested in a real browser against the dev server, the Pricing behaviour by testcontainers tests on the real Postgres."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-023-vat-rate-overrides-followups",
     "pr_number": 1272,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1272",
     "pushed_at": "2027-01-02T00:32:42Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T00:33:50Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1272",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Checklist item 2 (\"Cart, order and quote carry and show the per-line taxRate ...\") is ticked in full although the cart-page display of the per-line rate is undelivered (split to ui-line-tax). Use the hand-off form: tick it as \"MOVED to gap-023-vat-rate-overrides-followups-ui-line-tax: <original text verbatim>\" with the target carrying it unticked, or split item 2 into a delivered item (carry; quote shows) and a separate undelivered one. Item 3 MOVED form is correct and its target carries the original verbatim unticked.",
+        "file": "task/gap-023-vat-rate-overrides-followups.json",
+        "line": 16
+      }
+    ],
+    "notes": "Code reviewed statically; mutation (ignore preferred flag) killed by TestHandleCustomerEvent_ReadsTheCountryOfThePostalAddress and reverted. Migration 000011 has lock_timeout, a defaulted NOT NULL column (old image unaffected) and a lossy-documented down. Quote taxRate is a *float64 omitempty (absent, never 0). Go/UI CI jobs had not run (only Analyze jobs pending), full tests/coverage/smoke not run locally: re-review after the fix."
   }
 }
