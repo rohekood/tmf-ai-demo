@@ -37,5 +37,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Item 1: TestSessionRepository now uses shared startPG; setupDB and the POSTGRES_URL env use removed, no other users in the postgres package. Item 2 ('consider whether it can share one per-package container') is a consider-item; the decision is recorded and verified: cmd/server newDB already boots one Postgres per package via pgOnce with a database per test. Qualification go test -race -p 1 all green, coverage gate 100%, golangci-lint 0 issues, go vet and gofmt clean."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T07:41:34Z",
+    "verdict": "merge",
+    "notes": "Rebased onto origin/main (6 behind). Skimmed diff: test-only, setupDB/tcpostgres/POSTGRES_URL removed, TestSessionRepository uses startPG. Re-ran postgres package tests -race -p 1 -count=1 (ok); golangci-lint 0 issues; board validator clean. Item 2 (consider whether...) honestly ticked via recorded decision; verified pgOnce in cmd/server/main_test.go newDB."
   }
 }
