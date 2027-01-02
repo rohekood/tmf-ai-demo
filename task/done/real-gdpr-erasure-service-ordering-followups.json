@@ -69,5 +69,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after needs_work. Item 2 now reads 'MOVED to service-ordering-enable-erasure-gitops-items: ' plus the original text verbatim and is ticked under the owner's 2027-01-02 decision. The receiving task exists (open, depends on this task) and its first item covers ERASURE_REF_KEY and APP_ENV. Code unchanged since the earlier pass; service-ordering coverage gate 100% re-run. No new non-blocking findings; earlier ones remain in real-gdpr-erasure-service-ordering-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T11:45:17Z",
+    "verdict": "merge",
+    "notes": "Rebased onto origin/main (was 25 behind, clean); re-ran service-ordering coverage gate (100.0%, race, -p 1), golangci-lint 0 issues, gofmt and vet clean; validate_tasks.py clean; code unchanged since review; MOVED item ticked per owner 2027-01-02 rule with the new gitops items task present."
   }
 }
