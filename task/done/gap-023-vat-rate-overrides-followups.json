@@ -104,5 +104,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1. Board: item 2 is the exact hand-off form (MOVED to ...-ui-line-tax: original verbatim, byte-compared with the merge-base), target carries it verbatim unticked; item 3 MOVED form correct; new delivered item true; decisions append-only; no other task checklist edited. Run locally with TESTCONTAINERS_HOST_OVERRIDE: services/pricing and services/quote go test -race -p 1 -count=1 pass; coverage-gate go (pricing, quote) and ui 100%; golangci-lint 0 issues, go vet, gofmt, eslint, tsc clean; board validator clean. Mutations killed: region ignores preferred flag (TestHandleCustomerEvent_ReadsTheCountryOfThePostalAddress), quote taxRate 0 when unknown (TestRest_GetQuoteIsTMF648 and the fee test), erase stops audit redaction (TestEraseCustomer_RemovesTheStoredCountryAndItsAuditImages); all reverted. TestMigration000011_DownAndUpAgain passes. Browser smoke of PriceEditor Tax category: field renders, takes reduced, capped at 64 chars; screenshot /tmp/claude-1000/s/137115921679/scratchpad/gap023-r2-review/price-editor-tax-category.png. GitHub Go/UI CI jobs had not started (only Analyze jobs pending) at review time."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T00:57:58Z",
+    "verdict": "merge",
+    "notes": "Re-ran pricing (all pkgs) and quote handler tests with -race -p 1 -count=1 and TESTCONTAINERS_HOST_OVERRIDE: pass. Coverage gate go (pricing, quote) and ui 100%. golangci-lint 0 issues on both modules; board validator clean. Mutation: quote unit price taxRate 0 when unknown fails TestRest_GetQuoteIsTMF648 and two more; reverted. Items 2 and 3 byte-compared with merge-base: MOVED verbatim, targets (ui-line-tax, gitops-values) carry originals verbatim unticked; decisions append-only. Migration 000011 has lock_timeout and lossy down. Erase test asserts country empty and audit images free of it. Screenshot of PriceEditor tax category looked at: field renders."
   }
 }
