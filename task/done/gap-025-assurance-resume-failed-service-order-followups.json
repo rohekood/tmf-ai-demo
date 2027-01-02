@@ -37,6 +37,12 @@
       "recorded_by": "task-worker",
       "decision": "Re-bumped umbrella after rebase onto main 0.58.5 (#1281): 0.58.2 -> 0.58.7; Chart.lock regenerated.",
       "rationale": "Mechanical rebase; main moved the umbrella to 0.58.5, so the PR takes its assigned next version 0.58.7."
+    },
+    {
+      "timestamp": "2027-01-02T06:20:08Z",
+      "recorded_by": "orchestrator",
+      "decision": "Rebased on main (tmf-platform umbrella 0.67.1 after #1292 and later merges). Umbrella re-bumped 0.58.7 -> 0.73.0; service-ordering stays 0.1.1 (main did not bump it). Chart.lock refreshed with the docs/KUBERNETES.md section 6 temp-copy recipe; scripts/check-helm-charts.sh and the default umbrella helm template render pass.",
+      "rationale": "Main's umbrella moved to 0.67.1, above the PR's 0.58.7; 0.73.0 is the umbrella version the orchestrator assigned this PR (0.70.0, 0.71.0 and 0.78.0+ are reserved elsewhere)."
     }
   ],
   "git": {
