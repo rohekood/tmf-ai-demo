@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from real-qualification-session-expiry-retention-followups review",
+  "description": "Non-blocking findings from the review of real-qualification-session-expiry-retention-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1338).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/qualification",
+  "depends_on": [
+    "real-qualification-session-expiry-retention-followups"
+  ],
+  "checklist": [
+    {
+      "step": "TestSessionRepository (postgres/session_repository_test.go) still boots its own Postgres container; move it onto startPG (shared container, per-test database) and drop its tcpostgres/wait imports and POSTGRES_URL env use if no longer needed",
+      "done": false
+    },
+    {
+      "step": "services/qualification/cmd/server/main_test.go boots a separate container too; consider whether it can share one per-package container the same way",
+      "done": false
+    }
+  ]
+}

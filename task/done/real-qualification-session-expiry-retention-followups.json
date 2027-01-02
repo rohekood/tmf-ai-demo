@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-qualification-session-expiry-retention review",
   "description": "Non-blocking findings from the review of real-qualification-session-expiry-retention (PR https://github.com/rohekood/tmf-ai-demo/pull/1100).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/qualification",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T06:09:09Z",
@@ -35,5 +34,12 @@
     "pr_number": 1338,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1338",
     "pushed_at": "2027-01-02T06:09:31Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T06:12:25Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1338",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Package tests -race -p 1 -count=2 pass (32s); qualification coverage gate 100%; golangci-lint 0 issues; gofmt/vet clean. Mutation dbNowUTC -> localtimestamp makes the new TimeZone test fail for both zones. Template clones are safe (migrate closes its connection before CREATE DATABASE ... TEMPLATE; per-test DB dropped WITH FORCE). PR #1330 (erase_test.go) only uses startPGAt(t, 11) and no testdb, so it works under the shared helpers after both merge. Follow-up: session_repository_test.go and cmd/server/main_test.go still boot their own containers."
   }
 }
