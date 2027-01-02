@@ -1,7 +1,7 @@
 {
   "title": "e2e cases for the product order cancel path",
   "description": "Follow-up of gap-025-product-order-cancel-followups (item 7): tests/e2e has no case for the cancel path.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "tests/e2e",
   "depends_on": [
@@ -52,11 +52,23 @@
       "rationale": "Records checklist item 3."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-product-order-cancel-e2e",
     "pr_number": 1285,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1285",
     "pushed_at": "2027-01-02T01:17:08Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T01:22:16Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1285",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: the other followups file's first item and e2e item still need ticking by their owner after this merges (tracked in gap-025-product-order-cancel-e2e-followups)",
+        "file": "task/gap-025-service-order-cancel-on-product-order-cancel-followups.json",
+        "line": 1
+      }
+    ],
+    "notes": "Full e2e suite run locally: ok 129s incl. Test23/Test24. Mutation (releaseResources returns early) fails Test23; reverted. golangci-lint 0 issues on tests/e2e, vet and gofmt clean. Faking decomposition by publishing cmd.service.order.create keeps items 1-2 meaningful (real OM, Service Ordering, Resource Allocation run). Other task's file diff is decision-only, checklist untouched. Item 4 judged met: its deliverable (e2e coverage of the API cancel) is done; ticking the other task's items is left to its owner per the board rule. Only Analyze CI checks were reported on the PR (no Go job triggered), so the local full run is the test evidence."
   }
 }
