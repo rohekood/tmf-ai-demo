@@ -78,6 +78,14 @@
 */ -}}
 {{- $piNp := (index .Values "product-inventory").networkPolicy | default dict }}
 {{- $piIngress := $piNp.ingress | default dict }}
+{{- /* A peer flag acts only through the policy: with networkPolicy.enabled=false it would render silently and admit nothing. */ -}}
+{{- if and (index .Values "product-inventory").enabled (not $piNp.enabled) }}
+{{- range $peer := list "bffPods" "orderManagementPods" "recommendationPods" }}
+{{- if index $piIngress $peer }}
+{{- fail (printf "product-inventory.networkPolicy.ingress.%s=true needs product-inventory.networkPolicy.enabled=true: there is no policy for the flag to act on (enable the policy, or drop the flag)" $peer) }}
+{{- end }}
+{{- end }}
+{{- end }}
 {{- if and $piNp.enabled $piIngress.bffPods (not .Values.bff.enabled) }}
 {{- fail "product-inventory.networkPolicy.ingress.bffPods=true needs bff.enabled=true (the bff is the caller it admits; use ingress.from for a bff of another release)" }}
 {{- end }}
