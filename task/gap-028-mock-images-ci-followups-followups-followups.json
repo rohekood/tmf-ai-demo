@@ -14,7 +14,7 @@
     },
     {
       "step": "Make actionlint available in the reviewer/dev toolchain (it was not installed locally, so the workflow lint was only confirmed by the earlier reviewer and CI).",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -29,6 +29,12 @@
       "recorded_by": "task-worker",
       "decision": "Checklist item 2 (actionlint in the toolchain) left open and unticked.",
       "rationale": "It needs a devcontainer change, outside this workflow-only scope."
+    },
+    {
+      "timestamp": "2027-01-02T08:59:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 is met by documenting the no-install path in docs/RELEASING.md (section \"Linting the workflows locally\"): go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -color, pinned to the same version as ACTIONLINT_VERSION in .github/workflows/ci.yml. Ran it on the 33 files in .github/workflows: exit 0, no findings.",
+      "rationale": "Supersedes the earlier decision that item 2 needed a devcontainer change: go run needs no install, so the devcontainer stays unchanged. Rejected a scripts/ wrapper and editing .claude/harness.json (out of scope; its checks list has no workflow-lint entry). docs/RELEASING.md is not mapped in scripts/ci-module-inputs.txt."
     }
   ],
   "git": {

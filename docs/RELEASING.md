@@ -59,6 +59,17 @@ npx -p semantic-release@24 semantic-release --dry-run --no-ci
 The dry run needs a git `origin` URL; delete the `github` plugin from `.releaserc.json` to avoid needing a token.
 Never push tags from a scratch clone.
 
+## Linting the workflows locally
+
+CI's `actionlint` job lints every file in `.github/workflows/`. Run the same check before pushing a workflow
+change; nothing needs installing (Go downloads and runs the pinned version):
+
+```sh
+go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -color
+```
+
+Keep the version equal to `ACTIONLINT_VERSION` in `.github/workflows/ci.yml`; bump both together.
+
 ## Open recommendation
 
 Requiring a conventional prefix in PR titles (a CI title lint) would make the minor/patch split meaningful.
