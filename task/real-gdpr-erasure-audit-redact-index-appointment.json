@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T05:45:51Z",
@@ -29,5 +29,11 @@
       "decision": "Migrations 000010 to 000014 (indexes) and 000015 (function); the function pair has no lock_timeout line and its down is exactly the previous kit rendering. Existing migration step-count tests (Steps -5/-9/-1) were raised to -11/-15/-7 to cover the six new migrations.",
       "rationale": "Mirrors sibling PRs (shopping-cart, customer-management); CREATE OR REPLACE FUNCTION takes no table lock. Rejected adding lock_timeout: the task says down equals the previous function's rendering. Step counts must track the migration count; rejected rewriting those tests to discover the version dynamically as out of scope."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-audit-redact-index-appointment",
+    "pr_number": 1334,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1334",
+    "pushed_at": "2027-01-02T05:46:02Z"
+  }
 }
