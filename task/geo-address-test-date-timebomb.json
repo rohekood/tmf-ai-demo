@@ -2,7 +2,7 @@
   "title": "Fix geo-address repository tests that aged past the 365-day retention on 2027-01-02",
   "description": "services/geo-address/internal/adapter/repository/records_test.go pinned t0 to 2026-01-02T03:04:05Z. FindCheck and FindValidation only serve a record whose effective_date/validation_date is within the 365-day retention, so from 2027-01-02 03:04 UTC every saved record read back as an unknown resource and the repository tests failed in CI. The tests must not depend on the calendar. The expiry tests already age rows relative to the database clock and stay as they are.",
   "status": "inprogress",
-  "stage": "implementing",
+  "stage": "in_review",
   "milestone": "M5",
   "area": "services/geo-address",
   "depends_on": [],
@@ -28,5 +28,11 @@
       "rationale": "Truncating to seconds keeps the timestamptz round trip exact, so assertions stay strict. Rejected deriving t0 from the database clock: the save path takes the date from the domain object, so test-process time is the same instant within ms and needs no extra query. Handler tests (http_test, gazetteer_test, logging_test, partial_test) use a fake clock and no retention filter, so they cannot age. Expiry tests in records_prune_test/retention_test already age rows with now() - interval in SQL. Mutation check: restoring the fixed 2026 date fails TestSaveAndFindACheck, TestSaveACheckWithoutItemsStoresTheCheck, TestSaveAndFindValidations and TestSaveAndFindAPartialValidation."
     }
   ],
-  "questions": []
+  "questions": [],
+  "git": {
+    "branch": "task/geo-address-test-date-timebomb",
+    "pr_number": 1301,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1301",
+    "pushed_at": "2027-01-02T03:13:26Z"
+  }
 }
