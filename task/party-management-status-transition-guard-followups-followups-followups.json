@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from party-management-status-transition-guard-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #1322 (https://github.com/rohekood/tmf-ai-demo/pull/1322), parent task party-management-status-transition-guard-followups-followups.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/self-service/ui, services/party-management",
+  "depends_on": [
+    "party-management-status-transition-guard-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "The existing '* testdata/' rule in scripts/ci-module-inputs.txt runs every Go module on any testdata change, including geo-address whose CI job fails until #1301 merges. Narrow the rule (per-fixture module lines like the ui ones) so a fixture change runs only the modules that read it.",
+      "done": false
+    },
+    {
+      "step": "The party-status Go contract test compares statuses per party type only; a fixture status with an empty types list is ignored by Go and only checked by the UI. Assert every fixture status has at least one known type.",
+      "done": false
+    }
+  ]
+}
