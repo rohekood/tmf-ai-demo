@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-rating-api-auth review",
   "description": "Non-blocking findings from the review of PR #839 (https://github.com/rohekood/tmf-ai-demo/pull/839) for gap-025-rating-api-auth.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/rating, services/billing-invoicing",
   "depends_on": [
@@ -38,7 +38,6 @@
       "rationale": "Reviewer asked for this instead of editing task/gap-025-invoicing-periodic-run.json, which #1248 moves to done/ and would conflict with. The earlier decision entry (note appended on the periodic-run task) is superseded and that file is reverted to origin/main. Rejected: leaving item 2 unticked (the behaviour exists on the #1248 branch) and editing the periodic-run file again."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-rating-api-auth-followups",
     "pr_number": 1366,
@@ -46,16 +45,10 @@
     "pushed_at": "2027-01-02T07:53:20Z"
   },
   "review": {
-    "reviewed_at": "2027-01-02T07:54:26Z",
+    "reviewed_at": "2027-01-02T07:56:14Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1366",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Drop the edit to task/gap-025-invoicing-periodic-run.json. PR #1248 (open, mergeable) moves that task to task/done/ closed, so this PR's appended decision modify/delete-conflicts with it whichever lands second, and the note is moot: #1248 already builds the cycle on the same ratingclient.Client with renewing(ratingTokens) from RATING_CLIENT_*, no second credential. Record instead, on this follow-up task, a decision that item 2 is satisfied by #1248 (cite services/billing-invoicing/cmd/server/main.go on that branch), and leave the periodic-run file untouched.",
-        "file": "task/gap-025-invoicing-periodic-run.json",
-        "line": 24
-      }
-    ],
-    "notes": "Item 1 verified: tokenrefresh.Do drops the token on a 401 and retries once; ratingclient.page uses it; main.go wires renewing(ratingTokens). Mutation (retry disabled in Do) failed ratingclient TestCharges_A401Drops... and 4 tokenrefresh tests; reverted. pkg/apiauth still has no invalidate. Board validator passes. Board-only PR, no code changed."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only diff (this task file only; periodic-run task untouched). Item 1 reconfirmed: tokenrefresh.Do drops the cached token on a 401 and retries once, wired via renewing(ratingTokens); mutation-verified last round. Item 2: the third decision accurately describes #1248's main.go (ratingCredential from RATING_CLIENT_*, ratingclient.New(..., renewing(ratingTokens)), worker.NewCycleWorker(uc, ...) on that usecase, no second credential). It is ticked while #1248 is open, but the decision says so openly, so it is honest as a conditional; #1366 must merge only after #1248 merges (orchestrator will order them). The second decision's claim that a note was appended on the periodic-run task is superseded by the third (append-only, so not edited). Board validator passes."
   }
 }
