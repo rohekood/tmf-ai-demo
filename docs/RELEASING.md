@@ -7,10 +7,11 @@ release, and the container images that Kubernetes pulls.
 | Service | Workflow | Tag | Images (ghcr.io/rohekood/...) |
 |---|---|---|---|
 | self-service | `self-service-ci.yml` | `self-service-v<semver>` | `self-service:<tag>-bff`, `self-service:<tag>-ui` (also `latest-bff`, `latest-ui`) |
-| account-payment, agreement, appointment, assurance, billing-invoicing, credit-check, customer-engagement, customer-management, geo-address, mock-providers, order-decomposition, order-management, party-management, pocv, pricing, product-catalog-management, product-configurator, product-inventory, promotion, qualification, quote, rating, recommendation, resource-allocation, resource-inventory, service-activation, service-catalog, service-inventory, service-ordering, shopping-cart | `<name>-ci.yml` through `_service-ci-template.yml` | `<name>-v<semver>` | `<name>:<tag>` (also `latest`) |
+| account-payment, agreement, appointment, assurance, billing-invoicing, credit-check, customer-engagement, customer-management, geo-address, order-decomposition, order-management, party-management, pocv, pricing, product-catalog-management, product-configurator, product-inventory, promotion, qualification, quote, rating, recommendation, resource-allocation, resource-inventory, service-activation, service-catalog, service-inventory, service-ordering, shopping-cart | `<name>-ci.yml` through `_service-ci-template.yml` | `<name>-v<semver>` | `<name>:<tag>` (also `latest`) |
+| mock-providers (`mock-providers-ci.yml`) | two template jobs, `mock-gis` and `mock-billing` | `mock-gis-v<semver>`, `mock-billing-v<semver>` (no `mock-providers-v*` tag) | `mock-gis:<tag>`, `mock-billing:<tag>` (also `latest`) |
 
-Every Go service under `services/` has a workflow (the table above lists all 31 `*-ci.yml` files; self-service is the only
-non-template one). A new service needs its own `<name>-ci.yml`, copied from `shopping-cart-ci.yml` with the name
+Every Go service under `services/` has a workflow (the table above covers all 31 `*-ci.yml` files; self-service is the only
+non-template one, and `mock-providers-ci.yml` is one file that builds two images). A new service needs its own `<name>-ci.yml`, copied from `shopping-cart-ci.yml` with the name
 replaced (path filter `services/<name>/**` and `pkg/**`, `docker_context_path: .` because each Dockerfile copies
 `pkg/`); until it exists its chart cannot pull a published image. Images go only to `ghcr.io/rohekood/`, the one
 registry the cluster image allow-list accepts. Tests are not in these workflows: `ci.yml` plans and runs them for
@@ -306,3 +307,11 @@ later contract step.
 
 The chart notes (`templates/NOTES.txt`) of resource-inventory and resource-allocation and the `raise-gitops-resource-inventory-chart-items`
 task carry the same order for the tmf-gitops deployment.
+
+`mock-providers` is not a service and has no `services/mock-providers/`. `mock-providers-ci.yml` calls the template
+twice: `mock-gis` (`service_path` `services/qualification/cmd/mock-gis`, built from `services/qualification/Dockerfile`)
+and `mock-billing` (`services/pocv/cmd/mock-billing`, `services/pocv/Dockerfile`), each with `CMD_PATH` pointing at
+the mock binary. Both already have tags (`mock-gis-v1.0.0`, `mock-billing-v1.0.0`), so the untagged-service steps
+above do not apply. Because the monorepo plugin counts only commits under the `service_path` (the `cmd/mock-*/`
+directory), a change to the Dockerfile, `go.mod`/`go.sum` or `pkg/**` runs the workflow but releases nothing; force a
+patch release with `workflow_dispatch` on `main` (see `releases/README.md`).
