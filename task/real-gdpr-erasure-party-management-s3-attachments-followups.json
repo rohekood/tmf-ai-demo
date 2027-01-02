@@ -23,6 +23,10 @@
     {
       "step": "TestLoadConfig_AttachmentStoreMockIsAllowedInDevelopmentOnly sets APP_ENV to the empty string but never leaves it truly unset, so changing the default in config.go getEnv(\"APP_ENV\", \"\") to \"dev\" (the round-1 bug) still passes all tests. Add a case that calls os.Unsetenv(\"APP_ENV\") and expects AttachmentStoreAllowMock false.",
       "done": true
+    },
+    {
+      "step": "config_test.go uses os.Clearenv (TestLoadConfig, TestLoadConfig_OutboxRetention, the allow-mock table test and the new unset-APP_ENV test) without restoring the environment afterwards, so later tests in the package inherit an empty env. Benign today because every test sets what it needs, but wrap it in a helper that snapshots os.Environ and restores it via t.Cleanup.",
+      "done": false
     }
   ],
   "decisions": [

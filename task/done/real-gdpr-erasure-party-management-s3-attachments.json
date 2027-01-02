@@ -1,7 +1,7 @@
 {
   "title": "GDPR erasure: delete the external (S3) attachment objects of an erased party",
   "description": "Priority: P2. party-management erases the rows of an attachment with ref_type S3 (a URL or key) but cannot delete the object in the external bucket, so after a party erasure the object (a scan of a passport, for example) can remain. Today the confirmation evt.privacy.customer.erased carries counts.external_attachments_left and the service logs the references once at erase time, and docs/ERASURE_RUNBOOK.md (party-management section) gives the operator a manual step; this task replaces the manual step. Evidence: services/party-management/internal/infrastructure/postgres/erase.go (noteExternalObjects), docs/architecture/PERSONAL_DATA.md section 3.2. Owner decision 2026-12-28: an erasure sends a delete request to every external provider by default; failures are retried and reported (see real-gdpr-erasure-external-systems, which does not cover attachment storage).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/party-management, docs/interfaces/external",
   "skill": "harness:spec-review",
@@ -83,15 +83,10 @@
     "pushed_at": "2027-01-02T07:43:42Z"
   },
   "review": {
-    "reviewed_at": "2027-01-02T08:10:54Z",
+    "reviewed_at": "2027-01-02T08:22:01Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1363",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Blocking: services/party-management/internal/config/config_test.go:119-123 (TestLoadConfig_AttachmentStoreMockIsAllowedInDevelopmentOnly): every case does os.Clearenv() then t.Setenv(\"APP_ENV\", tc.appEnv), so APP_ENV is always SET (to empty for the 'unset means production' case) and the getEnv(\"APP_ENV\", \"\") default at config.go:55 is never exercised. getEnv uses os.LookupEnv, so set-empty and unset differ. Changing the default to \"dev\" passes every test, yet the deployed cluster has APP_ENV unset: that would silently make production use the mock store and confirm erasures on a mock's word (the round-1 bug class). Add a case that truly leaves APP_ENV unset (t.Setenv then os.Unsetenv, or skip Setenv after Clearenv) and asserts AttachmentStoreAllowMock == false, also with PARTY_MANAGEMENT_ATTACHMENT_STORE_ALLOW_MOCK unset; then mutate the default to \"dev\" and confirm it fails."
-      }
-    ],
-    "notes": "Round 2. Store selection: AttachmentStoreAllowMock = erasure.IsDevEnvironment(APP_ENV) || ALLOW_MOCK==true; table test covers empty, prod, production, Production, staging, dev, development, test and opt-ins. Migration renamed to 000022 (main latest 000021, no gap), no stale 000034 in code/docs (only in superseded decision 4 history), round-trip test passes. Coverage gate services/party-management 100.0% (local), golangci-lint 0 issues, citations ok (253), board validator clean. Mutation: changing the APP_ENV default to dev did NOT fail any config test (test sets empty string, never unsets); tracked as follow-up. Other follow-ups (hung store, 72h alert wording, gitops ALLOW_MOCK) still present. GitHub CI was still pending at review time. pr-decision override: the missing unset-APP_ENV guard is blocking, not a follow-up: it is the regression guard for the fix the round-1 review demanded, and the mutation survives. Fix it in this PR; drop the matching item from the followups task."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3 re-review at 44999317f. Unset-APP_ENV blocker resolved: TestLoadConfig_AttachmentStoreMockDefaultsOffWhenAppEnvIsTrulyUnset clears the env and asserts both vars absent. Mutation getEnv(\"APP_ENV\",\"dev\") makes it FAIL, reverted. Follow-up item ticked (not deleted) with a decision. Tests -race ./internal/config ./cmd/server pass; coverage gate 100.0% (first run showed health.go ServeHTTP 90% under host load, an unchanged file, second run 100%); golangci-lint 0 issues; gofmt clean; board validator run before push. Round 1 and 2 findings still hold. New non-blocking finding tracked on the follow-ups task: os.Clearenv in config tests is never restored (pre-existing pattern, benign today). GitHub CI: only CodeQL jobs queued at review time."
+  }
 }
