@@ -17,5 +17,11 @@
       "done": true
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/qualification-outbox-pruner-test-hang-followups",
+    "pr_number": 1310,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1310",
+    "pushed_at": "2027-01-02T04:59:50Z"
+  }
 }
