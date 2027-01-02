@@ -150,6 +150,10 @@ jobs:
       - name: Check every module is tidy and builds on its own
         run: scripts/check-modules-standalone.sh
 
+      # The committed go.work.sum must already hold what a workspace build resolves (CLAUDE.md).
+      - name: Check go.work.sum is up to date
+        run: scripts/check-go-work-sum.sh
+
   ui:
     name: Self-service UI
     needs: changes
@@ -307,6 +311,7 @@ jobs:
           scripts/coverage-gate.test.sh
           scripts/coverage-gate.test.selftest.sh
           scripts/check-dockerfile-go-version.test.sh
+          scripts/check-go-work-sum.test.sh
           scripts/check-dependabot-coverage.test.sh
           scripts/ci-changed-modules.test.sh
           scripts/ci-plan.test.sh

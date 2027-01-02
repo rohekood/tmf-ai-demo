@@ -1,0 +1,52 @@
+{
+  "title": "Follow-ups from dev-local-token-issuer-ui-login-followups-followups review",
+  "description": "Non-blocking findings from the review of task dev-local-token-issuer-ui-login-followups-followups (PR #438, https://github.com/rohekood/tmf-ai-demo/pull/438).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/self-service/bff/internal/devissuer, scripts/",
+  "depends_on": [
+    "dev-local-token-issuer-ui-login-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "go.work.sum will go stale again as module dependencies change and nothing detects it (it went stale after #206 unnoticed). Add a check (e.g. in scripts/check-modules-standalone.sh or CI: run go build/vet in workspace mode then fail on `git diff --exit-code go.work.sum`) so a stale file is caught in the PR that causes it.",
+      "done": true
+    },
+    {
+      "step": "Document the go.work.sum exception in CLAUDE.md/harness docs: the 'never commit go.work.sum' rule now conflicts with a committed, maintained file; state when it is refreshed and by whom (CLAUDE.md is human-merge-only).",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T00:10:06Z",
+      "recorded_by": "task-worker",
+      "decision": "New scripts/check-go-work-sum.sh (own script, wired into the CI job 'Go modules build standalone', with a stubbed-go self-test in the Script self-tests step) instead of extending check-modules-standalone.sh. The rule is documented in CLAUDE.md 'Checks and environment'; the 'never commit go.work.sum' text the item cites is not in CLAUDE.md or docs, so the note states the committed-file exception and that the PR author refreshes it.",
+      "rationale": "check-modules-standalone.sh deliberately runs GOWORK=off and restores go.work.sum, so it cannot see workspace staleness; mixing both modes there would blur its purpose. The script runs go build + go vet (vet loads test deps) per module in workspace mode and compares go.work.sum byte-for-byte against a backup (not git diff, so it also works on uncommitted trees), restoring the committed file either way. Verified on the real repo: passes, takes about 2m20s. Rejected: git diff --exit-code (fails on dirty trees, needs git state) and running go test (too slow, needs containers). Touches CLAUDE.md and ci.yml, both humanMergePaths."
+    },
+    {
+      "timestamp": "2027-01-02T00:18:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Reworded the CLAUDE.md go.work.sum note to drop the quoted phrase 'a deliberate exception to \"never commit workspace files\"'; it now states only that go.work.sum is committed, that the PR author refreshes it via go vet in every module, and that churn is reverted.",
+      "rationale": "Review found no 'never commit workspace files' rule exists in the repo, and CLAUDE.md is read by every agent so it must not cite a non-existent rule. Rejected: adding such a rule (out of scope) or keeping the quote."
+    }
+  ],
+  "git": {
+    "branch": "task/dev-local-token-issuer-ui-login-followups-followups-followups",
+    "pr_number": 1267,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1267",
+    "pushed_at": "2027-01-02T00:10:24Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T02:57:24Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1267",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "CI green at 652801ec (Go modules build standalone, Scripts, Workflow lint, all Go matrix). Self-test 5/5, shellcheck clean, real script passes and restores go.work.sum (also on SIGINT), mutation (skip cmp) fails the stale cases, actionlint clean, rebase vs main conflict-free, board validated. Non-blocking findings in the followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T02:58:25Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff (ci.yml step + self-test registration, CLAUDE.md wording, script, test): no rule or gate weakened, a new gate added. Re-ran self-test 5/5, shellcheck clean, board validator clean. actionlint not installed locally; CI Workflow lint, Scripts, Go modules build standalone and Go matrix all success at 652801ec. Head 5ffe1ab7 only adds task JSON (reviewer commit); its CI was still pending at check time. Follow-up task has 2 items covering the review's non-blocking findings."
+  }
+}
