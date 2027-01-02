@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T00:37:30Z",
@@ -45,5 +45,11 @@
       "decision": "Edited pkg/rabbitmq/README.md although pkg/ is in flight elsewhere; documentation only, no Go code touched.",
       "rationale": "The replay procedure is this task's in-repo deliverable and its natural home. It also replaces two stale passages (the 'belongs to task gap-006-dlq-operability-and-topology' note and the reference to the nonexistent gap-006-dlq-queue-topology-gitops with the pre-#32 queue list)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-006-dlq-operability-and-topology",
+    "pr_number": 1276,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1276",
+    "pushed_at": "2027-01-02T00:37:25Z"
+  }
 }
