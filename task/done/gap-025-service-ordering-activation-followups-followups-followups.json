@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-service-ordering-activation-followups-followups review",
   "description": "Non-blocking findings from the review of PR #1036 (https://github.com/rohekood/tmf-ai-demo/pull/1036), parent task gap-025-service-ordering-activation-followups-followups. The migration lock_timeout and the real-Postgres row-lock test from the same review were done in that PR's rework round 1.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/service-ordering",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T02:41:46Z",
@@ -63,5 +62,12 @@
     "pr_number": 1298,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1298",
     "pushed_at": "2027-01-02T02:46:29Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T02:51:24Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1298",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Ran service-activation usecase and service-ordering publisher tests with -race, coverage gate 100% for both modules, golangci-lint clean for both, shellcheck clean on the new and changed scripts, lossy-marker and ci-plan self-tests pass, real-tree check passes (265 down files, baseline 148 entries, all still needed). Mutation: removing the PublishDeactivationResult call on the final path fails 3 tests. Re-announce is safe: the only consumer (service-ordering compensationResult) ignores a result for a settled compensation. No cross-task checklist edit (decision appended only). Non-blocking findings tracked in gap-025-service-ordering-activation-followups-followups-followups-followups. GitHub CI jobs beyond CodeQL had not started when reviewed; local gates were run instead."
   }
 }
