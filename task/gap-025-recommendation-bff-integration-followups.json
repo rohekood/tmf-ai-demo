@@ -77,5 +77,11 @@
       "rationale": "Its own agent is reconciling it now (per the orchestrator); no concrete result to cite yet (task is still open on main, no PR). To be ticked by a later pass once it is closed or narrowed."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-recommendation-bff-integration-followups",
+    "pr_number": 1296,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1296",
+    "pushed_at": "2027-01-02T02:24:20Z"
+  }
 }
