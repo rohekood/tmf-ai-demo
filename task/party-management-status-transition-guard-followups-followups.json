@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T05:16:03Z",
@@ -21,5 +21,11 @@
       "decision": "Shared JSON fixture testdata/party-status/statuses.json (status + party types), read by a party-management domain test (statusesFor) and the UI types.test.ts (PARTY_STATUSES); ui line added to scripts/ci-module-inputs.txt so the ui job runs on fixture changes, and the existing \"* testdata/\" rule runs every Go module.",
       "rationale": "Mirrors the existing testdata/customer-status and testdata/attachment-url fixtures, runs in the existing Go and UI CI jobs with no new job. Rejected: a generated TS file from Go (needs a generator step and a drift check anyway) and a scripts/check-*.sh (a new CI job for something the suites already cover)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/party-management-status-transition-guard-followups-followups",
+    "pr_number": 1322,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1322",
+    "pushed_at": "2027-01-02T05:17:30Z"
+  }
 }
