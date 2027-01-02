@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-025-service-ordering-termination-after-retry-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR 1359 (https://github.com/rohekood/tmf-ai-demo/pull/1359) of gap-025-service-ordering-termination-after-retry-followups-followups-followups-followups.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/service-ordering",
+  "depends_on": [
+    "gap-025-service-ordering-termination-after-retry-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "termination_retry_test.go overlappingRepo: the second gate's fixed 1s timeout is wall-clock; on a heavily loaded host the second caller may not reach the gate within 1s without the lock, letting a lock-less mutation pass (false negative only, never a false failure). Consider a larger timeout or signalling that the second caller is blocked on the lock instead of timing out",
+      "done": false
+    },
+    {
+      "step": "gate counts arrivals, not distinct callers: a single caller calling ListOrders/FindOrder-by-id twice could open the gate alone. Count per caller (or only gate the first call per goroutine) so the gate cannot be opened by one caller if the service code later lists twice",
+      "done": false
+    }
+  ]
+}

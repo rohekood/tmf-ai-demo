@@ -2,6 +2,7 @@ package repository_test
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 
 	"tmf/services/service-ordering/internal/adapter/repository"
 	"tmf/services/service-ordering/internal/core/domain"
+	"tmf/services/service-ordering/internal/core/ports"
 	"tmf/services/service-ordering/internal/usecase"
 )
 
@@ -205,29 +207,78 @@ func TestTermination_OfRetriesCreatedInTheSameInstantIsDeterministicThroughTheRe
 	}
 }
 
-// Two fallout tickets of one failed order resolved at once (two operators, or a redelivery beside a
-// second resolution) place exactly one retry: the product order's advisory lock serialises them, and
-// the second finds the first's live order.
-func TestRetryFailedOrder_ConcurrentTicketsPlaceOneRetryThroughTheRepository(t *testing.T) {
-	for run := 0; run < 5; run++ { // a race is not always lost: repeat it
-		concurrentRetries(t)
+// gate lets a fixed number of callers through together: each waits at it until all have arrived,
+// or until the timeout, after which it stays open. The timeout is what lets a caller that the lock
+// holds back (it cannot arrive) not wait for ever.
+type gate struct {
+	mu      sync.Mutex
+	want    int
+	arrived int
+	open    chan struct{}
+	timeout time.Duration
+}
+
+func newGate(want int, timeout time.Duration) *gate {
+	return &gate{want: want, open: make(chan struct{}), timeout: timeout}
+}
+
+func (g *gate) wait() {
+	g.mu.Lock()
+	g.arrived++
+	if g.arrived == g.want {
+		close(g.open)
+	}
+	g.mu.Unlock()
+	select {
+	case <-g.open:
+	case <-time.After(g.timeout):
 	}
 }
 
-func concurrentRetries(t *testing.T) {
-	t.Helper()
+// overlappingRepo holds both concurrent retries at two points of the transaction, so they overlap
+// whether or not the service serialises them: once both have read the failed order (before the
+// advisory lock, which comes right after), and once both have listed the product order's orders (the
+// check for a live order, just before the create). Without the lock both reach the second point and
+// both see no live order, so both create a retry; with it the second caller waits for the lock and
+// cannot arrive, so the first is let go by the timeout and the second then finds the first's retry.
+type overlappingRepo struct {
+	ports.Repository
+	failedRead, listed *gate
+}
+
+func (r overlappingRepo) FindOrder(ctx context.Context, ref domain.OrderRef, forUpdate bool) (domain.Order, error) {
+	o, err := r.Repository.FindOrder(ctx, ref, forUpdate)
+	if err == nil && ref.ID != "" {
+		r.failedRead.wait()
+	}
+	return o, err
+}
+
+func (r overlappingRepo) ListOrders(ctx context.Context, f domain.OrderFilter) ([]domain.Order, int64, error) {
+	orders, total, err := r.Repository.ListOrders(ctx, f)
+	if err == nil {
+		r.listed.wait()
+	}
+	return orders, total, err
+}
+
+// Two fallout tickets of one failed order resolved at once (two operators, or a redelivery beside a
+// second resolution) place exactly one retry: the product order's advisory lock serialises them, and
+// the second finds the first's live order. The overlap is forced (overlappingRepo), so the test fails
+// on every run that lacks the lock.
+func TestRetryFailedOrder_ConcurrentTicketsPlaceOneRetryThroughTheRepository(t *testing.T) {
 	s := newRetriedSale(t)
 	ctx := context.Background()
 	tickets := []string{ticketA, ticketB}
+	repo := overlappingRepo{Repository: s.f.repo, failedRead: newGate(len(tickets), 30*time.Second), listed: newGate(len(tickets), time.Second)}
+	svc := usecase.New(repo, repository.NewTransactionManager(s.f.db), nopPublisher{s.deactivations},
+		usecase.WithClock(func() time.Time { return t0 }), usecase.WithResourceAllocation(true))
 	errs := make(chan error, len(tickets))
-	start := make(chan struct{})
 	for _, ticket := range tickets {
 		go func() {
-			<-start
-			errs <- s.svc.RetryFailedOrder(ctx, domain.RetryCommand{TicketID: ticket, ServiceOrderID: s.original.ID})
+			errs <- svc.RetryFailedOrder(ctx, domain.RetryCommand{TicketID: ticket, ServiceOrderID: s.original.ID})
 		}()
 	}
-	close(start)
 	for range tickets {
 		require.NoError(t, <-errs)
 	}
