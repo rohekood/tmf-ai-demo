@@ -1,0 +1,34 @@
+{
+  "title": "Follow-ups from umbrella-chart-lock-refresh review",
+  "description": "Non-blocking findings from the review of PR #939 (task umbrella-chart-lock-refresh).",
+  "status": "closed",
+  "git": {
+    "branch": "task/umbrella-chart-lock-refresh-followups",
+    "pr_number": 1320,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1320",
+    "pushed_at": "2027-01-02T05:14:15Z"
+  },
+  "milestone": "M3",
+  "area": "releases/charts, scripts",
+  "depends_on": [
+    "umbrella-chart-lock-refresh"
+  ],
+  "checklist": [
+    {
+      "step": "scripts/check-helm-charts.sh stale-lock FAIL messages tell the reader to run `helm dependency update releases/charts/tmf-platform` in the work tree, which leaves untracked charts/*.tgz (not git-ignored); point them at the temp-copy recipe in docs/KUBERNETES.md section 6 instead",
+      "done": true
+    }
+  ],
+  "review": {
+    "reviewed_at": "2027-01-02T05:17:13Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1320",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Recipe in docs/KUBERNETES.md section 6 verified in a scratch copy (refreshes Chart.lock, leaves no charts/*.tgz, script passes afterwards). Stale-lock FAIL rendered correctly with a bumped subchart version. shellcheck clean, check-helm-charts.sh and check-external-doc-citations.sh pass, board validates. Script-only change, no Go tests affected; PR CI was still pending at review time."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T05:19:37Z",
+    "verdict": "merge",
+    "notes": "Diff is only the three message/comment edits in scripts/check-helm-charts.sh plus task files. shellcheck -x clean; check-helm-charts.sh passes. Bumped a subchart version in a scratch copy and the stale-lock FAIL names the temp-copy recipe (docs/KUBERNETES.md section 6) and 'commit Chart.lock only'. Follow-up task -followups.json is well-formed and covers the two non-blocking nits. Board validator: no violations. Script-only change, no Go tests affected."
+  }
+}
