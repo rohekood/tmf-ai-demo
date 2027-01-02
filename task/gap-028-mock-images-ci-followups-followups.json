@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T05:24:20Z",
@@ -25,5 +25,11 @@
       "decision": "Read-only PR token via two caller jobs per mock (<name>-pr with contents/packages read, if pull_request; <name> with write, if not pull_request), top-level permissions contents: read.",
       "rationale": "Job-level permissions cannot take expressions, so a conditional permission is not possible on one job. Rejected: leaving write on PRs (same-repo PRs get a write token). Verified no template step on pull_request needs write: registry login and image push are skipped on pull_request, semantic-release/tag steps run only on main. Pin SHA ad51787... verified to be the v8.1.4 tag via gh api."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-028-mock-images-ci-followups-followups",
+    "pr_number": 1325,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1325",
+    "pushed_at": "2027-01-02T05:24:27Z"
+  }
 }
