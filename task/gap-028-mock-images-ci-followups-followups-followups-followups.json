@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T09:22:05Z",
@@ -21,5 +21,11 @@
       "decision": "Use a static fallback in the job name expression (matrix.mock.name || 'mock' for mock-pr, || 'mock (push and release only)' for mock) rather than moving the event gate.",
       "rationale": "A skipped job's name is evaluated without the matrix, so the fallback is what shows. Expanded jobs keep exactly mock-gis, mock-billing, mock-gis-pr, mock-billing-pr. Rejected moving the gate into the plan job (would change behaviour and add an empty-matrix edge case)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-028-mock-images-ci-followups-followups-followups-followups",
+    "pr_number": 1379,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1379",
+    "pushed_at": "2027-01-02T09:22:15Z"
+  }
 }
