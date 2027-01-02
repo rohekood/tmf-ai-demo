@@ -212,6 +212,10 @@ func TestNormalizeDeclineReason(t *testing.T) {
 		"account acct-42 is over":  "",
 		"acct-42":                  "",
 		"1Bad":                     "",
+		"Überlimit":                "",
+		"DeclinéCode":              "",
+		"Declined\u2728":           "",
+		"Ｄeclined":                 "",
 		strings.Repeat("A", 64):    strings.Repeat("A", 64),
 		strings.Repeat("A", 65):    "",
 	}

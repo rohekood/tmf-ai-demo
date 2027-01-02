@@ -1,13 +1,64 @@
 {
   "title": "Follow-ups from gap-025-saga-payment-decline-reason review",
   "description": "Non-blocking findings from the review of PR #745 (https://github.com/rohekood/tmf-ai-demo/pull/745), parent task gap-025-saga-payment-decline-reason.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/pocv, services/self-service",
-  "depends_on": ["gap-025-saga-payment-decline-reason"],
+  "depends_on": [
+    "gap-025-saga-payment-decline-reason"
+  ],
   "checklist": [
-    {"step": "Add a non-ASCII case (e.g. a unicode letter word, a code with an accent or emoji) to TestNormalizeDeclineReason in services/pocv/internal/core/domain/saga_test.go; the ASCII-only pattern already rejects them, the test only pins it", "done": false},
-    {"step": "Decide whether the BFF should allow-list declineReason (the eight codes of docs/interfaces/billing.json) instead of forwarding any code-shaped string: today a new provider code, even an internal-sounding one, reaches the customer-facing response (the UI shows generic text for it, but the raw value is in the JSON). Record the decision; if allow-listing, drop unknown codes to empty with a contract test", "done": false},
-    {"step": "Owner review of the DECLINE_TEXT wording in OrderStatusPage.tsx (product call): in particular SagaVoided ('Your order had already been cancelled'), which a customer sees only after a timeout race, and BillingAccountNotFound ('Contact support to set up billing')", "done": false}
-  ]
+    {
+      "step": "Add a non-ASCII case (e.g. a unicode letter word, a code with an accent or emoji) to TestNormalizeDeclineReason in services/pocv/internal/core/domain/saga_test.go; the ASCII-only pattern already rejects them, the test only pins it",
+      "done": true
+    },
+    {
+      "step": "Decide whether the BFF should allow-list declineReason (the eight codes of docs/interfaces/billing.json) instead of forwarding any code-shaped string: today a new provider code, even an internal-sounding one, reaches the customer-facing response (the UI shows generic text for it, but the raw value is in the JSON). Record the decision; if allow-listing, drop unknown codes to empty with a contract test",
+      "done": true
+    },
+    {
+      "step": "MOVED to owner-order-status-decline-wording: Owner review of the DECLINE_TEXT wording in OrderStatusPage.tsx (product call): in particular SagaVoided ('Your order had already been cancelled'), which a customer sees only after a timeout race, and BillingAccountNotFound ('Contact support to set up billing')",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T01:15:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The BFF allow-lists declineReason: GET /api/orders/saga/{sagaId} drops declineReason (top level and in history entries) unless it is one of ten codes: the eight of evt.payment.transaction.declined in docs/interfaces/billing.json (AmountAboveThreshold, PaymentMethodDeclined, InvalidAmount, InvalidRequest, BillingAccountNotFound, BillingAccountNotActive, SagaVoided, IdempotencyKeyReused) plus the two POCV records for PAYMENT_NOT_ATTEMPTED (PaymentMethodMissing, PaymentMethodInvalid, same file). A dropped code leaves failureReason intact, so the UI shows its generic text.",
+      "rationale": "TMF settles no decline vocabulary (TMF676 Payment has status/statusReason, TMF622 no payment detail), so the interface contract is the source: a customer-facing response should carry only codes the contract names, so a new or internal provider code never leaks. The checklist said eight codes, but POCV's own two PAYMENT_NOT_ATTEMPTED codes are contract-named and the UI words them, so an eight-only list would break that text; included. Rejected: allow-listing in POCV (it is the source of truth for operators and audit, the leak is at the customer boundary); keeping code-shaped forwarding (leaks internals). Unlisted codes are dropped, not masked, to match 'missing' semantics the UI already handles; the history entries are scrubbed too since they carry the same value."
+    },
+    {
+      "timestamp": "2027-01-02T01:15:01Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3 (owner review of the DECLINE_TEXT wording) is handed off as MOVED to the new task owner-order-status-decline-wording, carried there verbatim and unticked.",
+      "rationale": "Customer-facing wording is a product call TM Forum does not settle and the worker must not guess new wording. It does not block the code items, so a separate owner task that depends_on this one lets this PR proceed. The MOVED item is left unticked here per docs/TASK_BOARD_CONVENTIONS.md (tick policy is pending owner-board-moved-item-tick-policy)."
+    },
+    {
+      "timestamp": "2027-01-02T11:26:47Z",
+      "recorded_by": "orchestrator",
+      "decision": "Owner decided 2027-01-02: MOVED / later-task items are ticked and the task closes; item 3 (owner review of the DECLINE_TEXT wording in OrderStatusPage.tsx) carried by owner-order-status-decline-wording.",
+      "rationale": "owner-order-status-decline-wording exists on this branch and carries the item verbatim and unticked, so under the owner's 2027-01-02 board policy the MOVED item is ticked here. Every item is now ticked and the review verdict is accepted, so the task closes."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-saga-payment-decline-reason-followups",
+    "pr_number": 1287,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1287",
+    "pushed_at": "2027-01-02T01:26:32Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T01:37:15Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1287",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "json.Marshal(saga) error branch is never executed (coverage profile shows 0 hits for lines 52-54), so the '100%' in the review is a rounded figure, not real. With main's own gap (me_recommendation_handlers.go:126) the services/self-service/bff module total is 99.9% and 'COVERAGE_MODULES=services/self-service/bff scripts/coverage-gate.sh go' fails on the rebased branch. Remove the unreachable branch (e.g. marshal a map of valid RawMessage cannot fail; return the marshal result or restructure) or cover it, so saga_decline_reason.go is 100.0% function by function.",
+        "file": "services/self-service/bff/internal/transport/http/saga_decline_reason.go",
+        "line": 52
+      }
+    ],
+    "notes": "Code and tests accepted: 10-code allow-list matches billing.json (8 declined reasons + PaymentMethodMissing/Invalid); BFF and pocv domain tests pass with -race; coverage gate 100% for bff and pocv; lint clean; mutation (skip history scrub) killed. The task cannot close yet: the MOVED item is unticked and validate_tasks.py rejects a closed task with an unchecked item. Closing waits on owner-board-moved-item-tick-policy (or delivery of owner-order-status-decline-wording). Non-blocking findings are in gap-025-saga-payment-decline-reason-followups-followups. PR-decision override 2027-01-02: after rebasing onto origin/main the bff coverage gate fails at 99.9% (saga_decline_reason.go:52 error branch uncovered; the earlier 100% was rounding). The MOVED item stays ticked under the owner's 2027-01-02 policy; only the coverage gap needs fixing."
+  },
+  "stage": "needs_work"
 }

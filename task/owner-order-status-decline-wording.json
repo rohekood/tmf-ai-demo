@@ -1,0 +1,25 @@
+{
+  "title": "Owner review: customer-facing decline wording on the order status page",
+  "description": "Owner product call split out of gap-025-saga-payment-decline-reason-followups so that task could finish. The customer-facing texts in services/self-service/ui/src/features/ordering/OrderStatusPage.tsx (DECLINE_TEXT, NOT_ATTEMPTED_TEXT) are wording, which TM Forum does not settle (TMF622/TMF676 carry no customer-facing decline text). The owner reviews or rewrites the wording; do not guess new wording.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/self-service",
+  "depends_on": [
+    "gap-025-saga-payment-decline-reason-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Owner review of the DECLINE_TEXT wording in OrderStatusPage.tsx (product call): in particular SagaVoided ('Your order had already been cancelled'), which a customer sees only after a timeout race, and BillingAccountNotFound ('Contact support to set up billing')",
+      "done": false
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2027-01-02T01:15:00Z",
+      "raised_by": "task-worker",
+      "question": "Is the wording of DECLINE_TEXT in OrderStatusPage.tsx acceptable, in particular SagaVoided ('Your order had already been cancelled', shown only after a timeout race) and BillingAccountNotFound ('Contact support to set up billing')? If not, what should they say?",
+      "context": "The texts shipped with gap-025-saga-payment-decline-reason (PR #745); each says nothing was charged and the reservation was released. The reviewer flagged these two as the most likely to need a product decision. Any new wording changes OrderStatusPage.tsx and its test and needs the UI coverage gate."
+    }
+  ],
+  "decisions": []
+}

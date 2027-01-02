@@ -1,0 +1,13 @@
+{
+  "title": "Follow-ups from gap-025-saga-payment-decline-reason-followups review",
+  "description": "Non-blocking findings from the review of PR #1287 (https://github.com/rohekood/tmf-ai-demo/pull/1287), parent task gap-025-saga-payment-decline-reason-followups.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/self-service",
+  "depends_on": ["gap-025-saga-payment-decline-reason-followups"],
+  "checklist": [
+    {"step": "In services/self-service/bff/internal/transport/http/saga_decline_reason.go, scrub history entries one by one: today one non-object entry in history (for example [1, {\"declineReason\":\"Unlisted\"}]) makes the whole []map unmarshal fail, so no entry is scrubbed and an unlisted code in a later entry is forwarded. POCV never emits such a body, but the allow-list should not depend on that. Add a test with a mixed history", "done": false},
+    {"step": "Pin knownDeclineReasons against its sources so it cannot drift: add a test that fails when a reason named in the evt.payment.transaction.declined description of docs/interfaces/billing.json, or a Decline* constant in services/pocv/internal/core/domain/credit.go, is missing from the BFF allow-list (the list is a hand-copied second source of truth)", "done": false},
+    {"step": "Document in allowListDeclineReasons (or pin with a test) that when something is dropped the body is re-marshalled: keys are sorted and <, > and & in string values become \\u003c, \\u003e and \\u0026 (same JSON value, different bytes); byte-for-byte forwarding only holds when nothing is dropped", "done": false}
+  ]
+}
