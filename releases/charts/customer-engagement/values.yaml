@@ -96,7 +96,10 @@ env:
     # LOYALTY_REDEEM_MAX_SHARE: the largest share of an order points may pay for, a decimal above 0
     # and up to 1 with at most four places (service default 0.5).
     redeemMaxShare: ""
-  # Extra container env (list of EnvVar).
+  # Extra container env (list of EnvVar). The two queues (q.customer.engagement and
+  # q.customer.engagement.bills, with their dead-letter chains) are provisioned by the broker topology:
+  # set RABBITMQ_PASSIVE_DECLARE=true here when the broker is provisioned externally (GitOps), once that
+  # topology is rolled out first, so the consumers only check the queues exist.
   extra: []
 
 # Database connection pool, per pod (DB_* env, pkg/dbpool). Postgres sees replicaCount x
