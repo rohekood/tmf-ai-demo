@@ -1,7 +1,7 @@
 {
   "title": "Wire scripts/check-modules-standalone.sh into CI and harness checks",
   "description": "scripts/check-modules-standalone.sh (added by bff-go-mod-tidy) runs `GOWORK=off go mod tidy -diff` and `GOWORK=off go build ./...` for every go.work module, catching modules that only build in workspace mode (the Dependabot regression that broke the bff Docker build). Add it to the CI workflows in .github/workflows (pull requests touching go.mod/go.sum or pkg/) and add the check {\"name\":\"modules-standalone\",\"run\":\"scripts/check-modules-standalone.sh\",\"blocking\":true} to .claude/harness.json. Both paths are humanMergePaths: a human merges the PR.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": ".github/workflows/, .claude/harness.json",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T00:03:13Z",
@@ -43,16 +42,10 @@
     "pushed_at": "2027-01-02T00:03:34Z"
   },
   "review": {
-    "reviewed_at": "2027-01-02T01:58:04Z",
+    "reviewed_at": "2027-01-02T01:59:50Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1265",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Checklist item 3 'CI runs green on the PR' is still unticked. CI is green at 607232ec (CI summary pass, CodeQL pass), but the 'Go modules build standalone' job was skipped by change detection because the PR touches no Go files. Tick item 3 citing the green CI summary run https://github.com/rohekood/tmf-ai-demo/actions/runs/53220278220 and state that the standalone job was skipped; the local run of scripts/check-modules-standalone.sh passing is the evidence for the check itself.",
-        "file": "task/ci-modules-standalone-guard.json",
-        "line": 21
-      }
-    ],
-    "notes": "Items 1 and 2 verified: ci.yml:129-151 go-standalone job, summary needs at :341, ci-plan.sh:47, ci-changed-modules.sh triggers for go.work/go.work.sum/pkg/ and module go.mod/go.sum; harness.json valid and same shape as other checks; script passes locally in ~47s; shellcheck clean; board validator clean. Only remaining step is ticking item 3. Non-blocking findings tracked in ci-modules-standalone-guard-followups."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Items 1-3 verified. CI wiring exists on main (ci.yml:129-151, summary needs :341, ci-plan.sh:47). harness.json modules-standalone check valid and passes locally (~47s). CI green (run 53220278220); the standalone job was skipped as the PR touches no Go files, stated honestly in the worker decision. Follow-ups (runtime, mis-citation, confirm job on first Go PR) tracked in ci-modules-standalone-guard-followups."
   }
 }
