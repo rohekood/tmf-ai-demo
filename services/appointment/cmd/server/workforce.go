@@ -27,11 +27,17 @@ const wfmStandIn = "standin"
 // crew and that API answers 501 notSupported (usecase.WithLocalCrew is not passed).
 type workforceAdapter func(repo *repository.Repo) (adapter ports.Workforce, localCrew bool)
 
-// workforceAdapters are the providers APPOINTMENT_WFM_PROVIDER may name: the stand-in until a real
-// provider's adapter is written (docs/interfaces/external/wfm.md), which is registered here. A
-// variable so a test can register a provider that is not the stand-in.
-var workforceAdapters = map[string]workforceAdapter{
-	wfmStandIn: func(repo *repository.Repo) (ports.Workforce, bool) { return standin.New(repo), true },
+// providerTable maps the providers APPOINTMENT_WFM_PROVIDER may name to their adapter builders.
+type providerTable map[string]workforceAdapter
+
+// defaultProviders is the table of the running service: the stand-in until a real provider's
+// adapter is written (docs/interfaces/external/wfm.md), which is added here. A fresh table per
+// call and passed explicitly (run, readWorkforceConfig), so a test can add a provider that is not
+// the stand-in without touching global state.
+func defaultProviders() providerTable {
+	return providerTable{
+		wfmStandIn: func(repo *repository.Repo) (ports.Workforce, bool) { return standin.New(repo), true },
+	}
 }
 
 // workforceOptions returns the use case options that follow from the chosen adapter: the local
@@ -45,9 +51,9 @@ func workforceOptions(localCrew bool, timeout time.Duration) []usecase.Option {
 }
 
 // knownProviders lists the registered provider names, sorted, for the refusal message.
-func knownProviders() string {
-	names := make([]string, 0, len(workforceAdapters))
-	for n := range workforceAdapters {
+func (p providerTable) known() string {
+	names := make([]string, 0, len(p))
+	for n := range p {
 		names = append(names, fmt.Sprintf("%q", n))
 	}
 	sort.Strings(names)
@@ -84,13 +90,13 @@ type workforceConfig struct {
 // APPOINTMENT_WFM_TIMEOUT (default 5s, a positive Go duration, under the consumer's message timeout
 // less a second) bounds each call to the workforce system made inside a transaction; the erase's
 // time for one more cancel is derived from it (usecase.CancelMargin).
-func readWorkforceConfig(getEnv func(string) string) (workforceConfig, error) {
+func readWorkforceConfig(getEnv func(string) string, providers providerTable) (workforceConfig, error) {
 	cfg := workforceConfig{provider: strings.ToLower(strings.TrimSpace(getEnv("APPOINTMENT_WFM_PROVIDER")))}
 	if cfg.provider == "" {
 		cfg.provider = wfmStandIn
 	}
-	if _, ok := workforceAdapters[cfg.provider]; !ok {
-		return cfg, fmt.Errorf("APPOINTMENT_WFM_PROVIDER %q is unknown: the providers are %s", cfg.provider, knownProviders())
+	if _, ok := providers[cfg.provider]; !ok {
+		return cfg, fmt.Errorf("APPOINTMENT_WFM_PROVIDER %q is unknown: the providers are %s", cfg.provider, providers.known())
 	}
 	var err error
 	if cfg.timeout, err = envconfig.PositiveDuration("APPOINTMENT_WFM_TIMEOUT", strings.TrimSpace(getEnv("APPOINTMENT_WFM_TIMEOUT")),

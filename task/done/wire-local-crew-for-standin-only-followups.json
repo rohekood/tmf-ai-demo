@@ -1,0 +1,48 @@
+{
+  "title": "Follow-ups from wire-local-crew-for-standin-only review",
+  "description": "Non-blocking findings from the review of wire-local-crew-for-standin-only (PR https://github.com/rohekood/tmf-ai-demo/pull/1080).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/appointment",
+  "depends_on": [
+    "wire-local-crew-for-standin-only"
+  ],
+  "checklist": [
+    {
+      "step": "services/appointment/cmd/server/workforce.go: workforceAdapters is a mutable package-level map that production code never writes and tests mutate (registerProvider); when the first real adapter lands, replace it with an explicit provider table passed into readWorkforceConfig/run (or remove the 'variable so a test can register' seam) so tests do not mutate global state",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T05:08:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Replaced the mutable package-level workforceAdapters map with providerTable, built fresh by defaultProviders() and passed explicitly to readWorkforceConfig and a new runWith(ctx, getEnv, providers); run(ctx, getEnv) stays as the wrapper main calls. main.go and main_test.go (startRunProviders helper) got the minimal edits needed for this, beyond workforce.go.",
+      "rationale": "The checklist item offers an explicit table passed into readWorkforceConfig/run. Rejected keeping a global with a registration seam (tests mutate global state) and changing run's signature (every existing test calls run(ctx, getEnv))."
+    },
+    {
+      "timestamp": "2027-01-02T06:02:15Z",
+      "recorded_by": "task-worker",
+      "decision": "After rebasing onto main (#1308 moved services/appointment), re-pointed the stale citations in docs/interfaces/external/wfm.md: readWorkforceConfig workforce.go:51 -> :93 (three places), and the constructor next to standin.New main.go:195 -> defaultProviders at workforce.go:39.",
+      "rationale": "scripts/check-external-doc-citations.sh failed with 4 bad citations. Line 39 (defaultProviders, where standin.New is registered) matches the sentence better than usecase.New at main.go:200, which was rejected. Checker now clean (248 citations); appointment tests with -race -p 1 pass and the coverage gate prints 100%."
+    }
+  ],
+  "git": {
+    "branch": "task/wire-local-crew-for-standin-only-followups",
+    "pr_number": 1316,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1316",
+    "pushed_at": "2027-01-02T05:10:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T05:13:57Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1316",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Behaviour unchanged (same provider, default, error text); no global mutable state left; coverage gate services/appointment 100%; golangci-lint 0 issues, gofmt/vet clean, modules standalone ok; mutation (provider check disabled) fails the tests. Non-blocking: stale doc comment on providerTable.known (tracked in follow-ups)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T06:06:42Z",
+    "verdict": "merge",
+    "notes": "Earlier confirmation (coverage gate 100%, lint clean, mutation, diff skim) stands. Re-confirmed after rebase onto main and wfm.md citation re-point: readWorkforceConfig at workforce.go:93 and defaultProviders (standin.New registration) at workforce.go:39 match their sentences; scripts/check-external-doc-citations.sh ok (248 citations); git diff origin/main...HEAD --stat shows only the task's files; board validator clean."
+  }
+}
