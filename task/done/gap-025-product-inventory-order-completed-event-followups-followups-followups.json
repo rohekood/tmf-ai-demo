@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Coverage gate for services/self-service/bff 100.0% (fetch included); 5 new tests pass; mutation (keeping the body customerId) fails the tests; golangci-lint 0 issues; gofmt clean; board validator clean. Qualification uses customerId only for session ownership/erasure, pricing is catalog-base for everyone, so dropping it for anonymous callers changes no qualification or pricing result. One non-blocking follow-up recorded."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T08:22:15Z",
+    "verdict": "merge",
+    "notes": "Rebased onto origin/main. Skimmed diff (order_handlers.go, qualification_customer_test.go, follow-up task). Mutation: removing delete(payload,\"customerId\") makes TestCheckQualification_CustomerFromToken fail (2 subtests); reverted. Re-ran go test -race -p 1 ./internal/transport/http (ok), coverage gate for bff 100%, golangci-lint 0 issues, board validator clean. Follow-up task present for the UI dead field."
   }
 }
