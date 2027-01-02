@@ -168,7 +168,7 @@ func TestMain(m *testing.M) {
 func runTests(m *testing.M) int {
 	ctx := context.Background()
 	deadline := time.Now().Add(containerStartBudget)
-	pgContainer, err := startContainer[postgres.PostgresContainer](ctx, deadline, func(timeout time.Duration) (*postgres.PostgresContainer, error) {
+	pgContainer, err := startContainer[postgres.PostgresContainer](ctx, deadline, func(ctx context.Context, timeout time.Duration) (*postgres.PostgresContainer, error) {
 		return postgres.Run(ctx,
 			"postgres:15",
 			postgres.WithDatabase("invoicing_db"),
@@ -193,7 +193,7 @@ func runTests(m *testing.M) int {
 		testDBURL = connStr
 	}
 
-	rmqContainer, err := startContainer[tcrabbit.RabbitMQContainer](ctx, deadline, func(timeout time.Duration) (*tcrabbit.RabbitMQContainer, error) {
+	rmqContainer, err := startContainer[tcrabbit.RabbitMQContainer](ctx, deadline, func(ctx context.Context, timeout time.Duration) (*tcrabbit.RabbitMQContainer, error) {
 		return tcrabbit.Run(ctx, "rabbitmq:3.12-management-alpine",
 			testcontainers.WithWaitStrategy(
 				wait.ForLog("Server startup complete").WithStartupTimeout(timeout)))
@@ -249,17 +249,22 @@ const containerStartBudget = 5 * time.Minute
 // startContainer runs start with a per-attempt timeout (containerAttemptTimeout, capped by what is
 // left before deadline), and once more after terminating the half-started container if the first
 // attempt failed, so one slow start on a loaded host does not fail the whole package. It gives up
-// with the last error when the deadline has passed.
+// with the last error when the deadline has passed; each attempt runs under a context with that
+// deadline, so a hung image pull cannot outlast it.
 func startContainer[T any, C interface {
 	*T
 	Terminate(context.Context, ...testcontainers.TerminateOption) error
-}](ctx context.Context, deadline time.Time, start func(timeout time.Duration) (C, error)) (C, error) {
+}](ctx context.Context, deadline time.Time, start func(ctx context.Context, timeout time.Duration) (C, error)) (C, error) {
 	attempt := func() (C, error) {
 		left := time.Until(deadline)
 		if left <= 0 {
 			return nil, errors.New("container start budget exhausted")
 		}
-		return start(min(containerAttemptTimeout, left))
+		// The attempt context carries the deadline, so the budget is a hard cap that also covers
+		// the image pull and the container create, not only the wait strategy.
+		attemptCtx, cancel := context.WithDeadline(ctx, deadline)
+		defer cancel()
+		return start(attemptCtx, min(containerAttemptTimeout, left))
 	}
 	c, err := attempt()
 	if err == nil {
@@ -1723,7 +1728,7 @@ func TestStartContainer_RetriesOnce(t *testing.T) {
 	ctx := context.Background()
 	deadline := time.Now().Add(time.Hour)
 	calls := 0
-	c, err := startContainer[postgres.PostgresContainer](ctx, deadline, func(time.Duration) (*postgres.PostgresContainer, error) {
+	c, err := startContainer[postgres.PostgresContainer](ctx, deadline, func(context.Context, time.Duration) (*postgres.PostgresContainer, error) {
 		calls++
 		if calls == 1 {
 			return nil, errors.New("timeout")
@@ -1735,7 +1740,7 @@ func TestStartContainer_RetriesOnce(t *testing.T) {
 	assert.Equal(t, 2, calls)
 
 	calls = 0
-	_, err = startContainer[postgres.PostgresContainer](ctx, deadline, func(time.Duration) (*postgres.PostgresContainer, error) {
+	_, err = startContainer[postgres.PostgresContainer](ctx, deadline, func(context.Context, time.Duration) (*postgres.PostgresContainer, error) {
 		calls++
 		return nil, errors.New("down")
 	})
@@ -1743,7 +1748,7 @@ func TestStartContainer_RetriesOnce(t *testing.T) {
 	assert.Equal(t, 2, calls)
 
 	calls = 0
-	_, err = startContainer[postgres.PostgresContainer](ctx, deadline, func(time.Duration) (*postgres.PostgresContainer, error) {
+	_, err = startContainer[postgres.PostgresContainer](ctx, deadline, func(context.Context, time.Duration) (*postgres.PostgresContainer, error) {
 		calls++
 		return nil, nil
 	})
@@ -1757,7 +1762,7 @@ func TestStartContainer_RetriesOnce(t *testing.T) {
 func TestStartContainer_BoundsAttemptsByBudget(t *testing.T) {
 	ctx := context.Background()
 	var got []time.Duration
-	_, err := startContainer[postgres.PostgresContainer](ctx, time.Now().Add(time.Hour), func(d time.Duration) (*postgres.PostgresContainer, error) {
+	_, err := startContainer[postgres.PostgresContainer](ctx, time.Now().Add(time.Hour), func(_ context.Context, d time.Duration) (*postgres.PostgresContainer, error) {
 		got = append(got, d)
 		return nil, errors.New("slow")
 	})
@@ -1765,7 +1770,7 @@ func TestStartContainer_BoundsAttemptsByBudget(t *testing.T) {
 	assert.Equal(t, []time.Duration{containerAttemptTimeout, containerAttemptTimeout}, got)
 
 	got = nil
-	_, err = startContainer[postgres.PostgresContainer](ctx, time.Now().Add(30*time.Second), func(d time.Duration) (*postgres.PostgresContainer, error) {
+	_, err = startContainer[postgres.PostgresContainer](ctx, time.Now().Add(30*time.Second), func(_ context.Context, d time.Duration) (*postgres.PostgresContainer, error) {
 		got = append(got, d)
 		return nil, errors.New("slow")
 	})
@@ -1777,7 +1782,7 @@ func TestStartContainer_BoundsAttemptsByBudget(t *testing.T) {
 	}
 
 	started := false
-	_, err = startContainer[postgres.PostgresContainer](ctx, time.Now().Add(-time.Second), func(time.Duration) (*postgres.PostgresContainer, error) {
+	_, err = startContainer[postgres.PostgresContainer](ctx, time.Now().Add(-time.Second), func(context.Context, time.Duration) (*postgres.PostgresContainer, error) {
 		started = true
 		return nil, nil
 	})

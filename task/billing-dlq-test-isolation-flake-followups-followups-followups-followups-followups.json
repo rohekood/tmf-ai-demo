@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from billing-dlq-test-isolation-flake-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #1339 (task billing-dlq-test-isolation-flake-followups-followups-followups-followups).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/billing-invoicing",
+  "depends_on": [
+    "billing-dlq-test-isolation-flake-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "TestStartContainerEnforcesDeadline uses a fake starter, so it proves the attempt context carries the deadline but not that the real postgres.Run/tcrabbit.Run closures pass that ctx through (they do today, by reading). Consider a test that the runTests closures use the ctx parameter, or extract the closures so a lint/test guards against shadowing back to the outer ctx",
+      "done": false
+    },
+    {
+      "step": "A deadline cancelling testcontainers Run mid-create can leave a created-but-unstarted container that only Ryuk reaps; startContainer terminates only a non-nil returned container. Check whether Run returns the partial container on ctx error and, if not, document that Ryuk is the backstop",
+      "done": false
+    }
+  ]
+}
