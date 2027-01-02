@@ -90,7 +90,12 @@ var (
 	collectionBackoff = domain.CollectionBackoff
 	// logOutput is where the service logs (a test reads it to see what the service said at start).
 	logOutput io.Writer = os.Stdout
-	// clock is the service's time, a seam so a test can run bills of successive periods.
+	// clock is the service's time, a seam so a test can run bills of successive periods. HAZARD: it
+	// is package-level state that setClock (main_test.go) rewrites, and run reads it once at start:
+	// it is race clean today only because those tests run one at a time. A cmd/server test that
+	// calls setClock must not use t.Parallel, and two servers in one process share one clock. Pass
+	// the clock into run() as a parameter when a change next touches run's signature (about 20
+	// test call sites today).
 	clock = time.Now
 )
 
