@@ -82,5 +82,11 @@
       "rationale": "Host load and the docker limits of this environment; the UI change was smoke-tested in a real browser against the dev server, the Pricing behaviour by testcontainers tests on the real Postgres."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-023-vat-rate-overrides-followups",
+    "pr_number": 1272,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1272",
+    "pushed_at": "2027-01-02T00:32:42Z"
+  }
 }
