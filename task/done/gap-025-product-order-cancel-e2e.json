@@ -1,0 +1,85 @@
+{
+  "title": "e2e cases for the product order cancel path",
+  "description": "Follow-up of gap-025-product-order-cancel-followups (item 7): tests/e2e has no case for the cancel path.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "tests/e2e",
+  "depends_on": [
+    "gap-025-product-order-cancel"
+  ],
+  "checklist": [
+    {
+      "step": "Case: cancel a completed product order through cancelProductOrder; the service order ends cancelled and its pool resources are released",
+      "done": true
+    },
+    {
+      "step": "Case: cancel before the decomposition creates the service order; the later create is stored cancelled and nothing is allocated",
+      "done": true
+    },
+    {
+      "step": "Run the e2e suite against the compose stack and record the result",
+      "done": true
+    },
+    {
+      "step": "The previous follow-ups file gap-025-service-order-cancel-on-product-order-cancel-followups has an open first item (a cancel before the service order exists is lost) that this PR resolves; tick it when this merges. Its e2e item (tests/e2e case for the cancel path) can now cover the API cancel too (cancel a completed product order, SO cancelled and pools released; cancel before decomposition)",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T01:16:35Z",
+      "recorded_by": "task-worker",
+      "decision": "The e2e cases play Order Decomposition: they publish cmd.service.order.create (one RFS_GPON item) for the completed product order, and run Order Management, Service Ordering and Resource Allocation for real; Service Activation is not started, so the service order stays inProgress holding its port, VLAN id and ONT, the state a cancel can reach.",
+      "rationale": "The real decomposition needs the service catalog and its replica, which the cancel path never reads, and order-decomposition is untagged. Rejected: starting the catalog and decomposition (two more services and a seed on a loaded host, no extra cancel coverage) and a service order created over REST (skips the command the cancel-before-create race is about)."
+    },
+    {
+      "timestamp": "2027-01-02T01:16:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Checklist item 4 ('The previous follow-ups file gap-025-service-order-cancel-on-product-order-cancel-followups has an open first item (a cancel before the service order exists is lost) that this PR resolves; tick it when this merges. Its e2e item (tests/e2e case for the cancel path) can now cover the API cancel too (cancel a completed product order, SO cancelled and pools released; cancel before decomposition)') is settled by Test23 (cancel of a completed order: service order cancelled, 3 pool items released) and Test24 (cancel before decomposition: the later create is stored cancelled, no resource order). The other task's checklist is not edited (a task never edits another task's checklist); a decision naming this PR is appended to it, and its owner ticks its e2e item and its first item.",
+      "rationale": "The lost-cancel fix itself shipped in gap-025-product-order-cancel (recorded cancelled_product_orders); this PR adds its e2e proof. Rejected: ticking the other file's items from here."
+    },
+    {
+      "timestamp": "2027-01-02T01:16:35Z",
+      "recorded_by": "task-worker",
+      "decision": "No e2e case exposed a bug; no service code changed. Mutation-checked: making releaseResources skip every request fails Test23 and Test24's cancelled-create wait, and making CreateOrder look up the wrong external id fails Test24; both mutations reverted.",
+      "rationale": "Proves the assertions are not vacuous."
+    },
+    {
+      "timestamp": "2027-01-02T01:16:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Full e2e suite run (TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal, go test -count=1 -run TestE2ESuite in tests/e2e): ok, 135.9s, all cases including Test23 and Test24. The suite starts its own testcontainers and service binaries (not docker-compose); the containers were terminated by the suite's teardown.",
+      "rationale": "Records checklist item 3."
+    },
+    {
+      "timestamp": "2027-01-02T03:07:39Z",
+      "recorded_by": "task-worker",
+      "decision": "Added 'tests/e2e services/service-ordering/' to scripts/ci-module-inputs.txt, after the recommendation line (the block is in buildService order, not alphabetical).",
+      "rationale": "tests/e2e/e2e_test.go now builds service-ordering, and scripts/check-e2e-module-inputs.sh (CI Scripts job) requires a matching line so e2e re-runs when that service changes. Rejected: re-sorting the block, which would be unrelated churn."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-product-order-cancel-e2e",
+    "pr_number": 1285,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1285",
+    "pushed_at": "2027-01-02T01:17:08Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T01:22:16Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1285",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: the other followups file's first item and e2e item still need ticking by their owner after this merges (tracked in gap-025-product-order-cancel-e2e-followups)",
+        "file": "task/gap-025-service-order-cancel-on-product-order-cancel-followups.json",
+        "line": 1
+      }
+    ],
+    "notes": "Full e2e suite run locally: ok 129s incl. Test23/Test24. Mutation (releaseResources returns early) fails Test23; reverted. golangci-lint 0 issues on tests/e2e, vet and gofmt clean. Faking decomposition by publishing cmd.service.order.create keeps items 1-2 meaningful (real OM, Service Ordering, Resource Allocation run). Other task's file diff is decision-only, checklist untouched. Item 4 judged met: its deliverable (e2e coverage of the API cancel) is done; ticking the other task's items is left to its owner per the board rule. Only Analyze CI checks were reported on the PR (no Go job triggered), so the local full run is the test evidence."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T01:27:00Z",
+    "verdict": "merge",
+    "notes": "Re-ran full e2e suite (TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal): ok 126s incl. Test23/Test24. Mutation: service-ordering CreateOrder ignoring ProductCancelled fails Test24; reverted. golangci-lint tests/e2e 0 issues; board validator clean. Skimmed tests/e2e diff (suite setup adds service-ordering build, serviceordering DB, auth env). Other task's file diff is decision-only; followups file well-formed. Items 1-4 met as worded (item 4 ticking deferred to owner, tracked in followups)."
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "title": "Follow-ups from gap-025-product-order-cancel-e2e review",
+  "description": "Non-blocking findings from the review of PR #1285 (https://github.com/rohekood/tmf-ai-demo/pull/1285), parent task gap-025-product-order-cancel-e2e.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tests/e2e",
+  "depends_on": [
+    "gap-025-product-order-cancel-e2e"
+  ],
+  "checklist": [
+    {
+      "step": "After PR #1285 merges, tick the first item (lost cancel before the service order exists) and the e2e item of gap-025-service-order-cancel-on-product-order-cancel-followups, whose proof is Test23 and Test24 in tests/e2e/e2e_test.go (the parent's item 4 asked for this but a task may not edit another task's checklist)",
+      "done": false
+    },
+    {
+      "step": "Test24 ends with a 2s drain loop asserting no cmd.resource.order.create for the service order; a negative wait is timing-based, consider asserting on Resource Allocation state only (already covered by resourceOrdersOf) or a shared helper for 'no message arrives'",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
