@@ -31,5 +31,11 @@
       "rationale": "Umbrella version reserved by the orchestrator. Adding a helm-unittest dependency or editing scripts/ was rejected as out of scope."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-customer-engagement-smtp-chart",
+    "pr_number": 1336,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1336",
+    "pushed_at": "2027-01-02T05:56:49Z"
+  }
 }
