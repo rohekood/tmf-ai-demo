@@ -59,5 +59,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Compose config valid; default stack has no mail-catcher and empty SMTP env maps to the log channel (main.go accepts empty NOTIFICATION_CHANNEL); profile and env override render correctly. Smoke item accepted: wording is 'place an order through the stack' and the order went through the real order-management to customer-engagement; the full checkout saga was not run (follow-up). Evidence (no address in logs/pg_dump) is recorded by the worker, not re-run by the reviewer (host load); docs give the reproduction command. Only CodeQL checks pending on a docs/compose-only PR."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T06:53:58Z",
+    "verdict": "merge",
+    "notes": "Rebased onto origin/main. Re-ran docker compose config with and without --profile mail-catcher: default has no mail-catcher and NOTIFICATION_CHANNEL empty (log channel per channelSettingsFromEnv in services/customer-engagement/cmd/server/main.go); profile adds Mailpit digest-pinned, published on 127.0.0.1:8025; no mailpit in any chart. Skimmed diff (compose, docs, task files). Smoke evidence in decisions is concrete (From, To, subject, zero address hits in logs and pg_dump); reduced stack (no full checkout) is covered by follow-up item 1. Follow-up task has 2 well-formed items. Board validator: no violations."
   }
 }
