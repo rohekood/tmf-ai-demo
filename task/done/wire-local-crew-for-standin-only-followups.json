@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from wire-local-crew-for-standin-only review",
   "description": "Non-blocking findings from the review of wire-local-crew-for-standin-only (PR https://github.com/rohekood/tmf-ai-demo/pull/1080).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/appointment",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T05:08:56Z",
@@ -27,5 +26,12 @@
     "pr_number": 1316,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1316",
     "pushed_at": "2027-01-02T05:10:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T05:13:57Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1316",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Behaviour unchanged (same provider, default, error text); no global mutable state left; coverage gate services/appointment 100%; golangci-lint 0 issues, gofmt/vet clean, modules standalone ok; mutation (provider check disabled) fails the tests. Non-blocking: stale doc comment on providerTable.known (tracked in follow-ups)."
   }
 }

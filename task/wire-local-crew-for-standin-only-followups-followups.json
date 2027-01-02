@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from wire-local-crew-for-standin-only-followups review",
+  "description": "Non-blocking findings from the review of wire-local-crew-for-standin-only-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1316).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/appointment",
+  "depends_on": [
+    "wire-local-crew-for-standin-only-followups"
+  ],
+  "checklist": [
+    {
+      "step": "services/appointment/cmd/server/workforce.go:53: the doc comment of providerTable.known still says 'knownProviders lists...'; rename it to 'known lists...'",
+      "done": false
+    }
+  ]
+}
