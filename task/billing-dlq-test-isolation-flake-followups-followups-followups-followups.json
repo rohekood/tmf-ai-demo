@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from billing-dlq-test-isolation-flake-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #1271 (task billing-dlq-test-isolation-flake-followups-followups-followups).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/billing-invoicing",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "containerStartBudget bounds only the wait strategy's StartupTimeout, not the whole Run call (image pull, container create use the plain ctx), so a hung pull can still outlast the 5m budget. Consider running each attempt under context.WithDeadline(ctx, deadline) so the budget is a hard cap",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "in_review",
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T06:09:52Z",
+      "recorded_by": "task-worker",
+      "decision": "startContainer passes each start func a context created with context.WithDeadline(ctx, deadline); the wait-strategy timeout stays as is.",
+      "rationale": "A deadline on the attempt context caps image pull and container create too. Rejected: a timer around Run, which would leak the goroutine and the container."
     }
   ]
 }
