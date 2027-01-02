@@ -29,7 +29,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T23:59:36Z",
@@ -49,5 +49,11 @@
       "decision": "Item 5 done as a patch: docs/KUBERNETES.md shopping-cart row and the shopping-cart values.yaml comments (env.configuratorUrl and networkPolicy.egress.configurator) now say the guard accepts ingress.cartPods or any ingress.from peer, that a from peer is not checked to be the cart, and the behaviour with the cart policy off versus on. Bumped shopping-cart 0.7.0 -> 0.7.1 and tmf-platform 0.57.0 -> 0.57.3 (next free patch after open PRs claiming 0.57.1, 0.57.2), Chart.lock refreshed from a temp copy.",
       "rationale": "Comment and doc only, no new key or template, so patch per docs/KUBERNETES.md 6. Rejected minor: nothing rendered changes."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-configurator-chart-followups-followups",
+    "pr_number": 1262,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1262",
+    "pushed_at": "2027-01-02T00:00:36Z"
+  }
 }
