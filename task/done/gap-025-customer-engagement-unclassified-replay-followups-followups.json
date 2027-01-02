@@ -47,5 +47,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Tests-only PR. Full customer-engagement suite with -race green; both touched tests stable at -count=10; coverage gate 100%; golangci-lint 0 issues. Mutations: always re-looking up under the lock fails the concurrent test (call looked up more than once); using the unlocked read instead of the lock fails the new erasure test. Item 3 evidence holds on origin/main: dead-letter-operator-ui depends_on resend-operator-ui."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T00:12:23Z",
+    "verdict": "merge",
+    "notes": "Re-ran with -race -p 1 -count=1: TestReplay_ConcurrentReplaysCreditOnce and usecase TestReplay_* pass; coverage gate 100% for services/customer-engagement; golangci-lint 0 issues; board validator clean. Mutations: using the unlocked read instead of LockDeadLetter fails the new erasure test (expected not found, got nil); always re-looking up under the lock fails the concurrent test (call looked up more than once); both reverted. Diff skimmed: tests only plus task file move, decisions append-only (none before). Item 3 holds on origin/main: dead-letter-operator-ui depends_on resend-operator-ui."
   }
 }
