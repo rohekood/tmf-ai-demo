@@ -55,9 +55,15 @@
       "recorded_by": "task-worker",
       "decision": "TMF644 label: TMF644 is Privacy Management, so docs/ANALYSIS.md was wrong and the parent task's decision was right. No TM Forum Open API is a Policy Management API, so ANALYSIS.md now says so instead of relabelling.",
       "rationale": "Source: TM Forum's TMF644 mirror https://github.com/tmforum-apis/TMF644_Privacy (swagger info.title 'Privacy', description 'TMF API Reference : TMF - 644 Privacy ... The Privacy Management API', Release 19.0 June 2019; paths /partyPrivacyProfile, /partyPrivacyProfileSpecification, /partyPrivacyAgreement). tmforum.org's own table returned 403 to a fetch; none of the 97 repositories of the tmforum-apis organisation is a policy API. Other 'TMF644-style' mentions in services/product-configurator and its chart are outside this task's area: follow-up gap-025-product-configurator-tmf644-label."
+    },
+    {
+      "timestamp": "2027-01-02T08:38:17Z",
+      "recorded_by": "task-worker",
+      "decision": "docker-compose.yml passes CUSTOMER_CONTACT_QUERY_TOKEN to customer-management and customer-engagement, both defaulting to ${CUSTOMER_CONTACT_QUERY_TOKEN:-dev-only-contact-query-token-never-use-outside-compose}; compose smtp comment updated. docker-compose.yml was edited although listed as another task's area, because the review finding is exactly this file.",
+      "rationale": "Follows the existing GEO_ADDRESS_ID_KEY dev-only default pattern. Rejected: a required-value (${VAR:?}) form, which would break plain compose up for everyone not using smtp; rejected an empty default, which fails closed and breaks the smtp flow. Charts and gitops untouched (wiring follow-up). The opt-in smtp flow was not run against a live stack: host load is very high, so only `docker compose config` validation was done."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-customer-engagement-real-channel-followups",
     "pr_number": 1373,

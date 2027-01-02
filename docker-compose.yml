@@ -240,6 +240,9 @@ services:
       - ERASURE_JOURNAL_ACCESS_KEY=local-journal
       - ERASURE_JOURNAL_SECRET_KEY=local-journal-secret
       - ERASURE_JOURNAL_INSECURE=true
+      # Shared secret for the e-mail contact lookup (query.customer.contact) that customer-engagement
+      # sends; an empty value fails closed (FORBIDDEN). Must equal customer-engagement's value.
+      - CUSTOMER_CONTACT_QUERY_TOKEN=${CUSTOMER_CONTACT_QUERY_TOKEN:-dev-only-contact-query-token-never-use-outside-compose}
     depends_on:
       postgres:
         condition: service_healthy
@@ -717,11 +720,16 @@ services:
       # SMTP into the mail catcher below, start with the mail-catcher profile and
       #   NOTIFICATION_CHANNEL=smtp SMTP_ADDR=mail-catcher:1025 SMTP_FROM=noreply@example.test \
       #   SMTP_TLS=none docker compose --profile mail-catcher up -d
+      # CUSTOMER_CONTACT_QUERY_TOKEN defaults to a dev-only value on both this service and
+      # customer-management; override it on both together, or every lookup is refused.
       # (SMTP_TLS=none is for a catcher only: the service refuses it together with credentials).
       - NOTIFICATION_CHANNEL=${NOTIFICATION_CHANNEL:-}
       - SMTP_ADDR=${SMTP_ADDR:-}
       - SMTP_FROM=${SMTP_FROM:-}
       - SMTP_TLS=${SMTP_TLS:-}
+      # Sent with the contact lookup the e-mail channel needs; must equal customer-management's value
+      # (same dev-only default, so the smtp flow works without setting it; never a production value).
+      - CUSTOMER_CONTACT_QUERY_TOKEN=${CUSTOMER_CONTACT_QUERY_TOKEN:-dev-only-contact-query-token-never-use-outside-compose}
     depends_on:
       postgres:
         condition: service_healthy
