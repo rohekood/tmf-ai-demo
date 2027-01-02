@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T00:10:06Z",
@@ -25,5 +25,11 @@
       "decision": "New scripts/check-go-work-sum.sh (own script, wired into the CI job 'Go modules build standalone', with a stubbed-go self-test in the Script self-tests step) instead of extending check-modules-standalone.sh. The rule is documented in CLAUDE.md 'Checks and environment'; the 'never commit go.work.sum' text the item cites is not in CLAUDE.md or docs, so the note states the committed-file exception and that the PR author refreshes it.",
       "rationale": "check-modules-standalone.sh deliberately runs GOWORK=off and restores go.work.sum, so it cannot see workspace staleness; mixing both modes there would blur its purpose. The script runs go build + go vet (vet loads test deps) per module in workspace mode and compares go.work.sum byte-for-byte against a backup (not git diff, so it also works on uncommitted trees), restoring the committed file either way. Verified on the real repo: passes, takes about 2m20s. Rejected: git diff --exit-code (fails on dirty trees, needs git state) and running go test (too slow, needs containers). Touches CLAUDE.md and ci.yml, both humanMergePaths."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/dev-local-token-issuer-ui-login-followups-followups-followups",
+    "pr_number": 1267,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1267",
+    "pushed_at": "2027-01-02T00:10:24Z"
+  }
 }
