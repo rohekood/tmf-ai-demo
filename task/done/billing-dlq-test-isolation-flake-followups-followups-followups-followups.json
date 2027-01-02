@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from billing-dlq-test-isolation-flake-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #1271 (task billing-dlq-test-isolation-flake-followups-followups-followups).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/billing-invoicing",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T06:09:52Z",
@@ -27,5 +26,12 @@
     "pr_number": 1339,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1339",
     "pushed_at": "2027-01-02T06:10:08Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T06:16:33Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1339",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Deadline context reaches Run (pull/create/wait); cancel after success is safe in testcontainers v0.45.0 (no log consumers, reaper conn uses ctx only for dial, Terminate takes its own ctx). Mutation WithDeadline->WithCancel fails TestStartContainerEnforcesDeadline only (10.01s, 'An error is expected but got nil'). Full package race run ok, coverage gate 100%, golangci-lint 0 issues, gofmt/vet clean. CI was still pending at review time. 2 non-blocking follow-ups recorded."
   }
 }
