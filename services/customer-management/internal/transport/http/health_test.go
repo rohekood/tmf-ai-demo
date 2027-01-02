@@ -136,6 +136,7 @@ func TestHealthHandler_ServeHTTP_UpThenDownWhenBrokerConnectionCloses(t *testing
 
 	url, err := rabbit.AmqpURL(ctx)
 	require.NoError(t, err)
+	require.NoError(t, awaitBroker(url, brokerReadyTimeout), "rabbitmq container started but the broker is not ready")
 	conn, err := amqp.Dial(url)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })

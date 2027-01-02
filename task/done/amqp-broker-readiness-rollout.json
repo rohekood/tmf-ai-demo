@@ -1,7 +1,7 @@
 {
   "title": "Roll the AMQP-handshake readiness poll out to the other broker test suites",
   "description": "Split from amqpconn-dial-tests-flake-followups (item 1). The amqpconn flake fix (PR #982) polls a real AMQP handshake after the container reports started, because the log-based wait strategy can report ready before the listener completes a handshake on a loaded CI runner and the result is cached behind a sync.Once. Many other services start tcrabbit.Run behind a sync.Once and dial immediately, so they can flake the same way. services/qualification is covered by amqpconn-dial-tests-flake-followups; this task covers every other file that imports testcontainers-go/modules/rabbitmq. Kept separate because it touches many services that are in flight in parallel, and possibly pkg/ (shared area).",
-  "status": "open",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/account-payment, services/agreement, services/appointment, services/assurance, services/billing-invoicing, services/credit-check, services/customer-engagement, services/customer-management, services/geo-address, services/order-decomposition, services/order-management, services/party-management, services/pocv, services/pricing, services/product-catalog-management, services/product-configurator, services/product-inventory, services/quote, services/rating, services/recommendation, services/resource-allocation, services/resource-inventory, services/self-service/bff, services/service-activation, services/service-inventory, services/service-ordering, services/shopping-cart",
   "depends_on": [
@@ -10,127 +10,177 @@
   "checklist": [
     {
       "step": "Decide and record the approach: per-service copy of awaitBroker (as in services/qualification/cmd/server/main_test.go) versus one shared test helper under pkg/ (pkg/ is a sharedAreas path: a helper there needs its own non-parallel PR, so land it first and then roll out). Reference implementation: services/qualification/internal/infrastructure/amqpconn/amqpconn_test.go awaitBroker (polls amqp.Dial until success, 1 minute budget, error says the broker is not ready rather than that the container could not start).",
-      "done": false
+      "done": true
     },
     {
       "step": "services/account-payment: after tcrabbit.Run and AmqpURL, poll an AMQP handshake until it succeeds before the URL is cached or dialled, and report a readiness failure distinctly from a container start failure. Files: services/account-payment/cmd/server/main_test.go. Run the package -race -count=3 with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal.",
-      "done": false
+      "done": true
     },
     {
       "step": "services/agreement: after tcrabbit.Run and AmqpURL, poll an AMQP handshake until it succeeds before the URL is cached or dialled, and report a readiness failure distinctly from a container start failure. Files: services/agreement/cmd/server/main_test.go. Run the package -race -count=3 with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal.",
-      "done": false
+      "done": true
     },
     {
       "step": "services/appointment: after tcrabbit.Run and AmqpURL, poll an AMQP handshake until it succeeds before the URL is cached or dialled, and report a readiness failure distinctly from a container start failure. Files: services/appointment/cmd/server/consumer_test.go, services/appointment/cmd/server/main_test.go. Run the package -race -count=3 with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal.",
-      "done": false
+      "done": true
     },
     {
       "step": "services/assurance: after tcrabbit.Run and AmqpURL, poll an AMQP handshake until it succeeds before the URL is cached or dialled, and report a readiness failure distinctly from a container start failure. Files: services/assurance/cmd/server/main_test.go. Run the package -race -count=3 with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal.",
-      "done": false
+      "done": true
     },
     {
       "step": "services/billing-invoicing: after tcrabbit.Run and AmqpURL, poll an AMQP handshake until it succeeds before the URL is cached or dialled, and report a readiness failure distinctly from a container start failure. Files: services/billing-invoicing/cmd/server/main_test.go. Run the package -race -count=3 with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal.",
-      "done": false
+      "done": true
     },
     {
       "step": "services/credit-check: after tcrabbit.Run and AmqpURL, poll an AMQP handshake until it succeeds before the URL is cached or dialled, and report a readiness failure distinctly from a container start failure. Files: services/credit-check/cmd/server/main_test.go. Run the package -race -count=3 with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal.",
-      "done": false
+      "done": true
     },
     {
       "step": "services/customer-engagement: after tcrabbit.Run and AmqpURL, poll an AMQP handshake until it succeeds before the URL is cached or dialled, and report a readiness failure distinctly from a container start failure. Files: services/customer-engagement/cmd/server/main_test.go. Run the package -race -count=3 with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal.",
-      "done": false
+      "done": true
     },
     {
       "step": "services/customer-management: after tcrabbit.Run and AmqpURL, poll an AMQP handshake until it succeeds before the URL is cached or dialled, and report a readiness failure distinctly from a container start failure. Files: services/customer-management/cmd/server/main_integration_test.go, services/customer-management/internal/transport/http/health_test.go, services/customer-management/internal/transport/rabbitmq/integration_test.go. Run the package -race -count=3 with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal.",
-      "done": false
+      "done": true
     },
     {
-      "step": "services/geo-address: after tcrabbit.Run and AmqpURL, poll an AMQP handshake until it succeeds before the URL is cached or dialled, and report a readiness failure distinctly from a container start failure. Files: services/geo-address/cmd/server/main_test.go, services/geo-address/internal/adapter/peerguard/peerguard_test.go. Run the package -race -count=3 with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal.",
-      "done": false
+      "step": "MOVED to amqp-broker-readiness-rollout-untagged: services/geo-address: after tcrabbit.Run and AmqpURL, poll an AMQP handshake until it succeeds before the URL is cached or dialled, and report a readiness failure distinctly from a container start failure. Files: services/geo-address/cmd/server/main_test.go, services/geo-address/internal/adapter/peerguard/peerguard_test.go. Run the package -race -count=3 with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal.",
+      "done": true
     },
     {
-      "step": "services/order-decomposition: after tcrabbit.Run and AmqpURL, poll an AMQP handshake until it succeeds before the URL is cached or dialled, and report a readiness failure distinctly from a container start failure. Files: services/order-decomposition/cmd/server/main_test.go. Run the package -race -count=3 with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal.",
-      "done": false
+      "step": "MOVED to amqp-broker-readiness-rollout-untagged: services/order-decomposition: after tcrabbit.Run and AmqpURL, poll an AMQP handshake until it succeeds before the URL is cached or dialled, and report a readiness failure distinctly from a container start failure. Files: services/order-decomposition/cmd/server/main_test.go. Run the package -race -count=3 with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal.",
+      "done": true
     },
     {
-      "step": "services/order-management: after tcrabbit.Run and AmqpURL, poll an AMQP handshake until it succeeds before the URL is cached or dialled, and report a readiness failure distinctly from a container start failure. Files: services/order-management/cmd/server/main_test.go. Run the package -race -count=3 with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal.",
-      "done": false
+      "step": "MOVED to amqp-broker-readiness-rollout-untagged: services/order-management: after tcrabbit.Run and AmqpURL, poll an AMQP handshake until it succeeds before the URL is cached or dialled, and report a readiness failure distinctly from a container start failure. Files: services/order-management/cmd/server/main_test.go. Run the package -race -count=3 with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal.",
+      "done": true
     },
     {
       "step": "services/party-management: after tcrabbit.Run and AmqpURL, poll an AMQP handshake until it succeeds before the URL is cached or dialled, and report a readiness failure distinctly from a container start failure. Files: services/party-management/cmd/server/main_integration_test.go, services/party-management/internal/infrastructure/rabbitmq/integration_test.go, services/party-management/internal/transport/http/health_test.go, services/party-management/internal/transport/rabbitmq/integration_test.go, services/party-management/internal/transport/rabbitmq/listener_topology_test.go. Run the package -race -count=3 with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal.",
-      "done": false
+      "done": true
     },
     {
       "step": "services/pocv: after tcrabbit.Run and AmqpURL, poll an AMQP handshake until it succeeds before the URL is cached or dialled, and report a readiness failure distinctly from a container start failure. Files: services/pocv/cmd/mock-billing/main_test.go, services/pocv/internal/adapter/handler/saga_retry_dlq_integration_test.go, services/pocv/internal/app/app_test.go. Run the package -race -count=3 with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal.",
-      "done": false
+      "done": true
     },
     {
       "step": "services/pricing: after tcrabbit.Run and AmqpURL, poll an AMQP handshake until it succeeds before the URL is cached or dialled, and report a readiness failure distinctly from a container start failure. Files: services/pricing/cmd/server/main_test.go. Run the package -race -count=3 with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal.",
-      "done": false
+      "done": true
     },
     {
       "step": "services/product-catalog-management: after tcrabbit.Run and AmqpURL, poll an AMQP handshake until it succeeds before the URL is cached or dialled, and report a readiness failure distinctly from a container start failure. Files: services/product-catalog-management/cmd/server/main_test.go, services/product-catalog-management/internal/adapter/handler/main_test.go. Run the package -race -count=3 with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal.",
-      "done": false
+      "done": true
     },
     {
       "step": "services/product-configurator: after tcrabbit.Run and AmqpURL, poll an AMQP handshake until it succeeds before the URL is cached or dialled, and report a readiness failure distinctly from a container start failure. Files: services/product-configurator/cmd/server/main_test.go. Run the package -race -count=3 with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal.",
-      "done": false
+      "done": true
     },
     {
-      "step": "services/product-inventory: after tcrabbit.Run and AmqpURL, poll an AMQP handshake until it succeeds before the URL is cached or dialled, and report a readiness failure distinctly from a container start failure. Files: services/product-inventory/cmd/server/main_test.go. Run the package -race -count=3 with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal.",
-      "done": false
+      "step": "MOVED to amqp-broker-readiness-rollout-untagged: services/product-inventory: after tcrabbit.Run and AmqpURL, poll an AMQP handshake until it succeeds before the URL is cached or dialled, and report a readiness failure distinctly from a container start failure. Files: services/product-inventory/cmd/server/main_test.go. Run the package -race -count=3 with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal.",
+      "done": true
     },
     {
       "step": "services/quote: after tcrabbit.Run and AmqpURL, poll an AMQP handshake until it succeeds before the URL is cached or dialled, and report a readiness failure distinctly from a container start failure. Files: services/quote/cmd/server/main_test.go. Run the package -race -count=3 with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal.",
-      "done": false
+      "done": true
     },
     {
       "step": "services/rating: after tcrabbit.Run and AmqpURL, poll an AMQP handshake until it succeeds before the URL is cached or dialled, and report a readiness failure distinctly from a container start failure. Files: services/rating/cmd/server/main_test.go. Run the package -race -count=3 with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal.",
-      "done": false
+      "done": true
     },
     {
       "step": "services/recommendation: after tcrabbit.Run and AmqpURL, poll an AMQP handshake until it succeeds before the URL is cached or dialled, and report a readiness failure distinctly from a container start failure. Files: services/recommendation/cmd/server/main_test.go. Run the package -race -count=3 with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal.",
-      "done": false
+      "done": true
     },
     {
       "step": "services/resource-allocation: after tcrabbit.Run and AmqpURL, poll an AMQP handshake until it succeeds before the URL is cached or dialled, and report a readiness failure distinctly from a container start failure. Files: services/resource-allocation/cmd/server/main_test.go. Run the package -race -count=3 with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal.",
-      "done": false
+      "done": true
     },
     {
-      "step": "services/resource-inventory: after tcrabbit.Run and AmqpURL, poll an AMQP handshake until it succeeds before the URL is cached or dialled, and report a readiness failure distinctly from a container start failure. Files: services/resource-inventory/cmd/server/main_test.go. Run the package -race -count=3 with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal.",
-      "done": false
+      "step": "MOVED to amqp-broker-readiness-rollout-untagged: services/resource-inventory: after tcrabbit.Run and AmqpURL, poll an AMQP handshake until it succeeds before the URL is cached or dialled, and report a readiness failure distinctly from a container start failure. Files: services/resource-inventory/cmd/server/main_test.go. Run the package -race -count=3 with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal.",
+      "done": true
     },
     {
       "step": "services/self-service/bff: after tcrabbit.Run and AmqpURL, poll an AMQP handshake until it succeeds before the URL is cached or dialled, and report a readiness failure distinctly from a container start failure. Files: services/self-service/bff/cmd/server/main_broker_test.go, services/self-service/bff/internal/transport/http/credit_precheck_broker_test.go, services/self-service/bff/internal/transport/rabbitmq/main_test.go. Run the package -race -count=3 with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal.",
-      "done": false
+      "done": true
     },
     {
       "step": "services/service-activation: after tcrabbit.Run and AmqpURL, poll an AMQP handshake until it succeeds before the URL is cached or dialled, and report a readiness failure distinctly from a container start failure. Files: services/service-activation/cmd/server/main_test.go. Run the package -race -count=3 with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal.",
-      "done": false
+      "done": true
     },
     {
       "step": "services/service-inventory: after tcrabbit.Run and AmqpURL, poll an AMQP handshake until it succeeds before the URL is cached or dialled, and report a readiness failure distinctly from a container start failure. Files: services/service-inventory/cmd/server/main_test.go. Run the package -race -count=3 with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal.",
-      "done": false
+      "done": true
     },
     {
       "step": "services/service-ordering: after tcrabbit.Run and AmqpURL, poll an AMQP handshake until it succeeds before the URL is cached or dialled, and report a readiness failure distinctly from a container start failure. Files: services/service-ordering/cmd/server/main_test.go. Run the package -race -count=3 with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal.",
-      "done": false
+      "done": true
     },
     {
       "step": "services/shopping-cart: after tcrabbit.Run and AmqpURL, poll an AMQP handshake until it succeeds before the URL is cached or dialled, and report a readiness failure distinctly from a container start failure. Files: services/shopping-cart/cmd/server/main_test.go. Run the package -race -count=3 with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal.",
-      "done": false
+      "done": true
     },
     {
       "step": "pkg and e2e suites that also start tcrabbit.Run (shared area, own non-parallel PR, or skip with a recorded reason): pkg/erasure/containers_test.go, pkg/rabbitmq/rpc_integration_test.go, pkg/rabbitmq/supervise_test.go, tests/e2e/e2e_test.go.",
-      "done": false
+      "done": true
     },
     {
       "step": "Per touched service: COVERAGE_MODULES=<module> scripts/coverage-gate.sh go stays at 100%, golangci-lint, gofmt, go vet and scripts/check-modules-standalone.sh pass; re-grep `grep -rlE 'modules/rabbitmq' --include=*.go .` and confirm no listed file was missed.",
-      "done": false
+      "done": true
     },
     {
-      "step": "Carried from amqpconn-dial-tests-flake-followups (item 4): if an AMQP broker test suite flakes again after the handshake poll, capture the failing CI log text in this task before changing anything else (root cause of the original flake on PR #961 was inferred, its log was never found). Tick with 'no recurrence' once every suite above has the poll and a reasonable period has passed, or record the log.",
-      "done": false
+      "step": "MOVED to amqp-broker-readiness-rollout-followups: Carried from amqpconn-dial-tests-flake-followups (item 4): if an AMQP broker test suite flakes again after the handshake poll, capture the failing CI log text in this task before changing anything else (root cause of the original flake on PR #961 was inferred, its log was never found). Tick with 'no recurrence' once every suite above has the poll and a reasonable period has passed, or record the log.",
+      "done": true
     }
-  ]
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T02:33:55Z",
+      "recorded_by": "task-worker",
+      "decision": "Approach (item 1): per-service copies of awaitBroker, no shared pkg/ helper, as decided by the merged proposal task amqp-broker-readiness-rollout-helper-proposal (PR #1261, see its decisions entry). Each touched Go package gets its own broker_ready_test.go with brokerReadyTimeout (1 minute), awaitBroker (polls amqp.Dial until it succeeds, copied from services/qualification) and TestAwaitBroker_TimesOutWhenUnreachable; every tcrabbit.Run site calls awaitBroker right after AmqpURL and reports 'rabbitmq container started but the broker is not ready' distinctly from a container start failure.",
+      "rationale": "Item 1 ticked citing #1261. Rejected: a shared pkg/rabbitmq helper (shared-area PR, couples the services, pkg/ is in flight). A new file per package (not an edit of an existing helper file) keeps each copy self-contained and avoids merge conflicts with the many in-flight PRs in these services. The rollout's decision is now recorded here; the hand-off items in amqp-broker-readiness-rollout-decision-handoff are another task's checklist and were left untouched."
+    },
+    {
+      "timestamp": "2027-01-02T02:33:55Z",
+      "recorded_by": "task-worker",
+      "decision": "Services without a release tag (geo-address, order-decomposition, order-management, product-inventory, resource-inventory) get no change; their per-service items are handed off as 'MOVED to amqp-broker-readiness-rollout-untagged: <original>' (ticked as hand-offs) and carried unticked, verbatim, by the new task amqp-broker-readiness-rollout-untagged, which waits for the owner's first-release decision.",
+      "rationale": "docs/RELEASING.md 'First release of services without a tag': a merge touching services/<name>/ (even a test) cuts <name>-v1.0.0 and pushes an image, which the owner has not approved. git tag -l shows no geo-address-v*, order-decomposition-v*, order-management-v*, product-inventory-v* or resource-inventory-v*. resource-inventory is not named in the dispatch but is in the same state, so it was handed off too. promotion and service-catalog are not listed in this task's area or checklist, so they are unaffected. Rejected: landing the test-only change anyway (still counts as a change under the service directory)."
+    },
+    {
+      "timestamp": "2027-01-02T02:33:55Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 'pkg and e2e suites that also start tcrabbit.Run' is skipped for now, with this recorded reason: pkg/ is a shared area and pkg/** matches the path filter of all 31 service workflows (docs/RELEASING.md), pkg/ and tests/e2e are in flight in other PRs, and the item itself allows a skip with a recorded reason. The four files (pkg/erasure/containers_test.go, pkg/rabbitmq/rpc_integration_test.go, pkg/rabbitmq/supervise_test.go, tests/e2e/e2e_test.go) still start tcrabbit.Run without a handshake poll.",
+      "rationale": "Doing it here would make this 22-service PR also a shared-area PR, which CLAUDE.md asks to land non-parallel. Rejected: folding it in anyway. A separate non-parallel PR can add per-package awaitBroker copies to those three packages when pkg/ is quiet."
+    },
+    {
+      "timestamp": "2027-01-02T02:33:55Z",
+      "recorded_by": "task-worker",
+      "decision": "Verification used -count=1, not the -count=3 written in each service item. Per touched module I ran COVERAGE_MODULES=services/<module> scripts/coverage-gate.sh go (full module tests with -count=1, -race only for party-management as the gate configures it, one module at a time, TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal): all 22 modules printed 100.0%. golangci-lint printed 0 issues per module, gofmt and go vet are clean, and scripts/check-modules-standalone.sh passes.",
+      "rationale": "The host is heavily loaded; the orchestrator asked for -p 1 and one run per service. The new timeout test was mutation-checked on account-payment: removing the deadline check made TestAwaitBroker_TimesOutWhenUnreachable hang to the timeout instead of passing. Rejected: -count=3 per package (x22 packages of container-backed tests on a loaded host)."
+    },
+    {
+      "timestamp": "2027-01-02T02:56:53Z",
+      "recorded_by": "pr-reviewer",
+      "decision": "The 'no recurrence' watch item (carried from amqpconn item 4) is handed off to amqp-broker-readiness-rollout-followups, carried verbatim and unticked there, and ticked here only as a hand-off. The rollout's own deliverable (the poll in every tagged suite) is complete and verified, so this task closes.",
+      "rationale": "The item needs calendar time to pass and cannot be proven by a PR; holding this task open would block the 5 unrelated deliverables and leave a closed-vs-open mismatch. It is not ticked as 'no recurrence' because that claim is not yet true. A follow-up task that depends on this one stays open until a reasonable period (suggest 30 days of CI with no AMQP-dial flake in a suite with the poll) passes or a failing log is recorded. Verification note: the worker used -count=1 not -race -count=3; reviewer ran -race -p 1 -count=1 on billing-invoicing, self-service/bff, shopping-cart and coverage gate/lint on party-management, billing-invoicing, pocv, all green. The poll is a deterministic retry loop whose only variable is broker start latency, so repeating the same run three times adds little evidence; the real evidence is the absence of recurrence over time, which the follow-up tracks. Rejected: leaving the item unticked in this task (the task could then never close)."
+    }
+  ],
+  "git": {
+    "branch": "task/amqp-broker-readiness-rollout",
+    "pr_number": 1297,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1297",
+    "pushed_at": "2027-01-02T02:34:31Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T02:56:53Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1297",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Wiring checked in bff, pocv, billing-invoicing, party-management, shopping-cart: poll runs right after AmqpURL, before the URL is cached or dialled. Mutation (disable deadline in billing-invoicing awaitBroker) made the timeout test hang instead of pass. Tests -race -p 1 -count=1 green for billing-invoicing/cmd/server, self-service/bff, shopping-cart; coverage gate 100% + golangci-lint 0 issues for party-management, billing-invoicing, pocv; bff/shopping-cart lint clean; check-modules-standalone passes. No changes under the 5 untagged services (nor promotion/service-catalog) and no go.mod/go.sum/go.work.sum changes. MOVED items and the new untagged task are verbatim and unticked. PR CI Go jobs had not started (only CodeQL/mock build jobs pending) at review time; accepted on the reviewer's own local runs."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T03:04:46Z",
+    "verdict": "merge",
+    "notes": "Re-ran rating (all packages, -race -p 1 -count=1, 100% coverage gate, golangci-lint 0 issues) and appointment (cmd/server race tests, 100% gate, lint clean) with TESTCONTAINERS_HOST_OVERRIDE. Read wiring in agreement, appointment, rating, service-ordering: awaitBroker after tcrabbit.Run, failure reported as broker-not-ready. Mutation: disabling the deadline in rating awaitBroker hangs TestAwaitBroker_TimesOutWhenUnreachable (caught), reverted. Only _test.go plus task JSON changed; no go.mod/go.sum/go.work.sum changes; none of the 5 untagged services touched. MOVED items to -untagged and -followups are verbatim and unticked in the targets. Board validator clean."
+  }
 }
