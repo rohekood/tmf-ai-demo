@@ -1,0 +1,28 @@
+{
+  "title": "Provision the BFF identity erasure queue and enable the Auth0 sync in the deployments",
+  "description": "Priority: P2. Follow-up of real-auth0-customer-id-app-metadata-sync. The BFF can write app_metadata.customer_id after provisioning and clear it on evt.customer.deleted (IDENTITY_PROVIDER, IDENTITY_ERASURE_QUEUE, docs/interfaces/external/identity-provider.md 2.4), but both are off by default because the broker declares queues passively and nothing provisions the queue. Add q.bff.customer.erasure (bound to evt.customer.deleted on customer.events, with its dead-letter exchange and DLQ) to scripts/rabbitmq/definitions.json like the other erasure queues, wire IDENTITY_PROVIDER, AUTH0_MGMT_CLIENT_ID, AUTH0_MGMT_CLIENT_SECRET (SOPS in the enercon gitops repo, never kubectl create) and IDENTITY_ERASURE_QUEUE into the tmf-platform BFF chart values (bump the chart and the umbrella), set IDENTITY_PROVIDER=mock with APP_ENV=dev in docker-compose for the dev stack, and open the tmf-gitops PR for the owner to merge. Queue first, then the variable.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/self-service",
+  "depends_on": [
+    "real-auth0-customer-id-app-metadata-sync"
+  ],
+  "checklist": [
+    {
+      "step": "q.bff.customer.erasure with its DLX and DLQ in scripts/rabbitmq/definitions.json, and the topology test that lists consumed queues covers it",
+      "done": false
+    },
+    {
+      "step": "BFF chart values and templates carry the identity variables (secret from gitops/SOPS); chart and umbrella versions bumped, Chart.lock refreshed; scripts/check-helm-charts.sh passes",
+      "done": false
+    },
+    {
+      "step": "docker-compose runs the BFF with IDENTITY_PROVIDER=mock and APP_ENV=dev",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops PR opened for the owner with the queue variable set after the queue exists",
+      "done": false
+    }
+  ]
+}

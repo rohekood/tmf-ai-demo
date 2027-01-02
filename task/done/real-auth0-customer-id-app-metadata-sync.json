@@ -1,0 +1,73 @@
+{
+  "title": "Backend writes and clears app_metadata.customer_id in the identity provider",
+  "description": "Priority: P2. Follow-up of real-auth0-customer-id-claim. The Login Action identity/auth0/actions/customer-id-claim.js emits the customer id claim from app_metadata.customer_id, but nothing writes it yet, so a real Auth0 token still carries no claim. After provisioning (POST /api/v1/me/provision) the backend must write app_metadata.customer_id (the customer-management id) with the Auth0 Management API through a documented port (docs/interfaces/external/identity-provider.md s.2.2), and on erasure (evt.customer.deleted) remove it and set app_metadata.customer_erased (or delete the user). Never user_metadata. The M2M credential has update:users_app_metadata only and reaches the service through gitops/SOPS, never kubectl create. A mock adapter for tests and the dev stack; refuse to start with the mock in production like the other external ports. Once it lands the BFF can read orders with the customer's own token instead of its service credential (real-order-management-api-auth).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/self-service",
+  "depends_on": [
+    "real-auth0-customer-id-claim"
+  ],
+  "checklist": [
+    {
+      "step": "Port for the Management API write with a mock and a real adapter; the contract in docs/interfaces/external/identity-provider.md updated",
+      "done": true
+    },
+    {
+      "step": "Provisioning writes app_metadata.customer_id after the customer is resolved or created; a failure does not fail the provision but is retried and logged without the email",
+      "done": true
+    },
+    {
+      "step": "Erasure clears app_metadata.customer_id and sets customer_erased; a test proves an erased customer gets no claim",
+      "done": true
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage; harness:run-checks passes",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T08:13:24Z",
+      "recorded_by": "task-worker",
+      "decision": "The sync is off unless IDENTITY_PROVIDER is set (auth0 or mock); unset is not 'mock'. The mock is refused unless erasure.IsDevEnvironment(APP_ENV) (unset = production) or IDENTITY_PROVIDER_ALLOW_MOCK=true.",
+      "rationale": "Making unset mean mock would refuse to start every running BFF (Flux rolls the image out, APP_ENV is unset there) the moment this merges; the sync is new behaviour and needs credentials, so opt-in is safe. Rejected: reusing config.isProduction (only production/prod), which would let an unset APP_ENV run the mock."
+    },
+    {
+      "timestamp": "2027-01-02T08:13:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Erasure looks the users up with GET /users (Lucene q=app_metadata.customer_id, search_engine v3), so the M2M application needs read:users in addition to update:users_app_metadata. The contract doc says so.",
+      "rationale": "The event carries only the customer id, and the email of an erased customer is already gone, so the user id cannot come from the token or the email. Rejected: storing a customer-to-user map in the BFF (it has no database and would itself be personal data); deleting the Auth0 user (loses the login, and the task prefers the flag)."
+    },
+    {
+      "timestamp": "2027-01-02T08:13:24Z",
+      "recorded_by": "task-worker",
+      "decision": "The write after provisioning runs in the background with 5 attempts (1s doubling) and is logged with the customer id only; a later POST /api/me/provision writes it again. SetCustomerID also removes customer_erased.",
+      "rationale": "The provision reply must not wait for or fail on Auth0. An in-process retry is the smallest thing that meets 'retried' without a new store; a give-up is recovered by the next provision call (idempotent). Removing customer_erased is needed because an erased person who signs up again gets a new customer and would otherwise never get a claim again. Rejected: an outbox table (the BFF has no database)."
+    },
+    {
+      "timestamp": "2027-01-02T08:13:24Z",
+      "recorded_by": "task-worker",
+      "decision": "The erasure consumer (IDENTITY_ERASURE_QUEUE, unset = off) consumes evt.customer.deleted from customer.events and sends no erasure confirmation. The durable queue q.bff.customer.erasure is NOT provisioned: it needs scripts/rabbitmq/definitions.json (DLX, DLQ), which this task was told not to edit, and with RABBITMQ_PASSIVE_DECLARE=true code cannot declare it. Follow-up task real-auth0-customer-id-erasure-queue-provisioning created.",
+      "rationale": "Every other erasure consumer has its queue in definitions.json; the BFF declares nothing under passive declare, and a missing queue stops the consumer, hence the gate default off. The BFF holds no personal data of its own to confirm as erased (the write is to the tenant), so no confirmation is published, unlike the database-backed services. Item 4 (coverage, run-checks) is left unticked: container-backed tests did not start on this loaded host, so the 100 percent gate was not run whole; identity and config are 100 percent, run() is 100 percent in the tests that do not need a broker."
+    },
+    {
+      "timestamp": "2027-01-02T10:58:08Z",
+      "recorded_by": "orchestrator",
+      "decision": "Owner decided 2027-01-02: item 4 ticked on CI evidence — CI job Go (services/self-service/bff) passed the race tests and the 100% coverage gate; golangci-lint, vet and gofmt clean. 'Failing tests first' is process and can't be proven after the fact.",
+      "rationale": "Owner decision in session 2027-01-02."
+    }
+  ],
+  "git": {
+    "branch": "task/real-auth0-customer-id-app-metadata-sync",
+    "pr_number": 1372,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1372",
+    "pushed_at": "2027-01-02T08:13:51Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T08:55:52Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1372",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "CI Go (services/self-service/bff) passed (race tests plus the 100 percent gate); golangci-lint, vet, gofmt, external doc citations and board validator clean. Security, rollout, gitops (nothing sets IDENTITY_PROVIDER) and contract reviewed with no blocking finding. Item 4 was ticked on CI evidence by owner decision (2027-01-02); the reviewer had left it unticked because 'failing tests first' cannot be verified, and the local gate hit container timeouts on a loaded host. Go (services/geo-address) failed in CI, untouched by this PR. Six non-blocking findings in real-auth0-customer-id-app-metadata-sync-followups."
+  }
+}

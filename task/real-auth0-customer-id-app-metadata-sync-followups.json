@@ -1,0 +1,36 @@
+{
+  "title": "Follow-ups from real-auth0-customer-id-app-metadata-sync review",
+  "description": "Non-blocking findings from the review of real-auth0-customer-id-app-metadata-sync (PR #1372, https://github.com/rohekood/tmf-ai-demo/pull/1372).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/self-service",
+  "depends_on": [
+    "real-auth0-customer-id-app-metadata-sync"
+  ],
+  "checklist": [
+    {
+      "step": "Cap the background identity writes: add a per-user in-flight guard so repeated POST /api/me/provision calls do not each spawn a goroutine living up to about 15s (internal/identity/sync.go)",
+      "done": false
+    },
+    {
+      "step": "Syncer.CustomerProvisioned after Close can race wg.Add against wg.Wait; guard it with a closed flag and a test",
+      "done": false
+    },
+    {
+      "step": "Erasure searches app_metadata.customer_id with the canonical id while SetCustomerID stores the id as returned; write the canonical form (or search both) and pin it with a test",
+      "done": false
+    },
+    {
+      "step": "Auth0 user search (q, search_engine v3) is eventually consistent, so erasure right after a fresh provision can miss the user; document it in identity-provider.md 2.3 and re-check on redelivery or with a delayed second pass",
+      "done": false
+    },
+    {
+      "step": "An in-flight background write for an erased customer could land after the erasure cleared it; check customer existence or the erased flag before the write, or cancel pending writes for the customer",
+      "done": false
+    },
+    {
+      "step": "Rebase ordering with PR #1371: both edit services/self-service/bff/cmd/server/main.go (textual conflict); the second to merge rebases and reruns the bff tests. Also add IDENTITY_PROVIDER=mock with APP_ENV=dev to docker-compose if real-auth0-customer-id-erasure-queue-provisioning does not",
+      "done": false
+    }
+  ]
+}

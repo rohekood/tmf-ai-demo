@@ -102,6 +102,9 @@ type Config struct {
 	// Payment says how the shop's browser captures a payment method (PAYMENT_CAPTURE_*); see
 	// PaymentCapture. The mock capture is refused in production unless allowed.
 	Payment PaymentCapture
+	// Identity says how the customer id is written to the identity provider (IDENTITY_PROVIDER, ...);
+	// see IdentityConfig. Off by default. The mock is refused in production unless allowed.
+	Identity IdentityConfig
 	// RateLimit holds the per-user / per-IP request limits (RATE_LIMIT_*; see
 	// ratelimit.ParseEnv). Defaults apply for unset variables.
 	RateLimit    ratelimit.Config
@@ -135,6 +138,7 @@ func Load() *Config {
 		cfg.EventsQueueMode = EventsQueueShared
 	}
 	cfg.Payment = loadPaymentCapture(getEnv)
+	cfg.Identity = loadIdentity(getEnv)
 	// Empty means the default, on. Unparsable is refused by Validate (the field stays false so
 	// nothing runs on a value nobody understood).
 	cfg.creditPrecheckRaw = getEnv("CREDIT_PRECHECK_ENABLED", "")
@@ -186,6 +190,9 @@ func (c *Config) validate(lookup func(string) (string, bool)) error {
 		return fmt.Errorf("invalid rate limit configuration: %w", c.rateLimitErr)
 	}
 	if err := c.Payment.validate(lookup); err != nil {
+		return err
+	}
+	if err := c.Identity.validate(lookup); err != nil {
 		return err
 	}
 	switch c.AuthIssuerMode {
