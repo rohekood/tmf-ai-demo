@@ -21,7 +21,7 @@
       "done": false
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T08:44:57Z",
@@ -29,5 +29,11 @@
       "decision": "Reworded the 'several hundred thousand carts' claim as a linear extrapolation from the 100,000-cart measurement and noted the failed 500,000 run, without re-measuring. Item 3 (audit-retention test reference) is a note for the future task real-audit-log-retention: recorded in ARCHITECTURE.md 4.3a only, its checklist left unticked, and that task's file not edited.",
       "rationale": "Host load is very high and a 500,000-row run already failed, so a new measurement would not be reliable; rewording is honest. Editing another task's file is forbidden, and item 3 can only be met when that task implements the delete."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-shopping-cart-expiry-retention-followups-followups",
+    "pr_number": 1377,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1377",
+    "pushed_at": "2027-01-02T08:45:11Z"
+  }
 }
