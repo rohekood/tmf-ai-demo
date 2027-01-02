@@ -9,11 +9,11 @@
   ],
   "checklist": [
     {
-      "step": "MOVED to amqp-broker-readiness-rollout (its first checklist item, which owns the decision record): The decision to keep per-package awaitBroker copies cites amqp-broker-readiness-rollout as already using the per-service copy, but that task is still open and its first checklist item (decide per-service copy vs shared pkg/ helper) is undecided. When that decision lands, confirm it is per-service copy; if it chooses a shared pkg/ helper, revisit the three qualification copies.",
+      "step": "MOVED to amqp-broker-readiness-rollout-decision-handoff: The decision to keep per-package awaitBroker copies cites amqp-broker-readiness-rollout as already using the per-service copy, but that task is still open and its first checklist item (decide per-service copy vs shared pkg/ helper) is undecided. When that decision lands, confirm it is per-service copy; if it chooses a shared pkg/ helper, revisit the three qualification copies.",
       "done": false
     },
     {
-      "step": "MOVED to amqp-broker-readiness-rollout (its first checklist item, which owns the decision record): Rollout owner's decision on per-service copy versus shared pkg/ helper is recorded (by the rollout task's own PR or owner) and this proposal is referenced from it.",
+      "step": "MOVED to amqp-broker-readiness-rollout-decision-handoff: Rollout owner's decision on per-service copy versus shared pkg/ helper is recorded (by the rollout task's own PR or owner) and this proposal is referenced from it.",
       "done": false
     },
     {
@@ -27,13 +27,37 @@
       "recorded_by": "task-worker",
       "decision": "Confirm per-service copies of awaitBroker (no shared pkg/ helper); services/qualification keeps its three per-package copies (cmd/server, cmd/mock-gis, internal/infrastructure/amqpconn) unchanged. No code change.",
       "rationale": "TMF has no bearing on test helpers, so this is an engineering call. A pkg/ helper would need its own non-parallel PR in a shared area (pkg/ is in flight) and couple 27 services to one change; the rollout names services/qualification as its reference implementation, itself a per-service copy; an internal/testutil package would ship test code in a production module under the 100% coverage gate; the helper is about 10 lines (poll amqp.Dial). Rejected: shared pkg/rabbitmq helper (the existing pkg/rabbitmq/rabbittest is a candidate home but adds a cross-service dependency and a shared-area PR for 10 lines). The rollout task's own decision record and checklist item are not edited here (another task's checklist); items 1 and 2 are handed off to it as MOVED and stay unticked."
+    },
+    {
+      "timestamp": "2027-01-02T00:00:17Z",
+      "recorded_by": "pr-reviewer",
+      "decision": "Checklist items 1 and 2 are handed off to the new task amqp-broker-readiness-rollout-decision-handoff, which carries them verbatim and unticked; the 'MOVED to' prefix now follows the exact convention.",
+      "rationale": "Review of PR #1261: the first version prefixed the items with a parenthetical naming amqp-broker-readiness-rollout, but that task was not given the items (another task's checklist must not be edited) and its first item is a 'decide' item, not a verbatim carry. A new task on this board is the standard hand-off."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/amqp-broker-readiness-rollout-helper-proposal",
     "pr_number": 1261,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1261",
     "pushed_at": "2027-01-01T23:59:31Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T00:00:17Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1261",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Items 1 and 2 were handed off to amqp-broker-readiness-rollout, but nothing was added there and the rollout's first item is a decide item, not a verbatim copy of either. The hand-off is not carried. Fixed by creating a new task that carries both verbatim and unticked.",
+        "file": "task/amqp-broker-readiness-rollout-helper-proposal.json",
+        "line": 14
+      },
+      {
+        "summary": "The 'MOVED to' prefix had a parenthetical ('MOVED to amqp-broker-readiness-rollout (its first checklist item, ...): ') and did not keep the original text as required: the convention is exactly 'MOVED to <task-id>: <original>'. Restored.",
+        "file": "task/amqp-broker-readiness-rollout-helper-proposal.json",
+        "line": 15
+      }
+    ],
+    "notes": "Decision itself is sound: three awaitBroker copies exist in services/qualification, pkg/rabbitmq exists but is a shared area, 28 services import the rabbitmq testcontainers module, and ~10 lines per copy does not justify a shared-area PR. Board validator passes. JSON-only change, so no code checks apply; the only remaining work is the hand-off fix now in this commit. Re-review after push."
   }
 }
