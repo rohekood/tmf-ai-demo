@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T04:59:00Z",
@@ -29,5 +29,11 @@
       "decision": "The kit config for the index and function migrations is the service's existing config with PseudonymiseActor true (as migration 18), so five indexes are rendered (customer_id and id on original_data and new_data, plus user_name) as migrations 19 to 23, and 24 re-renders the function with IndexedLookup.",
       "rationale": "Migration 18 already renders with PseudonymiseActor, and the function's candidate filter includes a.user_name, so the user_name index is needed for it to be index-driven. Rejected: rendering without PseudonymiseActor, which would leave the user_name branch scanning and would not equal the current function's semantics."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-audit-redact-index-customer-management",
+    "pr_number": 1314,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1314",
+    "pushed_at": "2027-01-02T05:09:03Z"
+  }
 }
