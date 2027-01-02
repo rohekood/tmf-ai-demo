@@ -75,5 +75,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1. Guard now accepts '-- LOSSY:' as the first line that is neither blank nor a single-line 'SET LOCAL ...;'. Own bypass attempts all rejected: DDL before marker, marker after another comment, marker on the same line as SET LOCAL, SET LOCAL without semicolon, multi-line SET, SET LOCAL a; DROP TABLE on one line, empty marker reason. CRLF accepted. Self-tests pass (14 cases); real tree OK (267 down files). Removed baseline entry billing-invoicing 000012 is compliant (SET LOCAL line 1, '-- LOSSY:' line 2, DROP TABLE) and the guard reports no stale entry. MIGRATIONS.md s.4 wording matches the script. ci-plan and ci-summary self-tests, citation guard (248), shellcheck 0.12.0 on changed scripts pass. service-activation tests -race -p 1 pass, coverage gate 100%, golangci-lint 0 issues, vet and gofmt clean. GitHub CI beyond CodeQL had not started; local gates run instead. Non-blocking finding (multi-line DROP TABLE not detected as lossy) tracked in gap-025-service-ordering-activation-followups-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T04:38:08Z",
+    "verdict": "merge",
+    "notes": "Re-ran check-migration-lossy-marker.sh (OK, 267 down files) and its self-test (all pass); own bypasses: SET LOCAL then DROP TABLE and marker on SET LOCAL line both rejected (multi-line DROP TABLE still passes, already tracked as follow-up). ci-plan.test.sh, ci-summary.test.sh, check-external-doc-citations.sh (248) pass. service-activation tests -race -p 1 -count=1 pass, coverage gate 100%, golangci-lint 0 issues, service-ordering publisher tests pass. Skimmed diff; board validator clean."
   }
 }
