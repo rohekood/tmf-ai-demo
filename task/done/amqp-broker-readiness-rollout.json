@@ -177,5 +177,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Wiring checked in bff, pocv, billing-invoicing, party-management, shopping-cart: poll runs right after AmqpURL, before the URL is cached or dialled. Mutation (disable deadline in billing-invoicing awaitBroker) made the timeout test hang instead of pass. Tests -race -p 1 -count=1 green for billing-invoicing/cmd/server, self-service/bff, shopping-cart; coverage gate 100% + golangci-lint 0 issues for party-management, billing-invoicing, pocv; bff/shopping-cart lint clean; check-modules-standalone passes. No changes under the 5 untagged services (nor promotion/service-catalog) and no go.mod/go.sum/go.work.sum changes. MOVED items and the new untagged task are verbatim and unticked. PR CI Go jobs had not started (only CodeQL/mock build jobs pending) at review time; accepted on the reviewer's own local runs."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T03:04:46Z",
+    "verdict": "merge",
+    "notes": "Re-ran rating (all packages, -race -p 1 -count=1, 100% coverage gate, golangci-lint 0 issues) and appointment (cmd/server race tests, 100% gate, lint clean) with TESTCONTAINERS_HOST_OVERRIDE. Read wiring in agreement, appointment, rating, service-ordering: awaitBroker after tcrabbit.Run, failure reported as broker-not-ready. Mutation: disabling the deadline in rating awaitBroker hangs TestAwaitBroker_TimesOutWhenUnreachable (caught), reverted. Only _test.go plus task JSON changed; no go.mod/go.sum/go.work.sum changes; none of the 5 untagged services touched. MOVED items to -untagged and -followups are verbatim and unticked in the targets. Board validator clean."
   }
 }
