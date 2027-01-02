@@ -46,5 +46,11 @@
       "rationale": "Item 3 says that task's owner must rewrite its step 'as part of that task or by its own task'. The owner of that task is not this worker; a separate task makes the work visible and keeps the PR from touching a foreign checklist. Whether to anonymise the key or delete rows under the ledger's legal retention is a legal-retention call: the new task records it first from TMF/docs and raises a question only if neither settles it."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-invoicing-api-auth-followups-followups",
+    "pr_number": 1277,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1277",
+    "pushed_at": "2027-01-02T00:42:58Z"
+  }
 }
