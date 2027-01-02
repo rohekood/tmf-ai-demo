@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from resource-allocation-concurrent-allocate-deadlock review",
   "description": "Non-blocking findings from the review of PR #1109 (https://github.com/rohekood/tmf-ai-demo/pull/1109), task resource-allocation-concurrent-allocate-deadlock.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/resource-allocation",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T05:07:20Z",
@@ -31,5 +30,12 @@
     "pr_number": 1313,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1313",
     "pushed_at": "2027-01-02T05:07:38Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T05:15:14Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1313",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full resource-allocation package passes with -race -p 1 -count=1; new test passes -count=10; mutation (pre-wait ROLLBACK TO SAVEPOINT removed) fails it; coverage gate 100%; golangci-lint, vet, gofmt, check-modules-standalone clean. No visible surface. Non-blocking: see followups task."
   }
 }
