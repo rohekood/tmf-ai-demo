@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-customer-engagement-points-followups-followups-followups review",
   "description": "Non-blocking findings from the review of gap-025-customer-engagement-points-followups-followups-followups (PR #1247).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/customer-engagement",
   "depends_on": [
@@ -15,11 +15,17 @@
   ],
   "questions": [],
   "decisions": [],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-customer-engagement-points-followups-followups-followups-followups",
     "pr_number": 1302,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1302",
     "pushed_at": "2027-01-02T03:53:54Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T03:54:27Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1302",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs-only. README signature and behaviour match pkg/rabbitmq/consumer.go EffectiveRetryPolicy (defaults DefaultMaxRetries/DefaultRetryBackoff, overridden by WithMaxRetries/WithRetryBackoff; returns RetryPolicy{MaxRetries,Backoff}). Placed directly after the options list in the Consumer section, matching the checklist request. Board validator clean."
   }
 }
