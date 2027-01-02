@@ -1,0 +1,30 @@
+{
+  "title": "Service Ordering answers a product order cancel it cannot honour",
+  "description": "Residual race of gap-025-product-order-cancel-followups (item 1): a cancel accepted by Order Management while the service order is already completed or failed leaves the product order cancelled, the service order final and the pools allocated; the only trace is a Warn log in Service Ordering.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/service-ordering, services/order-management",
+  "depends_on": [
+    "gap-025-product-order-cancel"
+  ],
+  "checklist": [
+    {
+      "step": "Service Ordering publishes a fact (for example evt.service.order.cancel.refused {orderId, serviceOrderId, customerId, state}) in the same transaction that finds the final order, through its outbox",
+      "done": false
+    },
+    {
+      "step": "Order Management records it on the product order (needs-reconciliation flag shown by the REST read) and an operator can list such orders; a redelivery changes nothing",
+      "done": false
+    },
+    {
+      "step": "An integration test of the interleaving (cancel accepted while the recorded fulfilment lags, service order completes first) and a compose smoke; docs in order-management s.1.5 and service-ordering s.9 updated; full tests and the 100% coverage gate",
+      "done": false
+    },
+    {
+      "step": "Residual race is real and wide enough to hit in a compose smoke, and its trace is only an Info log: with resource allocation auto-completing, a cancel sent right after the service order showed inProgress (Order Management's recorded fulfilment still inProgress, because the evt.service.order.state.changed outbox lags about 1 s) ended with the product order cancelled, the service order completed and the three pools still allocated (RS_ONT/RS_PORT/RS_VLAN stayed at 1); the only trace is Service Ordering's Info 'product order cancelled, its service order is final and stays'. Make it findable and closable: (rework 1 already logs it at Warn with orderId, serviceOrderId and state, no customerId) add customerId to that log if wanted, add a metric or an event (or have Service Ordering answer the cancel back so Order Management records the product order's cancel as refused/needs-reconciliation), and add a smoke or integration test of the interleaving; keep the documented limit (order-management s.1.5, service-ordering s.9) in step",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

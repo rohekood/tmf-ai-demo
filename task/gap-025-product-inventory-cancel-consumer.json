@@ -1,0 +1,26 @@
+{
+  "title": "Product Inventory ends the products of a cancelled product order",
+  "description": "Decision of gap-025-product-order-cancel-followups (TMF622 cancelProductOrder, TMF637 product lifecycle): a cancelled order's product instances must not stay active. Evidence: services/product-inventory has no consumer of evt.order.management.cancelled.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/product-inventory, scripts/rabbitmq/definitions.json",
+  "depends_on": [
+    "gap-025-product-order-cancel"
+  ],
+  "checklist": [
+    {
+      "step": "Consume evt.order.management.cancelled (result cancelled or already_cancelled) on a new queue with a dead-letter exchange/queue; the consumer is gated off by default (queue-name env unset) until the gitops topology has it; definitions.json and topology_test pin it",
+      "done": false
+    },
+    {
+      "step": "Set every instance of the order to terminated (or the TMF637 cancelled status if the migration adds it), once, under the row lock, audited, the first date standing; an order with no instances (not completed, or already ended) is a no-op; a redelivery changes nothing",
+      "done": false
+    },
+    {
+      "step": "Document it in services/product-inventory/docs/ARCHITECTURE.md (replace the s.4 limitation) and order-management s.1.5; full tests and the 100% coverage gate",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

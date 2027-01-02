@@ -288,9 +288,14 @@ quicker than Service Ordering's create of the service order is not lost (Service
 
 **Known limitations (follow-up: `gap-025-product-order-cancel-followups`).** A cancel changes the order, queues the event and, through
 Service Ordering, cancels the service order and releases its resources, and nothing else:
-* it does not deactivate the product inventory instances of the order;
-* it does not reverse rating charges (Customer Engagement reverses the loyalty points: `evt.order.management.cancelled` takes back what of the order's points is still unspent);
-* it does not close assurance tickets;
+* it does not deactivate the product inventory instances of the order: Product Inventory has no consumer of `evt.order.management.cancelled`,
+  so the instances created from `evt.order.management.completed` stay `active` (decision: it will terminate them on the event, see
+  `services/product-inventory/docs/ARCHITECTURE.md` s.4; refusing the cancel once instances exist is rejected, because the saga's own
+  order `completed` event always creates them and the cancel would then never be possible; task `gap-025-product-inventory-cancel-consumer`);
+* it does not reverse rating charges (Rating rates on `evt.order.management.completed` and has no cancel consumer, so a cancelled order stays
+  charged: `services/rating/docs/ARCHITECTURE.md` s.6, task `gap-025-rating-reverse-on-cancel`). Customer Engagement reverses the loyalty points
+  (`evt.order.management.cancelled` takes back what of the order's points is still unspent) and Assurance ends the order's SLA clock as `cancelled`
+  (its ARCHITECTURE.md), so neither keeps the order's effects; a support ticket already open for the order stays open until an operator closes it;
 * it does not charge a cancellation fee (the payment itself is refunded by Account Payment, which consumes the event);
 * a product order cancelled while its service order is already completed or failed leaves the service order as it is. **How an
   operator finds that case:** Service Ordering logs at Warn the message `product order cancelled but its service order is final and stays` with the fields `orderId` (the product order),
@@ -298,7 +303,8 @@ Service Ordering, cancels the service order and releases its resources, and noth
   order's services on the cancel event (`services/service-inventory/docs/ARCHITECTURE.md` s.1) but the
   resources stay allocated (Resource Inventory `reserved`/`installed`/`inService`, as Service Ordering sends no
   `cmd.resource.order.cancel` for a completed service order): services `terminated` with their resources still in use, until an
-  operator retires them; the fix is the race item of `gap-025-product-order-cancel-followups`;
+  operator retires them. The trace is that Warn log and nothing else: Service Ordering does not answer the cancel back, so this service
+  records the cancel as done (task `gap-025-product-order-cancel-refused-answer` makes the refusal a fact Order Management records);
 * a cancelled product order keeps its technician appointment until an operator cancels it (follow-up: `gap-025-appointment-order-integration-followups`).
 
 **Authentication (decision).** Like the rest of the service the API validates no token: it must stay reachable only inside the

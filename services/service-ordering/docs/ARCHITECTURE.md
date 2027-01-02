@@ -463,9 +463,15 @@ service has decomposed. Order Management refuses that cancel once the recorded f
 the final-order rule above only decides the narrow race between the two. In that race the services of the completed service order exist: Service Inventory consumes the same event on its own queue and terminates them (`services/service-inventory/docs/ARCHITECTURE.md` s.1); their resources are not released (follow-up).
 
 **Finding a cancelled product order whose service order is final.** `CancelForProductOrder` logs it at **Warn** with the
-message `product order cancelled but its service order is final and stays` and the fields `orderId` (the product order's id, the service order's `externalId`), `serviceOrderId` and `state`
+message `product order cancelled but its service order is final and stays` and the fields `orderId` (the product order's id, the service order's `externalId`), `serviceOrderId`, `customerId` and `state`
 (`completed` or `failed`). An operator searches the logs for that message; the two orders then disagree and are reconciled by hand
-(the follow-ups are `gap-025-product-order-cancel-followups`; the limits of the cancel are in order-management s.1.5).
+(the limits of the cancel are in order-management s.1.5; making the refusal an event Order Management records is
+`gap-025-product-order-cancel-refused-answer`). The log carries the customer so the operator can tell whose order it is without a lookup. The final
+order is read once, under the lock `Transition` takes: `Transition` returns it together with `ErrInvalidTransition`, so a database
+hiccup cannot fail (and dead-letter) a cancel that needs nothing more.
+The race that produces the log is real and wide: with resource allocation auto-completing, a cancel sent right after the service order showed
+`inProgress` (Order Management's recorded fulfilment lags about 1 s, the `evt.service.order.state.changed` outbox) ends with the product order cancelled, the
+service order `completed` and the pools still allocated.
 
 **A cancel that overtakes the create is not lost (decision, `gap-025-product-order-cancel`).** A product order
 is cancelled after `evt.order.management.completed`, but its service order is only created later, by
@@ -474,7 +480,13 @@ sits in the queue). The cancel then finds no service order and used to be droppe
 fulfil an order whose product order was cancelled. Now:
 * `CancelForProductOrder` takes the transaction's advisory lock on the external id
   (`pg_advisory_xact_lock`), finds no order and **records the external id** in `cancelled_product_orders`
-  (migration 6, audited, only ever added to), in the same transaction;
+  (migration 6, audited, only ever added to), in the same transaction. **Growth bound (decision, `gap-025-product-order-cancel-followups`):**
+  a row is written for every cancel that finds no service order, including each POCV compensation cancel of a saga that timed out (its
+  order was never decomposed); rows are never pruned. A recorded id is an order UUID, so it can never block a legitimately new order, and a
+  row is ~100 bytes: one per timed-out saga bounds the table by the saga timeout rate (millions of rows take tens of MB). Pruning is
+  therefore not built: a row older than the longest plausible create delay (the decomposition's retries, days at most) is dead weight, and an operator
+  may delete such rows by hand: `DELETE FROM cancelled_product_orders WHERE cancelled_at < now() - interval '30 days'` (the audit trigger records it).
+  A worker with a configured retention is built when the table is measurable as a problem (`real-data-retention-policy` is the place for it);
 * `CreateOrder` takes the same lock first, stores the order (acknowledged and announced, as ever) and, when the
   external id is recorded, **cancels it at once**: no resource order is requested, so there is nothing to release, and it is announced
   `cancelled` (previous state `acknowledged`, reason "the product order was cancelled"). Order Management records the

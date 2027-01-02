@@ -194,6 +194,11 @@ row; the order consumer's writes keep their own audit user (`system.rating`), th
   than rated without VAT.
 * No billing period or proration: a recurring charge is "one period of the item"; periods belong to
   invoicing.
+* **A cancelled order stays charged (`gap-025-product-order-cancel-followups`).** Rating rates on `evt.order.management.completed` and
+  does not consume `evt.order.management.cancelled` (TMF622 `cancelProductOrder`, Order Management s.1.5), so the charges of an order that is
+  then cancelled are kept and invoicing bills them. Decision: the cancel event will reverse the order's charges (a reversing record per charge,
+  idempotent per order, never a delete, so the history and invoicing's credit note stay consistent); until then an operator corrects the bill
+  by a credit note (billing-invoicing). Task `gap-025-rating-reverse-on-cancel`.
 
 ## 7. Usage rating (TMF635, `gap-025-rating-usage`)
 **Decisions.**

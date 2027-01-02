@@ -3,6 +3,7 @@ package usecase
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -169,6 +170,11 @@ func (s *Service) Transition(ctx context.Context, r domain.TransitionRequest) (d
 		return nil
 	})
 	if err != nil {
+		if errors.Is(err, domain.ErrInvalidTransition) {
+			// The order as read under the lock: a caller that treats the refusal as a fact (the product
+			// order cancel of a final order) logs it without a second read.
+			return order, err
+		}
 		return domain.Order{}, err
 	}
 	if changed {
