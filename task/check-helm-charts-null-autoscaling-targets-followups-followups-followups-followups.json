@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from check-helm-charts-null-autoscaling-targets-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #1270 (task check-helm-charts-null-autoscaling-targets-followups-followups-followups).",
-  "status": "open",
+  "status": "inprogress",
   "area": "scripts/check-helm-charts.sh, releases/",
   "depends_on": [
     "check-helm-charts-null-autoscaling-targets-followups-followups-followups"
@@ -9,7 +9,8 @@
   "checklist": [
     {
       "step": "check-helm-charts.sh: the has_guard self-test case 'real guard after a trim-marker comment' has only one comment, so it passes even if the regex turns greedy (.* instead of .*?), which would swallow a real guard sitting between two comments. Change the case to put the real guard between two {{- /* */ -}} comments",
-      "done": false
+      "done": true
     }
-  ]
+  ],
+  "stage": "in_review"
 }

@@ -146,8 +146,9 @@ printf '%s\n' '{{- /* fail "autoscaling.enabled needs x" */ -}}' >"$tmp/guard.tr
 has_guard "$tmp/guard.trim.yaml" && fail "has_guard accepts a guard commented out with trim markers"
 printf '%s\n' '{{/*' '  fail "autoscaling.enabled needs x"' '*/}}' >"$tmp/guard.multiline.yaml"
 has_guard "$tmp/guard.multiline.yaml" && fail "has_guard accepts a guard inside a multi-line comment"
-printf '%s\n' '{{- /* note */ -}}' '{{- fail "autoscaling.enabled needs x" }}' >"$tmp/guard.after.yaml"
-has_guard "$tmp/guard.after.yaml" || fail "has_guard rejects a real guard that follows a trim-marker comment"
+# The real guard sits between two trim-marker comments: a greedy .* would swallow it.
+printf '%s\n' '{{- /* first */ -}}' '{{- fail "autoscaling.enabled needs x" }}' '{{- /* second */ -}}' >"$tmp/guard.after.yaml"
+has_guard "$tmp/guard.after.yaml" || fail "has_guard rejects a real guard between two trim-marker comments"
 
 mocks=" mock-billing mock-gis "
 # Charts with no HPA: the mocks must stay one consumer.
