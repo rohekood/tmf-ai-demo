@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-rating-quote-order-tax-rate review",
   "description": "Non-blocking findings from the review of PR #780 (https://github.com/rohekood/tmf-ai-demo/pull/780), parent task gap-025-rating-quote-order-tax-rate.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/quote, services/pocv, services/rating",
   "depends_on": [
@@ -28,11 +28,17 @@
       "rationale": "scripts/, pkg/ and charts are out of scope for this task; the endpoint is additive and off for everyone without the scope."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-rating-quote-order-tax-rate-followups",
     "pr_number": 1370,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1370",
     "pushed_at": "2027-01-02T08:07:57Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T08:12:47Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1370",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage gate 100% for services/rating, go test -race -p 1 ./... green, golangci-lint 0 issues, gofmt/vet clean. Mutation (removing the 'taxRate already there' refusal) fails TestWithTaxRates_Refuses. Scope enforced before any work (403 for read, usage and customer tokens; tests); audit subject is the operator's token subject; rates validated 0..1, unknown keys and existing rates refused; idempotent through ON CONFLICT (concurrent redelivery repo test). Endpoint is usable only once order:rate is granted in the issuer (same as usage:write); accepted as honest because it is additive, documented and tracked. Non-blocking findings are in gap-025-rating-quote-order-tax-rate-followups-followups."
   }
 }

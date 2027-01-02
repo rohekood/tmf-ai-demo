@@ -1,0 +1,34 @@
+{
+  "title": "Follow-ups from gap-025-rating-quote-order-tax-rate-followups review",
+  "description": "Non-blocking findings from the review of PR #1370 (https://github.com/rohekood/tmf-ai-demo/pull/1370), parent task gap-025-rating-quote-order-tax-rate-followups.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/rating",
+  "depends_on": [
+    "gap-025-rating-quote-order-tax-rate-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Cross-check the operator's body against the stored order: POST orderRating trusts orderId, customerId and every price (unitPrice, quantity) in the body, so an order:rate holder can mint charges for any customer and amount. Read the order from Order Management (TMF622 GET productOrder/{id}) and refuse a customerId or price that differs, or accept only orderId + taxRates and take the items from the stored order",
+      "done": false
+    },
+    {
+      "step": "Grant the order:rate scope to operators in the token issuer as its own checklist item (today only mentioned inside the description and a combined item of gap-025-rating-order-tax-rate-from-pricing); until it is granted the endpoint answers 403 to everyone, so the parent item is built but not usable in deployment",
+      "done": false
+    },
+    {
+      "step": "services/rating/docs/ARCHITECTURE.md states 'The order:rate scope is granted to operators in the token issuer' as fact, but the task decision says it is not yet: reword to 'must be granted' until the grant is done",
+      "done": false
+    },
+    {
+      "step": "Document in services/rating/docs/ARCHITECTURE.md that POST /tmf-api/rating/v1/orderRating is a custom operator endpoint outside the TM Forum API set (no TMF operation rates an order by hand), so its path is not a TMF conformity claim",
+      "done": false
+    },
+    {
+      "step": "Add a services/rating/cmd/server integration test for orderRating against a real database like usage_test.go: the audit user is the operator's subject in the audit row, and the operator call racing the consumer for one order stores each charge once (today only fake-repository tests cover the endpoint; the DB-level ON CONFLICT race is covered by TestCreateCharges_ConcurrentRedeliveriesInsertOnce)",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
