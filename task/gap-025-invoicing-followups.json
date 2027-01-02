@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-invoicing review",
   "description": "Non-blocking findings from the review of PR #776 (https://github.com/rohekood/tmf-ai-demo/pull/776), parent task gap-025-invoicing.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/billing-invoicing, services/rating",
   "depends_on": [
@@ -81,5 +81,12 @@
       "decision": "Item 7: the TMF678 extensions (paidAtCheckoutAmount on CustomerBill and AppliedCustomerBillingRate, plus the other additions) are listed in the service's API section (ARCHITECTURE.md section 5, 'Extensions to TMF678').",
       "rationale": "The service's API table was chosen over docs/interfaces JSON to avoid editing shared interface files. Payloads carry no @schemaLocation (checked: none in the service), so the note says they are plain additional properties clients may ignore."
     }
-  ]
+  ],
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-invoicing-followups",
+    "pr_number": 1348,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1348",
+    "pushed_at": "2027-01-02T06:50:00Z"
+  }
 }
