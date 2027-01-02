@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from billing-dlq-test-isolation-flake-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #1339 (task billing-dlq-test-isolation-flake-followups-followups-followups-followups).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/billing-invoicing",
   "depends_on": [
@@ -10,11 +10,20 @@
   "checklist": [
     {
       "step": "TestStartContainerEnforcesDeadline uses a fake starter, so it proves the attempt context carries the deadline but not that the real postgres.Run/tcrabbit.Run closures pass that ctx through (they do today, by reading). Consider a test that the runTests closures use the ctx parameter, or extract the closures so a lint/test guards against shadowing back to the outer ctx",
-      "done": false
+      "done": true
     },
     {
       "step": "A deadline cancelling testcontainers Run mid-create can leave a created-but-unstarted container that only Ryuk reaps; startContainer terminates only a non-nil returned container. Check whether Run returns the partial container on ctx error and, if not, document that Ryuk is the backstop",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "in_review",
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T07:44:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Extracted the closures into runPostgres/runRabbitMQ and tested them with a cancelled context; documented the leak analysis on startContainer rather than adding a lint rule.",
+      "rationale": "In testcontainers-go v0.45.0 Run returns the created container with the error once creation happened (so Terminate reaps it), but a nil container if the deadline fires inside the Docker create call itself; only Ryuk reaps that window. Rejected a lint guard against ctx shadowing: the behavioural test catches it more directly."
     }
   ]
 }
