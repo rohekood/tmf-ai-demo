@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from billing-dlq-test-isolation-flake-followups-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #1364 (task billing-dlq-test-isolation-flake-followups-followups-followups-followups-followups).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/billing-invoicing",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "The Ryuk-is-the-backstop claim for a nil container after a deadline inside Docker create is from source reading only. Add a guard (e.g. a test or CI check) that TESTCONTAINERS_RYUK_DISABLED is unset for billing-invoicing cmd/server tests, since the doc comment makes that a requirement",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "in_review",
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T09:44:14Z",
+      "recorded_by": "task-worker",
+      "decision": "Guard lives in TestMain (new ryuk_guard_test.go plus a call in main_test.go): the package exits 1 with a clear message when TESTCONTAINERS_RYUK_DISABLED parses as true or is not a boolean.",
+      "rationale": "A TestMain failure covers every test in the package at once and cannot be skipped; per-test t.Fatal would leave the container setup running first. A CI-only check was rejected because the leak happens on developer hosts too. The devcontainer sets it to false and .github has no mention, so neither breaks; /etc/environment on this host sets true, so runs there must override it."
     }
   ]
 }
