@@ -32,8 +32,8 @@ the repository and never anywhere else. `worktreeDir` in `.claude/harness.json` 
 
 - Checks every change must pass, coverage and the smoke run: `.claude/harness.json` (run them with
   the `harness:run-checks` skill). Go commands run per module: `go list -m -f '{{.Dir}}'`.
-- `go.work.sum` is committed and maintained (a deliberate exception to "never commit workspace
-  files": it went stale after #206 and every workspace run dirtied it). `scripts/check-go-work-sum.sh`
+- `go.work.sum` is committed and maintained (it went stale after #206 and every workspace run
+  dirtied it). `scripts/check-go-work-sum.sh`
   (CI: "Go modules build standalone") fails a PR whose dependency change leaves it stale. The author
   of that PR refreshes it in the same PR: `go vet ./...` in every module, then commit the result.
   Any other change to it (churn from a local run) is reverted, not committed.
