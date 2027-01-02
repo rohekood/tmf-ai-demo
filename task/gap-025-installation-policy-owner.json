@@ -9,6 +9,10 @@
   ],
   "checklist": [
     {
+      "step": "Decide and record with the owner which orders need an installation (a catalog attribute on the offering or service specification, versus every order of a technology) and what happens to a customer who does not book (a reminder, a timeout, an automatic booking); raise a question if the docs cannot settle it",
+      "done": false
+    },
+    {
       "step": "Owner confirms or changes the waiting time (default 30 days) and what the timeout does (fail the service order and raise fallout, as now, versus cancel the product order and refund, versus keep waiting and only alert an operator)",
       "done": false
     },

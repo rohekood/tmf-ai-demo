@@ -9,7 +9,11 @@
   ],
   "checklist": [
     {
-      "step": "Decide and record with the owner which orders need an installation (a catalog attribute on the offering or service specification, versus every order of a technology) and what happens to a customer who does not book (a reminder, a timeout, an automatic booking); raise a question if the docs cannot settle it (decided from TMF intent: a service specification characteristic; the unsettled business policy for a customer who does not book is the question of gap-025-installation-policy-owner, a default timeout ships meanwhile)",
+      "step": "MOVED to gap-025-installation-policy-owner: Decide and record with the owner which orders need an installation (a catalog attribute on the offering or service specification, versus every order of a technology) and what happens to a customer who does not book (a reminder, a timeout, an automatic booking); raise a question if the docs cannot settle it",
+      "done": true
+    },
+    {
+      "step": "Delivered here from the item above: which orders need an installation is decided from TMF intent (a service specification characteristic InstallationRequired, TMF633 serviceSpecCharacteristic), recorded in the decisions of this task; a default timeout (SERVICE_ORDERING_INSTALLATION_TIMEOUT, 720h) ships meanwhile",
       "done": true
     },
     {
@@ -21,7 +25,11 @@
       "done": true
     },
     {
-      "step": "Check the consumers of evt.service.order.state.changed (order-management, service-inventory, assurance) against the later completion; update docs, docs/ANALYSIS.md and the compose env (the compose smoke itself MOVED to gap-025-installation-required-decomposition: the gate can only be exercised end to end once decomposition sets the characteristic); 100% coverage; harness:run-checks passes",
+      "step": "MOVED to gap-025-installation-required-decomposition: Check the consumers of evt.service.order.state.changed (order-management, service-inventory, assurance) against the later completion; update docs, docs/ANALYSIS.md and the compose smoke; 100% coverage; harness:run-checks passes",
+      "done": true
+    },
+    {
+      "step": "Delivered here from the item above: consumers of evt.service.order.state.changed checked against the later completion; services/service-ordering/docs/ARCHITECTURE.md (Installation gate), services/order-management/docs/ARCHITECTURE.md and docs/ANALYSIS.md updated; docker-compose.yml sets the queue and timeout env; harness:run-checks passes (coverage is recorded by CI's Go (service-ordering) job); the compose smoke itself is not delivered here",
       "done": true
     }
   ],
@@ -62,6 +70,12 @@
       "recorded_by": "task-worker",
       "decision": "The compose smoke was not run here; docker-compose.yml sets the queue and timeout env and the recipe is in the Installation gate section of services/service-ordering/docs/ARCHITECTURE.md. Its end-to-end run MOVED to gap-025-installation-required-decomposition.",
       "rationale": "The host is heavily loaded and, more to the point, no order carries InstallationRequired until decomposition sets it, so the compose stack could only be driven by hand-made commands. The real-broker tests (TestRun_RecordsTheInstallationVisitOfAProductOrder, topology) and the PostgreSQL race tests cover the wiring."
+    },
+    {
+      "timestamp": "2027-01-02T00:20:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Checklist corrected per board rules: the original text of the owner-policy step and the consumers/compose-smoke step is restored verbatim as the body of 'MOVED to <task-id>: <original>' hand-offs (ticked as hand-offs), and what was actually delivered here is recorded as separate ticked items. The target tasks gap-025-installation-policy-owner and gap-025-installation-required-decomposition carry the original texts verbatim, unticked.",
+      "rationale": "The earlier PR reworded two existing items, which the rules forbid. Rejected: keeping the originals verbatim and unticked here (the task could then never close although the remaining work lives elsewhere). The whole original consumers/docs/coverage item moved, so the target carries it unticked; the delivered parts are itemised here and the target's owner can tick it once the smoke runs."
     },
     {
       "timestamp": "2027-01-02T01:54:08Z",

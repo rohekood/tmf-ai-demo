@@ -9,6 +9,10 @@
   ],
   "checklist": [
     {
+      "step": "Check the consumers of evt.service.order.state.changed (order-management, service-inventory, assurance) against the later completion; update docs, docs/ANALYSIS.md and the compose smoke; 100% coverage; harness:run-checks passes",
+      "done": false
+    },
+    {
       "step": "Order Decomposition: when the service specification of an add item declares a characteristic named InstallationRequired (the replica's ServiceSpec.Characteristics), the service order item carries serviceCharacteristic {name: InstallationRequired, value: true}; a specification that does not declare it gets none (like the matrix characteristics); unit tests and 100% coverage",
       "done": false
     },
