@@ -1,0 +1,29 @@
+{
+  "title": "pkg/erasure ledger migration template sets lock_timeout in up and down; fix appointment 000007 down",
+  "description": "Split from real-gdpr-erasure-rating. MIGRATIONS.md s.3 and s.5 item 5 require SET LOCAL lock_timeout = '5s'; at the top of every migration file that touches a table. The pkg/erasure ledger template (erasure.LedgerMigration) emits neither in its up nor its down, so each service that renders it must add the line by hand (rating 000005 and appointment 000007 up did; rating's test pins 'lock_timeout line + template'). Make the template emit the line in both up and down so every service inherits it, and re-render. appointment's 000007 down lacks the lock_timeout and must get it (keep any -- LOSSY: line first). Rating's migration test then drops its prefix and asserts plain equality with the template.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "pkg/erasure",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "real-gdpr-erasure-rating"
+  ],
+  "checklist": [
+    {
+      "step": "erasure.LedgerMigration emits SET LOCAL lock_timeout = '5s'; in the up and the down SQL, with a kit test asserting both",
+      "done": false
+    },
+    {
+      "step": "Every service that rendered the ledger template is re-rendered or checked (migration files and their byte-equality tests); a new migration is added only where a shipped file would have to change, otherwise the committed file is edited per MIGRATIONS.md",
+      "done": false
+    },
+    {
+      "step": "appointment's 000007 down file sets lock_timeout (LOSSY line, if present, stays first) and its erase_test asserts it as it does for the up",
+      "done": false
+    },
+    {
+      "step": "rating's TestErasureMigrations_AreTheKitsTemplatesRendered asserts plain equality with the template again; failing tests first; 100% statement coverage on touched Go files; harness:run-checks passes",
+      "done": false
+    }
+  ]
+}

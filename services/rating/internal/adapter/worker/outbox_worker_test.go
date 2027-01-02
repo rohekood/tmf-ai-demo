@@ -15,6 +15,7 @@ import (
 	gormPostgres "gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
+	"tmf/pkg/erasure"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/rating/internal/adapter/repository"
 	"tmf/services/rating/internal/adapter/worker"
@@ -129,6 +130,29 @@ func TestProcessBatch_PublishesToTheExchangeWithUserAndCorrelationHeaders(t *tes
 	stored := load(t, db, e.ID)
 	assert.Equal(t, repository.StatusPublished, stored.Status)
 	assert.NotNil(t, stored.ProcessedAt)
+}
+
+// The confirmation of an erase goes to privacy.events (docs/interfaces/customer-erasure.json), where
+// Customer Management's completion ledger listens; every other event goes to the service's exchange.
+func TestProcessBatch_TheErasureConfirmationGoesToThePrivacyExchange(t *testing.T) {
+	w, pub, db := newWorker(t)
+	conf := add(t, db, erasure.ConfirmationRoutingKey, repository.StatusPending, "")
+	charge := add(t, db, "evt.billing.charge.created", repository.StatusPending, "")
+
+	w.ProcessBatch(context.Background())
+
+	require.Equal(t, 2, pub.count())
+	exchanges := map[string]string{}
+	for _, c := range pub.calls {
+		exchanges[c.Key] = c.Exchange
+	}
+	assert.Equal(t, map[string]string{
+		erasure.ConfirmationRoutingKey: erasure.ConfirmationExchange,
+		"evt.billing.charge.created":   "ex.domain.billing",
+	}, exchanges)
+	assert.Equal(t, "privacy.events", erasure.ConfirmationExchange)
+	assert.Equal(t, repository.StatusPublished, load(t, db, conf.ID).Status)
+	assert.Equal(t, repository.StatusPublished, load(t, db, charge.ID).Status)
 }
 
 func TestProcessBatch_RowWithoutOrWithUnparseableHeadersStillPublishes(t *testing.T) {

@@ -10,6 +10,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"tmf/pkg/erasure"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/rating/internal/adapter/repository"
 )
@@ -160,6 +161,16 @@ func (w *OutboxWorker) processBatch(ctx context.Context) {
 	}
 }
 
+// exchangeFor is the exchange a routing key is published to: the service's own, except the
+// confirmation of an erase, which goes to privacy.events (docs/interfaces/customer-erasure.json)
+// where Customer Management's completion ledger listens.
+func (w *OutboxWorker) exchangeFor(routingKey string) string {
+	if routingKey == erasure.ConfirmationRoutingKey {
+		return erasure.ConfirmationExchange
+	}
+	return w.exchange
+}
+
 // publishContext returns ctx carrying the allow-listed stored headers under the keys the
 // publisher reads. Unparseable or empty headers leave ctx unchanged.
 func publishContext(ctx context.Context, event *repository.OutboxEventModel) context.Context {
@@ -182,7 +193,7 @@ func publishContext(ctx context.Context, event *repository.OutboxEventModel) con
 // processEvent publishes one claimed event and saves its outcome in tx. It reports false when the
 // batch must stop (shutdown during the publish, or the save failed).
 func (w *OutboxWorker) processEvent(ctx context.Context, tx *gorm.DB, event *repository.OutboxEventModel) bool {
-	err := w.publisher.Publish(publishContext(ctx, event), w.exchange, event.RoutingKey, json.RawMessage(event.Payload))
+	err := w.publisher.Publish(publishContext(ctx, event), w.exchangeFor(event.RoutingKey), event.RoutingKey, json.RawMessage(event.Payload))
 	now := time.Now().UTC()
 
 	if err != nil {

@@ -1,0 +1,32 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-rating review",
+  "description": "Non-blocking findings of the review of PR #1091 (https://github.com/rohekood/tmf-ai-demo/pull/1091), task real-gdpr-erasure-rating.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/rating",
+  "depends_on": [
+    "real-gdpr-erasure-rating"
+  ],
+  "checklist": [
+    {
+      "step": "Charges stored under a non-canonical customer id are missed by the erase (it matches customer_id exactly, and nothing canonicalises on write). Either canonicalise customer ids at write together with a data migration that rewrites stored ids, or confirm no such row exists in any environment; gate enabling rating in tmf-gitops (enable-rating) on that result, as order-decomposition and account-payment did. Enabling the erasure consumer (setting RATING_ERASURE_QUEUE in tmf-gitops) must wait for this item",
+      "done": false
+    },
+    {
+      "step": "The erasure consumer is gated off by default behind RATING_ERASURE_QUEUE (done in PR #1091 rework). Remaining: when enable-rating is done, set RATING_ERASURE_QUEUE=q.rating.customer.erasure under env.extra in tmf-gitops once the broker sync has the queue and the id canonicalisation item above is done",
+      "done": false
+    },
+    {
+      "step": "No docs/interfaces file documents the usage POST answers (account-payment documents its 409 customerErased in docs/interfaces/account-payment.json); add one and a contract test pinning the 409 customerErased answer (the ARCHITECTURE.md table row is done in PR #1091 rework)",
+      "done": false
+    },
+    {
+      "step": "000006 audit_redact and 000005 set no lock_timeout: harmless today (CREATE TABLE and CREATE FUNCTION only), but record in the file header that no existing table is locked so the next reader does not add DDL to them",
+      "done": false
+    },
+    {
+      "step": "Correction to the item on 000005/000006 lock_timeout: 000005 up and down now set SET LOCAL lock_timeout = '5s' (PR #1091 rework), so only 000006 (function plus GRANT) is exempt; reword that item's header-comment advice accordingly (000006 header: no table is touched, so no lock_timeout by MIGRATIONS.md s.3)",
+      "done": false
+    }
+  ]
+}

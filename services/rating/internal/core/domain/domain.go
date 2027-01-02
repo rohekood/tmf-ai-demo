@@ -22,7 +22,8 @@ import (
 )
 
 // Errors the adapters map: ErrNotFound is a 404, ErrInvalidEvent an event that can never be
-// processed (dead-lettered), ErrInvalidRequest a 400.
+// processed (dead-lettered), ErrInvalidRequest a 400, ErrCustomerErased a 409 (a usage record for a
+// customer whose data was erased: nothing is stored).
 var (
 	ErrNotFound       = errors.New("not found")
 	ErrInvalidEvent   = errors.New("invalid event")
@@ -43,6 +44,7 @@ var (
 	ErrNoAccount = errors.New("no billing account")
 	// ErrAccountUnavailable: Account Payment could not say which account the customer has.
 	ErrAccountUnavailable = errors.New("billing account unavailable")
+	ErrCustomerErased     = errors.New("the customer was erased")
 )
 
 // Charge types. A recurring charge is the item's price for one billing period; a oneTime charge

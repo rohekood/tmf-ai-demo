@@ -212,3 +212,22 @@ func (f *failAfterInsert) GetUsageCharge(ctx context.Context, id string) (domain
 	}
 	return f.fakeRepo.GetUsageCharge(ctx, id)
 }
+
+// Usage of an erased customer is refused before Pricing is asked or anything is looked up: its
+// earlier charges carry a tombstone id now. A failure of the ledger check is retried.
+func TestRateUsage_ErasedCustomerIsRefused(t *testing.T) {
+	ctx := context.Background()
+	svc, repo, tm, pricer := usageSetup()
+	repo.erased = true
+	repo.usageGetErr = errors.New("must not be looked up")
+	_, err := svc.RateUsage(ctx, usage())
+	assert.ErrorIs(t, err, domain.ErrCustomerErased)
+	assert.Empty(t, pricer.queries)
+	assert.Zero(t, tm.runs, "nothing is stored")
+
+	svc, repo, _, pricer = usageSetup()
+	repo.erasedErr = errors.New("ledger down")
+	_, err = svc.RateUsage(ctx, usage())
+	assert.ErrorIs(t, err, repo.erasedErr)
+	assert.Empty(t, pricer.queries)
+}

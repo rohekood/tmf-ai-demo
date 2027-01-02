@@ -1,0 +1,167 @@
+{
+  "title": "GDPR erasure: rating erases or anonymises a customer's data on evt.customer.deleted",
+  "description": "Priority: P2. rating holds personal data (inventory: docs/architecture/PERSONAL_DATA.md, services section) but does not act on evt.customer.deleted, so an erased customer's data stays here for ever. Rated charges are the source of bill lines (D3). Evidence: docs/architecture/PERSONAL_DATA.md; contract: docs/architecture/PERSONAL_DATA.md section 4; event shapes: docs/interfaces/customer-erasure.json. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/rating",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "real-gdpr-erasure-contract",
+    "real-gdpr-erasure-consumer-kit"
+  ],
+  "checklist": [
+    {
+      "step": "rating consumes evt.customer.deleted from its own durable queue q.rating.customer.erasure (binding in scripts/rabbitmq/definitions.json, dead-letter exchange and DLQ like the other consumers); a malformed body is dead-lettered without retries, a database failure is retried",
+      "done": true
+    },
+    {
+      "step": "One local transaction erases or anonymises, per docs/architecture/PERSONAL_DATA.md section 4.6: charges: customer_id tombstoned, amounts and order references kept for the legal period; a second delivery changes nothing and still confirms; unknown customer is nothing_found",
+      "done": true
+    },
+    {
+      "step": "audit.logged_actions rows of the customer are redacted in place (audit.redact_subject from the kit, section 4.8) and outbox_events rows naming the customer are scrubbed or marked DEAD (section 4.9), in the same transaction",
+      "done": true
+    },
+    {
+      "step": "Tombstone ledger written in the transaction and checked by every handler or command that could recreate the customer's data after the erase (section 4.5); evt.privacy.customer.erased published (section 4.10)",
+      "done": true
+    },
+    {
+      "step": "Docs updated in the same PR: services/rating/docs/ARCHITECTURE.md (events consumed, erase behaviour) and the rating rows of docs/architecture/PERSONAL_DATA.md",
+      "done": true
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T13:02:15Z",
+      "recorded_by": "task-worker",
+      "decision": "Charges of an erased customer are anonymised, not deleted, and this task deletes nothing; the deletion is split into real-gdpr-rating-charge-retention with a financial-year-end setting (RATING_FINANCIAL_YEAR_END, default 12-31) that is not hard-coded anywhere.",
+      "rationale": "PERSONAL_DATA.md 4.7 keeps the charges the invoices were built from for 7 years from the end of the financial year of issue and 4.6 makes deletion a retention job. Only the deletion needs the year end; the anonymisation does not, so no date is read here. The year end is a deployer setting (account-payment's ACCOUNT_PAYMENT_FINANCIAL_YEAR_END) and the issue date of a charge is the bill's, which rating does not hold, so the job needs its own decision. Rejected: a hard-coded 31 December (the owner question on the year end is open), pruning by rated_at now (it would delete charges of an invoice issued later)."
+    },
+    {
+      "timestamp": "2027-01-01T13:02:15Z",
+      "recorded_by": "task-worker",
+      "decision": "A usage record for an erased customer is refused (409 customerErased, checked before Pricing is asked) and stores nothing; an order completed for an erased customer is stored under a tombstone id of its own and is not announced (no evt.billing.charge.created).",
+      "rationale": "PERSONAL_DATA.md 4.5 item 3: a late write is stored with a tombstone id when the record is a legal one (D3) and dropped otherwise. A charge of a completed order is a legal record; unbilled usage is not yet one. The charge is not announced because the event names the billing account (the customer id) and no account exists to bill. Rejected: announcing it under the tombstone id (Billing would look for an account that does not exist) and dropping late order charges (it would lose a sold item)."
+    },
+    {
+      "timestamp": "2027-01-01T13:02:15Z",
+      "recorded_by": "task-worker",
+      "decision": "Adopt the audit actor pseudonymisation (PseudonymiseActor: true) in the first audit migration, 000006, and whitelist every non-personal column of charges (a test fails when a column is added without a decision).",
+      "rationale": "Owner decision 2026-12-29 and the task brief. The event consumer's writes carry the X-User-ID of the consumed event (audituser.FromContext), which can be the customer. Rejected: keeping user_name (it would leave the customer id in the audit trail) and a separate later migration (rating has no applied redact function to replace)."
+    },
+    {
+      "timestamp": "2027-01-01T13:02:15Z",
+      "recorded_by": "task-worker",
+      "decision": "Erase matches customer_id exactly as the event carries it (no canonicalisation of a uuid in other forms), like order-management; the ledger ref is canonical through Keys.CustomerRef.",
+      "rationale": "The column is text and filled from the order event's customerId, which comes from the same source as the id customer-management puts in evt.customer.deleted. The kit says a service whose column is not a uuid uses the id as given. Rejected: canonicalising on write (it would hide existing rows stored in another form from the read API) and matching two forms (no service does, and the platform-wide case is the kit's)."
+    },
+    {
+      "timestamp": "2027-01-01T13:02:15Z",
+      "recorded_by": "task-worker",
+      "decision": "The erasure confirmation goes through rating's outbox and the relay now publishes it to privacy.events (worker chooses the exchange by routing key); the outbox headers of rows that name the customer as payload or as acting user are cleared whole.",
+      "rationale": "PERSONAL_DATA.md 4.10: a service with an outbox queues the confirmation in the erase transaction. The relay has one exchange per worker, so the confirmation's key selects erasure.ConfirmationExchange, as order-management does. Rejected: a second relay for one event and keeping the correlation id in the scrubbed headers (order-management clears the whole value; one rule is simpler to verify)."
+    },
+    {
+      "timestamp": "2027-01-01T13:02:15Z",
+      "recorded_by": "task-worker",
+      "decision": "Shared files touched with small hunks: scripts/rabbitmq/definitions.json (q.rating.customer.erasure with its dlx and dlq, bound to customer.events evt.customer.deleted), docker-compose.yml (rating APP_ENV and ERASURE_REF_KEY), docs/KUBERNETES.md (rating row), releases/charts/rating 0.3.0 with env.erasure, and tmf-platform 0.56.0 with a refreshed Chart.lock; the gitops mirror is the new task raise-gitops-rating-erasure-items.",
+      "rationale": "The service now fails closed without ERASURE_REF_KEY and its queue must exist in the provisioned broker, so the compose stack, the chart and the definitions have to change with the code; docs/KUBERNETES.md s.6 requires the umbrella bump and lock refresh. Whoever merges second in these files rebases (the hunks are additive). Rejected: leaving the chart and compose for a later task (the merged service would crash-loop until then)."
+    },
+    {
+      "timestamp": "2027-01-01T13:27:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The erasure consumer is gated by RATING_ERASURE_QUEUE (unset = off; the queue name it consumes from, normally q.rating.customer.erasure). The chart gets no new value (env.extra carries it) and docker-compose.yml is not touched; only the values.yaml comment changed (no further chart bump, 0.3.0 stands).",
+      "rationale": "RABBITMQ_PASSIVE_DECLARE=true plus automatic Flux rollout means an always-on consumer crash-loops until the broker has the queue; this mirrors ORDER_DECOMPOSITION_ERASURE_QUEUE. Rejected: a default chart value for the queue (it would enable the consumer before the id canonicalisation follow-up is done) and a compose entry (docker-compose.yml is in flight elsewhere, and local runs are not rolled out by Flux). Tested on and off by TestRun_ErasureConsumerIsGatedByItsQueueName; the unit tests' env sets the queue so the existing erasure tests still run the consumer."
+    },
+    {
+      "timestamp": "2027-01-01T13:27:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Id canonicalisation stays a follow-up; the follow-up item now says enabling the consumer (setting RATING_ERASURE_QUEUE in tmf-gitops) must wait for it. The matching follow-up item for the gate was narrowed to the gitops enabling step and the 409 table half was removed (the contract test half stays). Down 000005 now has the -- LOSSY: first line and rating ARCHITECTURE.md says rollback past 000005 needs a backup.",
+      "rationale": "Reviewer instructions; follow-up file was created by this PR so editing it is allowed. Rejected: ticking the gate item (the gitops half is still open)."
+    },
+    {
+      "timestamp": "2027-01-01T15:34:14Z",
+      "recorded_by": "task-worker",
+      "decision": "TestErasureMigrations_AreTheKitsTemplatesRendered now expects 000005 down to be exactly one first line starting '-- LOSSY:' followed by the kit's down template byte for byte (same approach as appointment and order-decomposition). The kit template is unchanged; no kit follow-up task.",
+      "rationale": "MIGRATIONS.md s.4 requires the LOSSY marker and the kit's down template has none, so the round-1 marker broke the equality assert. Rejected: deleting or loosening the assert to Contains (a drifted template would pass), and editing pkg/ (out of scope, other services already add the marker locally). Mutating the body of the down file, or removing the marker, still fails the test. Rebased onto origin/main; umbrella stays 0.56.0 over main's 0.55.1 with Chart.lock regenerated."
+    },
+    {
+      "timestamp": "2027-01-01T17:17:11Z",
+      "recorded_by": "task-worker",
+      "decision": "Rebased onto current origin/main; resolved conflicts in docs/architecture/PERSONAL_DATA.md (kept main qualification row incl. audit.redact_sessions, plus the rating row) and scripts/check-helm-charts.sh (kept main lines in its grep < <(grep) style, added the rating ERASURE_REF_KEY checks in the same style). Chart versions confirmed: rating 0.3.0 over main 0.2.0, umbrella 0.56.0 over main 0.55.1, Chart.lock already rating 0.3.0.",
+      "rationale": "Conflict was textual only. Rewrote the PR own check lines in main style (grep -q ... < <(grep -A ...)) for consistency with the adjacent lines rather than keeping the pipe form. check-helm-charts, rabbitmq-gitops-sync, external-doc-citations, golangci-lint (services/rating), modules-standalone passed locally; no containers run, CI is the test record."
+    },
+    {
+      "timestamp": "2027-01-01T19:09:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Rating's 000005 up and down files carry SET LOCAL lock_timeout = '5s'; the shared pkg/erasure ledger template is not changed here, and the rating test pins the kit body as lock_timeout line + rendered template (down: LOSSY line, lock_timeout, template). The kit change is split into follow-up task real-gdpr-erasure-kit-lock-timeout.",
+      "rationale": "MIGRATIONS.md s.3 and s.5 item 5 require lock_timeout on any file that touches a table (000005 creates and drops one); 000006 is function plus GRANT only and stays exempt. Rejected: editing pkg/erasure in this PR (other services render the same template, so it needs its own change and regeneration there) and dropping the byte-equality assertion (it is what detects template drift)."
+    },
+    {
+      "timestamp": "2027-01-01T23:42:17Z",
+      "recorded_by": "task-worker",
+      "decision": "Umbrella releases/charts/tmf-platform is bumped to 0.60.0 (not 0.56.0 as in the earlier decision); rating chart stays 0.3.0; Chart.lock regenerated with helm dependency update on a temp copy.",
+      "rationale": "Main's umbrella is now 0.57.0 and open PRs #1244 and #1248 claim 0.58.0 and 0.59.0, so 0.60.0 avoids a version collision. Rejected 0.58.0: already claimed. The earlier decision is left unedited (append-only)."
+    },
+    {
+      "timestamp": "2027-01-02T04:29:20Z",
+      "recorded_by": "task-worker",
+      "decision": "Ran gofmt -w on services/rating/internal/core/domain/domain.go (ErrCustomerErased alignment); gofmt -l services/rating is now empty.",
+      "rationale": "Pure formatting fix for the pr-decision finding; no behaviour change. Rating race tests, 100% coverage gate and golangci-lint re-run clean."
+    },
+    {
+      "timestamp": "2027-01-02T06:29:48Z",
+      "recorded_by": "orchestrator",
+      "decision": "Rebased on main (tmf-platform umbrella 0.67.1 after #1292 and later merges). Umbrella re-bumped 0.60.0 -> 0.77.0; rating stays 0.3.0 (main did not bump it; migrations 000005/000006 still the next free numbers). Chart.lock refreshed with the docs/KUBERNETES.md section 6 temp-copy recipe; scripts/check-helm-charts.sh, the default umbrella helm template render and the services/rating coverage gate (100%) pass.",
+      "rationale": "Main's umbrella moved to 0.67.1, above the PR's 0.60.0; 0.77.0 is the umbrella version the orchestrator assigned this PR (0.70.0, 0.71.0 and 0.78.0+ are reserved elsewhere)."
+    },
+    {
+      "timestamp": "2027-01-02T07:25:56Z",
+      "recorded_by": "orchestrator",
+      "decision": "Rebased on main (tmf-platform umbrella 0.74.0 after #1260, plus #1332 and #1334). Umbrella stays 0.77.0 (still free and above main's 0.74.0); rating stays 0.3.0 (main's is still 0.2.0). No migration renumbering: main's rating migrations still end at 000004, so this PR's 000005_erased_customers and 000006_audit_redact stay next. One non-chart conflict: docs/architecture/PERSONAL_DATA.md audit-actor table, where main added the credit-check row; kept main's credit-check row and this PR's rating row. Chart.lock refreshed with the docs/KUBERNETES.md section 6 temp-copy recipe; scripts/check-helm-charts.sh, the default umbrella helm template render and the coverage gate for services/rating (100%) pass.",
+      "rationale": "Main's umbrella moved to 0.74.0, conflicting with the PR's Chart.yaml; 0.77.0 and the migration numbers are still free, so only the rebase, the doc-table merge and the lock check were needed."
+    },
+    {
+      "timestamp": "2027-01-02T07:45:19Z",
+      "recorded_by": "orchestrator",
+      "decision": "Rebased on main (tmf-platform umbrella 0.80.0 after #1258, service-ordering chart 0.1.1). Umbrella moves from 0.77.0 to 0.85.0 (0.81.0 to 0.84.0 go to the other open chart PRs rebased in the same pass). Rating chart moves from 0.3.0 to 0.5.0: #1299 (gap-025-pricing-usage-price-api-followups) sets rating to 0.4.0, and main's rating chart is still 0.2.0, so 0.5.0 keeps the rating version rising whichever of the two merges second. The open split task raise-gitops-rating-erasure-items now names rating chart 0.5.0. Main bumped no other sub-chart this PR touches. No migration renumbering: main's rating migrations still end at 000004, so 000005_erased_customers and 000006_audit_redact stay free. Chart.lock refreshed with the docs/KUBERNETES.md section 6 temp-copy recipe; scripts/check-helm-charts.sh and the default umbrella helm template render pass. The coverage gate was not re-run: the rebase resolved only umbrella Chart.yaml/Chart.lock conflicts and main changed no file in services/rating.",
+      "rationale": "Main's umbrella moved to 0.80.0, so this PR takes the next free umbrella version; the rating chart must stay above #1299's 0.4.0 so neither PR takes it backwards."
+    },
+    {
+      "timestamp": "2027-01-02T09:00:38Z",
+      "recorded_by": "orchestrator",
+      "decision": "Rebased on main (umbrella 0.84.0 after #1248, plus #1366/#1370/#1375); umbrella now 0.85.0, rating sub-chart stays 0.5.0, migrations stay 000005/000006.",
+      "rationale": "Main's umbrella moved to 0.84.0; umbrella Chart.yaml/Chart.lock taken from main with only this PR's version bump, lock refreshed with the docs/KUBERNETES.md section 6 temp-copy recipe. Main's latest rating migration is still 000004, so no renumbering. One Go conflict, in services/rating/cmd/server/main.go run(): kept main's orderSource/WithOrders wiring (manual order rating, #1370) and this PR's NewRepo(WithErasureKeys) and NewEraser; the manual order-rating path stores through CreateCharges, which already checks the erasure ledger inside the transaction. Checks: rating coverage gate 100%, golangci-lint 0 issues, check-helm-charts.sh OK, default umbrella helm template render OK."
+    }
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-rating",
+    "pr_number": 1091,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1091",
+    "pushed_at": "2027-01-01T13:07:54Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T04:33:47Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1091",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "pr-decision: services/rating/internal/core/domain/domain.go:35 (ErrCustomerErased) is not gofmt-aligned with ErrAccountUnavailable in the same var block after the rebase; `gofmt -l services/rating` lists it, so the blocking go-format check fails. Run gofmt on the file.",
+        "file": "services/rating/internal/core/domain/domain.go",
+        "line": 35,
+        "addressed": true
+      }
+    ],
+    "notes": "Re-review at head af7cf3aa after the pr-decision gofmt override. gofmt -l services/rating empty; go vet and golangci-lint clean; race tests (-p 1, all rating packages) pass; COVERAGE_MODULES=services/rating coverage gate 100.0%; scripts/check-helm-charts.sh OK; board validator clean (the 'addressed' field on the resolved gofmt comment is accepted by the schema, kept). Diff vs origin/main is the reviewed erasure change (main.go combination, domain errors, erasure consumer, repository erase/migrations, chart 0.3.0, docs). Only CodeQL Analyze jobs were still pending at review time. No new findings; follow-ups file unchanged."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T04:39:07Z",
+    "verdict": "merge",
+    "notes": "Re-ran rating race tests (-p 1, all packages pass), coverage gate services/rating 100.0%, golangci-lint 0 issues, gofmt -l empty, check-helm-charts OK, board validator clean. Mutation: neutering the charges tombstone UPDATE in erase.go:103 is killed by the repository erase tests (reverted). Other task files in the diff (raise-gitops-rating-erasure-items, real-gdpr-erasure-kit-lock-timeout, real-gdpr-rating-charge-retention, real-gdpr-erasure-rating-followups) are all new files absent on main; no other task's checklist edited or deleted."
+  }
+}

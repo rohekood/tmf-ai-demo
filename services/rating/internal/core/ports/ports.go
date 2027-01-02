@@ -13,7 +13,9 @@ import (
 type Repository interface {
 	// CreateCharges inserts the charges that are not stored yet and returns the ones it inserted.
 	// A charge is stored when its (order, item, type) already has a record: it is skipped, never
-	// replaced and not returned, so a redelivered order changes nothing.
+	// replaced and not returned, so a redelivered order changes nothing. The charges of an erased
+	// customer are legal records (D3): they are stored under a tombstone id and not returned, so
+	// nothing is announced for an account that no longer exists.
 	CreateCharges(ctx context.Context, charges []domain.Charge) (inserted []domain.Charge, err error)
 	GetCharge(ctx context.Context, id string) (domain.Charge, error)
 	// ListCharges returns the customer's charges, newest first, and their total.
@@ -21,10 +23,22 @@ type Repository interface {
 	// OrderRated reports whether the order has any charge stored.
 	OrderRated(ctx context.Context, orderID string) (bool, error)
 	// CreateUsageCharge inserts the usage charge unless its usage id is stored already and reports
-	// whether it inserted it. A stored record is never replaced.
+	// whether it inserted it. A stored record is never replaced. It is domain.ErrCustomerErased for an
+	// erased customer: usage that was not rated before the erase is not a legal record and is dropped.
 	CreateUsageCharge(ctx context.Context, c domain.Charge) (inserted bool, err error)
 	// GetUsageCharge returns the charge of the usage record, or domain.ErrNotFound.
 	GetUsageCharge(ctx context.Context, usageID string) (domain.Charge, error)
+	// CustomerErased reports whether the customer was erased (the tombstone ledger,
+	// docs/architecture/PERSONAL_DATA.md s.4.5). CreateCharges and CreateUsageCharge check it again
+	// inside the transaction, serialised with the erase.
+	CustomerErased(ctx context.Context, customerID string) (bool, error)
+}
+
+// CustomerEraser erases one customer's personal data in one local transaction
+// (docs/architecture/PERSONAL_DATA.md s.4.3 and 4.6): it is idempotent, and it returns an error
+// only for a failure that a retry can fix.
+type CustomerEraser interface {
+	EraseCustomer(ctx context.Context, customerID string) error
 }
 
 // UsagePricer prices usage: Pricing owns prices, tax and discounts, so Rating asks it and keeps no

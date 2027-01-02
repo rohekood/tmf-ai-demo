@@ -8,15 +8,35 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"tmf/pkg/erasure"
 	"tmf/services/rating/internal/core/domain"
 	"tmf/services/rating/internal/core/ports"
 )
 
 // Repo implements ports.Repository.
-type Repo struct{ db *gorm.DB }
+type Repo struct {
+	db *gorm.DB
+	// keys makes the writes that could recreate an erased customer's data check the tombstone ledger
+	// first (WithErasureKeys); nil checks nothing.
+	keys *erasure.Keys
+}
+
+// Option configures a Repo.
+type Option func(*Repo)
+
+// WithErasureKeys makes CreateCharges and CreateUsageCharge check the tombstone ledger
+// (docs/architecture/PERSONAL_DATA.md s.4.5): a charge that arrives for an erased customer is
+// stored under a tombstone id, a usage record is refused. The service always sets it.
+func WithErasureKeys(keys *erasure.Keys) Option { return func(r *Repo) { r.keys = keys } }
 
 // NewRepo returns a repository over db.
-func NewRepo(db *gorm.DB) *Repo { return &Repo{db: db} }
+func NewRepo(db *gorm.DB, opts ...Option) *Repo {
+	r := &Repo{db: db}
+	for _, o := range opts {
+		o(r)
+	}
+	return r
+}
 
 var _ ports.Repository = (*Repo)(nil)
 
@@ -34,8 +54,21 @@ func (r *Repo) CreateCharges(ctx context.Context, charges []domain.Charge) ([]do
 		return nil, err
 	}
 	var inserted []domain.Charge
+	tombstone := ""
 	for _, c := range charges {
 		row := chargeModel(c)
+		erased, err := r.erasedLocked(tx, c.CustomerID)
+		if err != nil {
+			return nil, err
+		}
+		if erased {
+			// A legal record of an order that was completed (D3): kept under this run's tombstone id,
+			// so it is never linked to the erased customer again; it is not announced.
+			if tombstone == "" {
+				tombstone = erasure.NewTombstoneID()
+			}
+			row.CustomerID = tombstone
+		}
 		res := tx.Clauses(clause.OnConflict{
 			Columns:   []clause.Column{{Name: "order_id"}, {Name: "item_key"}, {Name: "type"}},
 			DoNothing: true,
@@ -43,7 +76,7 @@ func (r *Repo) CreateCharges(ctx context.Context, charges []domain.Charge) ([]do
 		if res.Error != nil {
 			return nil, res.Error
 		}
-		if res.RowsAffected == 1 {
+		if res.RowsAffected == 1 && !erased {
 			inserted = append(inserted, c)
 		}
 	}
@@ -95,6 +128,13 @@ func (r *Repo) CreateUsageCharge(ctx context.Context, c domain.Charge) (bool, er
 	tx, err := WriteTx(ctx)
 	if err != nil {
 		return false, err
+	}
+	erased, err := r.erasedLocked(tx, c.CustomerID)
+	if err != nil {
+		return false, err
+	}
+	if erased {
+		return false, domain.ErrCustomerErased
 	}
 	row := chargeModel(c)
 	res := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "usage_id"}}, DoNothing: true}).Create(&row)

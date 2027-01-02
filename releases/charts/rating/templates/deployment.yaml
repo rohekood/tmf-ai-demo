@@ -50,6 +50,11 @@ spec:
               value: {{ .Values.dbPool.connMaxIdleTime | quote }}
             - name: HTTP_PORT
               value: {{ .Values.service.port | quote }}
+            - name: ERASURE_REF_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ default .Values.env.secretName .Values.env.erasure.secretName }}
+                  key: {{ .Values.env.erasure.secretKey }}
             {{- with .Values.env.authIssuerUrl }}
             - name: AUTH_ISSUER_URL
               value: {{ . | quote }}

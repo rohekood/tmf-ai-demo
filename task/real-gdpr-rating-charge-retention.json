@@ -1,0 +1,25 @@
+{
+  "title": "Rating deletes anonymised charges 7 years after the end of the financial year of issue",
+  "description": "Split from real-gdpr-erasure-rating. The charges are the source of the bill lines, so after an erasure they are kept anonymised (customer_id is a tombstone id) for 7 years from the end of the financial year of issue (docs/architecture/PERSONAL_DATA.md 4.7, decided 2026-12-28) and are then deleted by a retention job (4.6). The end of the financial year is a deployer setting, never a hard-coded date: account-payment reads ACCOUNT_PAYMENT_FINANCIAL_YEAR_END (MM-DD, default 12-31) and ACCOUNT_PAYMENT_FINANCIAL_YEAR_TIMEZONE (default Europe/Amsterdam); rating needs the same kind of setting (RATING_FINANCIAL_YEAR_END, RATING_FINANCIAL_YEAR_TIMEZONE). The date of issue of a charge is the issue date of the bill that contains it (billing-invoicing) and, for a charge that was never billed (a charge stored under a tombstone id for an order completed after the erasure, or a free usage charge), rated_at: settle from the docs how rating learns the bill's issue date (a billing-invoicing event or a read over its API) before choosing, and record it as a decision. Only tombstoned charges (customer_id starting erased-) are deleted: a live customer's charges are never pruned by this job. The audit rows of the deleted charges follow the table's own period (4.7).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/rating",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "real-gdpr-erasure-rating"
+  ],
+  "checklist": [
+    {
+      "step": "A deployer setting for the end of the financial year (MM-DD, default 12-31, and a timezone) with the same validation and docs as account-payment's; an invalid value stops the service from starting; chart and compose carry it",
+      "done": false
+    },
+    {
+      "step": "A prune job deletes tombstoned charges whose financial year of issue ended more than 7 years ago, in batches, and never a charge of a live customer; the date of issue source is decided and recorded",
+      "done": false
+    },
+    {
+      "step": "docs/architecture/PERSONAL_DATA.md 3.9 and services/rating/docs/ARCHITECTURE.md state the retention; failing tests first; every Go file touched at 100% statement coverage; harness:run-checks passes",
+      "done": false
+    }
+  ]
+}

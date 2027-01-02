@@ -55,14 +55,18 @@ readinessProbe:
   periodSeconds: 5
   failureThreshold: 2
 
-# DB_URL and RABBITMQ_URL come from the secret (RATING_DB_URL and RABBITMQ_URL of tmf-secrets; the
-# database is tmf_rating_db, migrations run at start). The environment variables the service reads
-# are DB_URL, RABBITMQ_URL, AUTH_ISSUER_URL, AUTH_AUDIENCE (all required), CUSTOMER_ID_CLAIM_KEY,
-# APP_ENV, HTTP_PORT and the DB_* pool variables (dbPool below). The service dials the broker at
-# start (it does not start without RABBITMQ_URL) and consumes q.rating (bound to
-# evt.order.management.completed on ex.domain.order); it publishes nothing and has no outbox. The
+# DB_URL, RABBITMQ_URL and ERASURE_REF_KEY come from the secret (RATING_DB_URL, RABBITMQ_URL and
+# ERASURE_REF_KEY of tmf-secrets; the database is tmf_rating_db, migrations run at start). The
+# environment variables the service reads are DB_URL, RABBITMQ_URL, AUTH_ISSUER_URL, AUTH_AUDIENCE
+# (all required), ERASURE_REF_KEY (required outside a dev APP_ENV), CUSTOMER_ID_CLAIM_KEY, APP_ENV,
+# HTTP_PORT and the DB_* pool variables (dbPool below). The service dials the broker at start (it
+# does not start without RABBITMQ_URL) and consumes q.rating (bound to evt.order.management.completed
+# on ex.domain.order) and, only when RATING_ERASURE_QUEUE is set (env.extra; normally
+# q.rating.customer.erasure, evt.customer.deleted from customer.events), the erasure queue, each
+# with a dead-letter exchange and queue. Unset, the erasure consumer is off. It publishes evt.billing.charge.created and the erasure
+# confirmation (evt.privacy.customer.erased, to privacy.events) through its transactional outbox. The
 # broker topology is provisioned externally (GitOps): set RABBITMQ_PASSIVE_DECLARE=true under
-# env.extra there (read by the shared consumer), so the consumer only checks that its queue exists.
+# env.extra there (read by the shared consumer), so the consumers only check that their queues exist.
 env:
   secretName: tmf-secrets
   rabbitmq:
@@ -71,6 +75,13 @@ env:
   postgres:
     secretName: ""
     secretKey: RATING_DB_URL
+  # ERASURE_REF_KEY: the erasure consumer (evt.customer.deleted, docs/architecture/PERSONAL_DATA.md
+  # s.4) needs the same hex value (at least 32 bytes) as every service that consumes the event
+  # (docs/PRODUCTION_SECRETS.md): it is read from the key below of the Secret and the pod does not
+  # start without it unless appEnv is a development one. Keep the key out of values.
+  erasure:
+    secretName: ""
+    secretKey: ERASURE_REF_KEY
   # AUTH_ISSUER_URL (the exact "iss" of the tokens, trailing slash included, e.g.
   # https://<tenant>.eu.auth0.com/) and AUTH_AUDIENCE: the REST API validates the bearer token
   # (signature from the issuer's JWKS, issuer, audience, expiry) against them. REQUIRED: the service
@@ -82,8 +93,10 @@ env:
   # CUSTOMER_ID_CLAIM_KEY: the token claim carrying the customer id that charge:read is matched
   # against (the billing account is the customer id). Empty = not set (service default).
   customerIdClaimKey: ""
-  # APP_ENV, empty = not set in the pod. "production" (or "prod") makes the service refuse a
-  # plain-http token issuer.
+  # APP_ENV, empty = not set in the pod (the service then treats the environment as production and
+  # requires the real ERASURE_REF_KEY). "production" (or "prod") also makes the service refuse a
+  # plain-http token issuer. Only a local or test deployment sets dev, development, test or local,
+  # which lets a missing key fall back to the public development key.
   appEnv: ""
   # Extra container env (list of EnvVar).
   extra: []

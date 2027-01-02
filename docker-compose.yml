@@ -749,7 +749,9 @@ services:
     # (ex.domain.order -> q.rating) and rates every priced item of the order into charge records
     # on the customer's billing account: one recurring and one one-time (install fee) charge per
     # item, from the itemPrice entries Pricing priced (unit price, VAT rate, fee net and tax). A
-    # redelivery or duplicate changes nothing (unique per order, item and type). Publishes nothing.
+    # redelivery or duplicate changes nothing (unique per order, item and type). Publishes
+    # evt.billing.charge.created and the erasure confirmation through its outbox; consumes
+    # evt.customer.deleted (q.rating.customer.erasure) and anonymises the customer's charges.
     #   GET http://localhost:${RATING_PORT:-8098}/tmf-api/customerBillManagement/v4/appliedCustomerBillingRate?billingAccount.id=<customer id>
     # The database comes from scripts/db-init.sql, which only runs on a fresh postgres volume
     # (docker compose down -v, or CREATE DATABASE tmf_rating_db by hand on an existing one). The
@@ -771,6 +773,12 @@ services:
       # AUTH_ISSUER_URL=http://token-issuer:9000/ (refused when APP_ENV=production or in Kubernetes).
       - AUTH_ISSUER_URL=${AUTH_ISSUER_URL:-https://${AUTH0_DOMAIN:-rohekood.eu.auth0.com}/}
       - AUTH_AUDIENCE=${AUTH0_AUDIENCE:-http://localhost/api}
+      # The erasure consumer (evt.customer.deleted, docs/architecture/PERSONAL_DATA.md s.4) needs
+      # ERASURE_REF_KEY and refuses to start without it unless APP_ENV is dev, development, test or
+      # local; the compose default is local (public development key), shared and production
+      # deployments set APP_ENV and the key (docs/PRODUCTION_SECRETS.md).
+      - APP_ENV=${APP_ENV:-local}
+      - ERASURE_REF_KEY=${ERASURE_REF_KEY:-}
     depends_on:
       postgres:
         condition: service_healthy

@@ -243,8 +243,9 @@ pseudonymise.
 
 | Table | Personal data | Class | Retention today | Erase |
 |---|---|---|---|---|
-| `charges` (`rating/000001_init_schema.up.sql:7`) | `customer_id`, `order_id`, `item_key`, amounts | D3 | none | anonymise |
-| `audit.logged_actions` | trigger `000002_audit.up.sql:62` | D6 | none | redact |
+| `charges` (`rating/000001_init_schema.up.sql:7`) | `customer_id`, `order_id`, `item_key`, amounts | D3 | none yet; 7 years from the end of the financial year of issue (4.7), deleted by `real-gdpr-rating-charge-retention` | anonymise: `customer_id` becomes the tombstone id, the rest stays (rating erases on `evt.customer.deleted`) |
+| rating `audit.logged_actions` | trigger `000002_audit.up.sql:62` | D6 | none | redact, with the actor pseudonymisation (rating migration `000006`) |
+| rating `outbox_events` (`000004_outbox_events.up.sql`) | `evt.billing.charge.created` payload: `billingAccount.id` is the customer id (`internal/adapter/publisher/events.go`); headers: the acting user | D7 | PUBLISHED pruned after 7 days (`RATING_OUTBOX_RETENTION`) | scrub (payload and headers) |
 | `bills` (`billing-invoicing/000001_init_schema.up.sql:8`), `credit_notes` (`000006_credit_notes.up.sql:7`) | `billing_account_id` **is the customer id** (Rating's charges, Billing's bill run and `evt.bill.issued` name a customer's one billing account by the customer id, and the API authorises a customer token on it: API_AUTH.md, Billing's scopes); there is no separate customer column, so the id is the link. Period, amounts | D3 | none | customer-keyed data: `real-gdpr-erasure-billing-invoicing` must treat rows whose `billing_account_id` is the erased customer as the person's (anonymise the key, as for `charges.customer_id`, or delete under the ledger's legal retention), not as data reachable only through account-payment's account. The same key sits in `order_sagas` (`000008_payment_allocation.up.sql:7`, `billing_account_id` at `:9`, also the customer id; it also holds the `saga_id` of the paying checkout), `payment_allocations` (`:23`), `terminated_items` (`000005_terminated_items.up.sql:5`), `bill_collections` (`000011_bill_collections.up.sql:21`) and `bill_dunning` (`000012_bill_dunning.up.sql:15`) |
 | `bill_lines` (`:25`) | `order_id`, `charge_id`, `description` (offering text) | D3 | none | follows its bill (reached through `bill_id`) |
 | `outbox_events` (`000004_outbox_events.up.sql:7`) | `evt.bill.issued` payload carries `customerId` (`internal/adapter/publisher/events.go:18`) | D7 | PUBLISHED pruned after 7 days (`cmd/server/main.go:45`) | scrub |
@@ -921,7 +922,7 @@ concurrent transactions.
 | shopping-cart | yes (3.7) | yes: deletes carts and items, redacts audit, scrubs outbox, confirms | `real-gdpr-erasure-shopping-cart` |
 | qualification | yes (3.8) | yes, when `QUALIFICATION_ERASURE_QUEUE` is set (off until the chart, compose and gitops set it, `real-gdpr-erasure-qualification-followups`): deletes the customer's sessions, redacts audit, scrubs outbox, confirms through the outbox; a late command is dropped | `real-gdpr-erasure-qualification` |
 | geo-address | yes, not customer-keyed (3.8) | cannot: erased by retention and by address id, an operator call | `real-gdpr-erasure-geo-address` (with `gap-025-geo-address-register-retention`) |
-| rating | yes (3.9) | no | `real-gdpr-erasure-rating` |
+| rating | yes (3.9) | yes: anonymises the customer's charges (kept for the legal period), redacts audit, scrubs outbox, confirms through the outbox; a late order is stored under a tombstone id and not announced, a late usage record is refused (`customerErased`, 409) | `real-gdpr-erasure-rating` |
 | billing-invoicing | outbox only (3.9) | no | `real-gdpr-erasure-billing-invoicing` |
 | pocv | yes (3.10) | no | `real-gdpr-erasure-pocv` |
 | pricing | yes (3.11) | no | `real-gdpr-erasure-pricing` |
@@ -950,6 +951,7 @@ service that has not adopted it keeps `user_name` in its audit rows. Status per 
 | party-management | yes: `user_name` equal to the party (the person's own writes) becomes the tombstone (migration `000019`); the staff's names are kept; the erase itself is audited as `system.party-management` | `real-gdpr-erasure-party-management` |
 | qualification | yes: `user_name` equal to the customer becomes the tombstone (migration `000010`; a write whose acting user is an erased customer is audited as `system.qualification`). The retention job redacts the audit copies of the sessions it deletes by session id (`audit.redact_sessions`, migration `000011`), the anonymous ones included | `real-gdpr-erasure-qualification` |
 | credit-check | yes: `user_name` equal to the customer becomes the tombstone (migration `000011`; no customer id is written as actor today) | `real-gdpr-erasure-credit-check-followups` |
+| rating | yes: `user_name` equal to the customer becomes the tombstone (migration `000006`) | `real-gdpr-erasure-rating` |
 | other services | not erasing yet; each adopts it with its own erasure task | |
 
 The subject access export task `real-gdpr-subject-access-export` depends on this inventory; it

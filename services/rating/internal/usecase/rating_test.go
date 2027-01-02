@@ -32,6 +32,9 @@ type fakeRepo struct {
 	usageErr    error
 	// racer, when set, stores the usage charge just before CreateUsageCharge looks (a second replica).
 	racer *domain.Charge
+	// erased and erasedErr are the answer of CustomerErased.
+	erased    bool
+	erasedErr error
 	// skip names the charge types the fake treats as stored already (ON CONFLICT DO NOTHING).
 	skip map[string]bool
 	// rated / ratedErr answer OrderRated.
@@ -107,6 +110,9 @@ func (f *fakeRepo) CreateCharges(_ context.Context, cs []domain.Charge) ([]domai
 		return out, nil
 	}
 	return cs, nil
+}
+func (f *fakeRepo) CustomerErased(context.Context, string) (bool, error) {
+	return f.erased, f.erasedErr
 }
 func (f *fakeRepo) GetCharge(context.Context, string) (domain.Charge, error) {
 	return f.charge, f.getErr

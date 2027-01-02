@@ -119,6 +119,7 @@ func TestPostUsage_MapsTheFailures(t *testing.T) {
 	}{
 		"invalid record": {domain.ErrInvalidUsage, http.StatusBadRequest},
 		"reused id":      {domain.ErrUsageConflict, http.StatusConflict},
+		"erased":         {domain.ErrCustomerErased, http.StatusConflict},
 		"no price":       {domain.ErrNoUsagePrice, http.StatusUnprocessableEntity},
 		"pricing down":   {domain.ErrPriceUnavailable, http.StatusBadGateway},
 		"no account":     {domain.ErrNoAccount, http.StatusUnprocessableEntity},
