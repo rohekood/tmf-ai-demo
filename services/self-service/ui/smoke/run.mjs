@@ -508,8 +508,17 @@ async function checkQualifyOffers(page, problems) {
 // visible, Place Order waits for a captured method and the order summary shows each cart line and the total.
 async function checkCheckout(page, problems, shot, name, kind = 'single') {
     const group = page.getByRole('group', { name: 'Test card' });
-    await group.getByRole('radio').nth(2).waitFor({ timeout: 10_000 }); // the cards render after the payment config loads
-    if (await group.getByRole('radio').count() !== 3) problems.push('test card group does not hold the three test cards');
+    // The cards render after the payment config loads (slowly on a loaded host): wait for the group and all three
+    // radios before counting, and count by polling so a render in progress is not read as a wrong number.
+    const radios = group.getByRole('radio');
+    await group.waitFor({ timeout: 30_000 });
+    await radios.nth(2).waitFor({ timeout: 30_000 });
+    const settled = await page.waitForFunction(
+        (el) => el.querySelectorAll('input[type="radio"]').length === 3,
+        await group.elementHandle(),
+        { timeout: 5_000 },
+    ).then(() => true, () => false);
+    if (!settled || await radios.count() !== 3) problems.push('test card group does not hold the three test cards');
     if (!(await page.getByRole('button', { name: 'Place Order' }).isDisabled())) problems.push('Place Order is enabled before a payment method was captured');
     const note = page.getByRole('note');
     if (!(await note.isVisible()) || !/nothing is charged/.test((await note.textContent()) ?? '')) problems.push('test-mode payment notice missing');
