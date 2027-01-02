@@ -483,6 +483,7 @@ still at the provider, the erase fails with `usecase.ErrLiveVisitAppeared` and t
    whitelist per table, the actor pseudonymisation on). Work order audit rows carry the order id, not the customer id, so
    `work_orders` is keyed by `order_id` and the function is called once more for each order id the customer's
    appointments held.
+   The function finds the subject's audit rows through five expression indexes on `audit.logged_actions` (`original_data ->> 'customer_id'` and `'order_id'`, the same two on `new_data`, and `user_name`; migrations `000010` to `000014`, one `CREATE INDEX CONCURRENTLY` file each, the kit's `AuditRedactIndexMigrations`) instead of reading every audit row (measured by the kit: 4 to 6 s over 1 000 000 audit rows scanning, 13 to 24 ms indexed); migration `000015` re-renders it with `IndexedLookup`. Rolling back past `000015` needs nothing: the older function is correct with the indexes, only slow; a failed index build leaves an `INVALID` index to drop by hand (MIGRATIONS.md s.3). `audit_index_migrations_test.go` pins the files to the kit's rendering and the upgrade with audit rows in place.
 5. the tombstone ledger `erased_customers` (migration `000007`, HMAC of the id, never the id) gets the customer, and
    `evt.privacy.customer.erased` is stored in the outbox in the same transaction; the relay publishes it to
    `privacy.events` (`OutboxWorker.exchangeFor`), counts `appointments`, `appointments_cancelled`, `work_orders`,
