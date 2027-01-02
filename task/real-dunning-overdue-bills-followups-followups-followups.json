@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-dunning-overdue-bills-followups-followups review",
   "description": "Non-blocking findings from the review of PR #1340 (https://github.com/rohekood/tmf-ai-demo/pull/1340) of real-dunning-overdue-bills-followups-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/billing-invoicing",
   "depends_on": [
@@ -10,11 +10,20 @@
   "checklist": [
     {
       "step": "DunningPass.forgetUnseen only keeps the bills a pass saw, so a fresh overdue bill that sits beyond the NewOverdue batch restarts its failure count (stuckAfter is a log-only alert, so no retry is stopped, but a bill that alternates between inside and beyond the batch could never reach the stuck alert): add a test that pins this behaviour, or keep the count of fresh bills beyond the batch until a pass confirms them gone",
-      "done": false
+      "done": true
     },
     {
       "step": "If a per-pass cap on OpenCases work is ever introduced, order and page by (overdue_at, bill_id) with an index (decision of real-dunning-overdue-bills-followups-followups): add a note next to workOpenCases or a guard test so a cap cannot land without that change",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "in_review",
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T07:28:14Z",
+      "recorded_by": "task-worker",
+      "decision": "Pinned the restart of the failure count for a bill beyond the NewOverdue batch with a test (first option) and added a note plus a guard test (30 open cases, page 2, all worked in one pass) for the paging by (overdue_at, bill_id).",
+      "rationale": "Keeping counts for unseen fresh bills would hold them for the life of the process, which forgetUnseen exists to prevent; the count is log-only. Tests and docs only, no migration. Made the fake NewOverdue sort by bill id for determinism."
     }
   ]
 }
