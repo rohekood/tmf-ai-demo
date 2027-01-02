@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-audit-redact-index-quote review",
+  "description": "Non-blocking findings from the review of PR #1315 (https://github.com/rohekood/tmf-ai-demo/pull/1315) for task real-gdpr-erasure-audit-redact-index-quote.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/quote",
+  "depends_on": [
+    "real-gdpr-erasure-audit-redact-index-quote"
+  ],
+  "checklist": [
+    {
+      "step": "Record a decision (on a task, append-only) that the quote indexed lookup reuses the service's AuditRedactConfig with PseudonymiseActor true (as 000008), so the user_name index is created and the files equal the kit rendering; the PR's task recorded none, although TestMigrations000009To000012AreTheKitsIndexedLookup sets it silently",
+      "done": false
+    }
+  ]
+}
