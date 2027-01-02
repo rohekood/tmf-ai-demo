@@ -9,11 +9,11 @@
   ],
   "checklist": [
     {
-      "step": "Review run with -race -count=3 -skip 'EveryInstance|QueueDisappears|PassiveRequires' on ./internal/transport/rabbitmq failed once with no visible test failure line (FAIL, 68s) and passed on immediate re-run (83s). Reproduce, capture the full output and find the cause (container start or a timing flake). [Result: not reproduced. Not reproducible at load ~13; the host load of 80-120 was not available. Evidence: go test -race -p 1 -count=3 ./internal/transport/rabbitmq passed (54s) with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal. The likeliest cause is the PRECONDITION_FAILED durable leak fixed in PR #1232/#1328, or a container start timeout under load; no further failure mode found.]",
+      "step": "MOVED to bff-rabbitmq-transport-test-intermittent-fail-repro: Review run with -race -count=3 -skip 'EveryInstance|QueueDisappears|PassiveRequires' on ./internal/transport/rabbitmq failed once with no visible test failure line (FAIL, 68s) and passed on immediate re-run (83s). Reproduce, capture the full output and find the cause (container start or a timing flake).",
       "done": true
     },
     {
-      "step": "Correction to the moved item above: the -skip flags are obsolete after PR #1232; reproduce with go test -race -count=3 ./internal/transport/rabbitmq, output to a file, under host load (load average 80-120 when it failed). The reviewer could not reproduce it in 12 iterations at load ~15. [Same evidence as the item above.]",
+      "step": "MOVED to bff-rabbitmq-transport-test-intermittent-fail-repro: Correction to the moved item above: the -skip flags are obsolete after PR #1232; reproduce with go test -race -count=3 ./internal/transport/rabbitmq, output to a file, under host load (load average 80-120 when it failed). The reviewer could not reproduce it in 12 iterations at load ~15.",
       "done": true
     },
     {
@@ -21,13 +21,19 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T05:39:30Z",
       "recorded_by": "task-worker",
       "decision": "Keep the pre-delete guard and prove it with a test (subtest around declareEventExchanges after pre-declaring non-durable exchanges); the intermittent item is closed as not reproduced with recorded evidence.",
       "rationale": "Dropping the guard was rejected: it is what keeps the shared broker order-independent. The flake could not be forced at load ~13, so no code change was invented for it."
+    },
+    {
+      "timestamp": "2027-01-02T05:55:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 1 and 2 (reproduce the intermittent rabbitmq transport FAIL and find its cause) handed off to bff-rabbitmq-transport-test-intermittent-fail-repro verbatim and unticked there; the guard test stays.",
+      "rationale": "Genuine reproduction attempt first: 100 self-started CPU burners (PIDs in scratchpad burner-pids.txt) drove uptime load average to 100.4, 106.2 and 109.5 at the end of three runs of TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal go test -race -p 1 -count=3 ./internal/transport/rabbitmq in services/self-service/bff (24 cores). All three passed (51.2s, 47.4s, 47.1s), full output saved under the per-task scratchpad (attempt1-3.log). No failure, so no cause to fix. Rejected ticking them as not reproduced (the wording demands a cause) and rejected inventing a fix. Burners were killed by recorded PID; none remain. Earlier 'not reproduced at load ~13' evidence is superseded."
     }
   ],
   "git": {
