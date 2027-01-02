@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Files equal the kit rendering (test asserts each up/down, 000013 up = IndexedLookup rendering, down = 000007 rendering, lossless). CONCURRENTLY files are single statement, no lock_timeout, per MIGRATIONS.md s.3. Agreement repository tests pass (-race -p 1), coverage gate 100%, golangci-lint 0 issues, vet/gofmt clean, standalone modules and doc citations ok. Mutation (user_name index replaced by SELECT 1) fails both new tests. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T05:05:41Z",
+    "verdict": "merge",
+    "notes": "Re-ran agreement tests (-race -p 1, all ok), coverage gate 100%, golangci-lint 0 issues. Migrations 000010-12 match account-payment sibling text/naming; 000013 up/down checked. Mutation (append line to 000013 down) fails TestTheAuditLookupMigrationsAreTheKitsRendering. Skimmed full diff; no findings. Board validator run."
   }
 }
