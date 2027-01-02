@@ -8,7 +8,7 @@ import (
 
 // RetentionStore is what the retention job needs from the repository.
 type RetentionStore interface {
-	PruneCarts(ctx context.Context, cutoff time.Time, batch int) (carts, items int64, err error)
+	PruneCarts(ctx context.Context, cutoff time.Time, batch, maxCarts int) (carts, items int64, err error)
 	PruneLedger(ctx context.Context, retention time.Duration) (int64, error)
 }
 
@@ -21,14 +21,16 @@ type RetentionJob struct {
 	// LedgerRetention is how long a ledger row is kept; zero keeps them (not configured).
 	LedgerRetention time.Duration
 	// Batch is the most carts one transaction deletes.
-	Batch    int
+	Batch int
+	// MaxCarts is the most carts one pass deletes; what is left waits for the next tick.
+	MaxCarts int
 	Interval time.Duration
 	now      func() time.Time
 }
 
 // NewRetentionJob builds the job; see the fields for what it is set by.
-func NewRetentionJob(store RetentionStore, cartGrace, ledgerRetention time.Duration, batch int, interval time.Duration) *RetentionJob {
-	return &RetentionJob{store: store, CartGrace: cartGrace, LedgerRetention: ledgerRetention, Batch: batch, Interval: interval, now: time.Now}
+func NewRetentionJob(store RetentionStore, cartGrace, ledgerRetention time.Duration, batch, maxCarts int, interval time.Duration) *RetentionJob {
+	return &RetentionJob{store: store, CartGrace: cartGrace, LedgerRetention: ledgerRetention, Batch: batch, MaxCarts: maxCarts, Interval: interval, now: time.Now}
 }
 
 // Start prunes once, then on every tick, until ctx ends.
@@ -48,7 +50,7 @@ func (j *RetentionJob) Start(ctx context.Context) {
 
 // Prune runs one pass.
 func (j *RetentionJob) Prune(ctx context.Context) {
-	carts, items, err := j.store.PruneCarts(ctx, j.now().Add(-j.CartGrace), j.Batch)
+	carts, items, err := j.store.PruneCarts(ctx, j.now().Add(-j.CartGrace), j.Batch, j.MaxCarts)
 	if err != nil {
 		slog.ErrorContext(ctx, "pruning abandoned carts failed", "error", err, "carts", carts, "cartItems", items)
 	} else if carts > 0 {

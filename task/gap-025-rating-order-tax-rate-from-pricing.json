@@ -1,0 +1,22 @@
+{
+  "title": "Rating asks Pricing for the VAT rate of an offering when rating an unrated order",
+  "description": "Follow-up of gap-025-rating-quote-order-tax-rate-followups. The operator endpoint POST /tmf-api/rating/v1/orderRating needs the operator to read each offering's catalog tax category and supply the rate. Add a Pricing endpoint that answers the tax rate of an offering (scope-protected like usagePrice, contract in docs/interfaces) and let Rating fill taxRates from it when the operator names none, so an order of an old quote is rated by one call. Also grant the order:rate scope to operators in the token issuer.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/pricing, services/rating",
+  "depends_on": [
+    "gap-025-rating-quote-order-tax-rate-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Pricing endpoint for an offering's tax rate with a shared contract file read by both sides' tests",
+      "done": false
+    },
+    {
+      "step": "Rating uses it for items the operator gave no rate; order:rate scope granted to operators; docs updated; 100% coverage",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

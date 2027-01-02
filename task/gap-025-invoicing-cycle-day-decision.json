@@ -1,0 +1,29 @@
+{
+  "title": "Owner decides the bill cycle day of the periodic bill run",
+  "description": "gap-025-invoicing-periodic-run bills each billing account once a month for the month that ended, from BILL_CYCLE_DAY (1 to 28, UTC, default 1) on, and ships the cycle off (BILL_CYCLE_ENABLED=false) until the day is decided. TMF678 leaves the billing date to the BillCycle specification, so the day is a business value. This task records the owner's answer and, when given, sets the chart default and turns the cycle on.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/billing-invoicing",
+  "depends_on": [
+    "gap-025-invoicing-periodic-run"
+  ],
+  "checklist": [
+    {
+      "step": "Owner answers: on which day of the month are customers billed for the month that ended, and from which month is the cycle turned on",
+      "done": false
+    },
+    {
+      "step": "Set env.billCycle.day (and env.billCycle.enabled=true once decided) in the billing-invoicing chart defaults or through the tmf-gitops values, bump the chart and the umbrella, and record the decision in services/billing-invoicing/docs/ARCHITECTURE.md section 4d",
+      "done": false
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2027-01-01T22:59:02Z",
+      "raised_by": "task-worker",
+      "question": "On which day of the month (1 to 28, UTC) should customers be billed for the month that ended? The periodic bill run defaults to the 1st, as soon as the month is over.",
+      "context": "TMF678 does not fix the billing date (it belongs to the BillCycle specification), so this is a business value. The periodic run is shipped disabled (BILL_CYCLE_ENABLED=false) until it is answered; a later day gives Rating and the payments more time to settle before the bill, an earlier day gives the customer the bill sooner. Unrelated to the financial year end, which the run does not use."
+    }
+  ],
+  "decisions": []
+}
