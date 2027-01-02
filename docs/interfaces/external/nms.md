@@ -61,14 +61,14 @@ network and an operator must remove it, so a provider should make rollback relia
 
 `Rollback` is also how a **terminated product is taken down** (`real-product-termination-order`): for each resource facing service of the
 product Service Ordering sends `cmd.service.deactivation.create`, and Service Activation calls `Rollback(ref)` with the `configurationRef`
-the original activation stored, no matter how long ago it was applied (`takeDown` (`services/service-activation/internal/usecase/activation.go:306`),
-the call at `activation.go:317`). Here the call's outcome decides the service order, so the contract is stricter than after a failed test:
+the original activation stored, no matter how long ago it was applied (`takeDown` (`services/service-activation/internal/usecase/activation.go:311`),
+the call at `activation.go:322`). Here the call's outcome decides the service order, so the contract is stricter than after a failed test:
 * success (`nil`): the configuration is gone; the deactivation completes and the service order goes on to release the resources;
-* a definite refusal, `fmt.Errorf("%w: <reason>", domain.ErrRejected)` (`activation.go:318-321`): the deactivation is recorded as failed with the
+* a definite refusal, `fmt.Errorf("%w: <reason>", domain.ErrRejected)` (`activation.go:323-326`): the deactivation is recorded as failed with the
   reason, the delete service order fails and **keeps its resources** (a configuration that may still run must not free its port);
 * any other error (unreachable, timeout, 5xx): the command is retried by the consumer and, past the consumer's ceiling, dead-lettered; the
   deactivation stays `requested` and the service's resumer keeps retrying it until the retry budget (section 5) is used up, when it is
-  recorded as failed (`network unavailable, gave up retrying`, `services/service-activation/internal/usecase/activation.go:306-330`),
+  recorded as failed (`network unavailable, gave up retrying`, `services/service-activation/internal/usecase/activation.go:311-335`),
   the delete service order fails and keeps its resources.
 A provider must therefore return `nil` for a `ref` it does not know or has already taken back (the idempotency rule of section 3 is what makes
 the redelivery of a deactivation safe), and `ErrRejected` only for a refusal that retrying cannot change.
