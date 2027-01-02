@@ -1,12 +1,18 @@
 {
   "title": "Follow-ups from real-gdpr-erasure-audit-redact-index-appointment review",
   "description": "Non-blocking findings from the review of PR #1334 (parent task real-gdpr-erasure-audit-redact-index-appointment).",
-  "status": "inprogress",
-  "stage": "in_review",
-  "git": {"branch": "task/real-gdpr-erasure-audit-redact-index-appointment-followups", "pr_number": 1351, "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1351", "pushed_at": "2027-01-02T07:13:24Z"},
+  "status": "closed",
+  "git": {
+    "branch": "task/real-gdpr-erasure-audit-redact-index-appointment-followups",
+    "pr_number": 1351,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1351",
+    "pushed_at": "2027-01-02T07:13:24Z"
+  },
   "milestone": "M5",
   "area": "services/appointment",
-  "depends_on": ["real-gdpr-erasure-audit-redact-index-appointment"],
+  "depends_on": [
+    "real-gdpr-erasure-audit-redact-index-appointment"
+  ],
   "checklist": [
     {
       "step": "Make the appointment migration tests that step down by a hard-coded count (scheduling_repo_test.go Steps -11/-15, canonical_sql_test.go Steps -7) derive the count from the number of migration files (or a named version constant), so the next migration does not force editing them again",
@@ -16,5 +22,12 @@
       "step": "In the appointment audit-index migration test (TestTheAuditLookupMigrationsKeepTheEraseResult), seed an audit row whose user_name is the erased customer and assert it is pseudonymised, so that dropping the `OR a.user_name = p_subject` predicate from migration 000015's indexed function fails a behavioural test, not only the kit-equality rendering pin",
       "done": true
     }
-  ]
+  ],
+  "review": {
+    "reviewed_at": "2027-01-02T07:16:13Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1351",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage gate services/appointment 100%; golangci-lint 0 issues; gofmt clean; repository tests -race -p 1 -count=1 pass; validator clean. stepsBackTo maps to the old -7/-11/-15 (15 up files). Mutation: removing 'OR a.user_name = p_subject' from migration 000015 fails the new actor-name assertions; reverted. No decisions needed. No non-blocking findings."
+  }
 }
