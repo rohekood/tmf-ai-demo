@@ -271,6 +271,7 @@ customer's premises (`SiteID`, derived by the decomposition from the product's `
 4. `audit.redact_subject` (migration `000011`, actor pseudonymisation on) redacts the audit rows: by
    `customer_id` for `service_orders` and by `service_order_id` for `service_order_items`; a
    `user_name` equal to the customer's id becomes the tombstone;
+   the function finds the rows through five expression indexes on `audit.logged_actions` (`original_data ->> 'customer_id'` and `'service_order_id'`, the same two on `new_data`, and `user_name`; migrations `000012` to `000016`, one `CREATE INDEX CONCURRENTLY` file each, the kit's `AuditRedactIndexMigrations`) instead of reading every audit row (measured by the kit: 4 to 6 s over 1 000 000 audit rows scanning, 13 to 24 ms indexed); migration `000017` re-renders it with `IndexedLookup`. Rolling back past `000017` needs nothing: the older function is correct with the indexes, only slow; a failed index build leaves an `INVALID` index to drop by hand (MIGRATIONS.md s.3). `audit_index_migrations_test.go` pins the files to the kit's rendering and the upgrade with audit rows in place;
 5. the customer goes into the tombstone ledger `erased_customers` (migration `000010`) and
    `evt.privacy.customer.erased` is queued in the outbox (the relay publishes it to `privacy.events`;
    outcome `nothing_found` for a second delivery or an unknown customer).
@@ -463,9 +464,15 @@ service has decomposed. Order Management refuses that cancel once the recorded f
 the final-order rule above only decides the narrow race between the two. In that race the services of the completed service order exist: Service Inventory consumes the same event on its own queue and terminates them (`services/service-inventory/docs/ARCHITECTURE.md` s.1); their resources are not released (follow-up).
 
 **Finding a cancelled product order whose service order is final.** `CancelForProductOrder` logs it at **Warn** with the
-message `product order cancelled but its service order is final and stays` and the fields `orderId` (the product order's id, the service order's `externalId`), `serviceOrderId` and `state`
+message `product order cancelled but its service order is final and stays` and the fields `orderId` (the product order's id, the service order's `externalId`), `serviceOrderId`, `customerId` and `state`
 (`completed` or `failed`). An operator searches the logs for that message; the two orders then disagree and are reconciled by hand
-(the follow-ups are `gap-025-product-order-cancel-followups`; the limits of the cancel are in order-management s.1.5).
+(the limits of the cancel are in order-management s.1.5; making the refusal an event Order Management records is
+`gap-025-product-order-cancel-refused-answer`). The log carries the customer so the operator can tell whose order it is without a lookup. The final
+order is read once, under the lock `Transition` takes: `Transition` returns it together with `ErrInvalidTransition`, so a database
+hiccup cannot fail (and dead-letter) a cancel that needs nothing more.
+The race that produces the log is real and wide: with resource allocation auto-completing, a cancel sent right after the service order showed
+`inProgress` (Order Management's recorded fulfilment lags about 1 s, the `evt.service.order.state.changed` outbox) ends with the product order cancelled, the
+service order `completed` and the pools still allocated.
 
 **A cancel that overtakes the create is not lost (decision, `gap-025-product-order-cancel`).** A product order
 is cancelled after `evt.order.management.completed`, but its service order is only created later, by
@@ -474,7 +481,13 @@ sits in the queue). The cancel then finds no service order and used to be droppe
 fulfil an order whose product order was cancelled. Now:
 * `CancelForProductOrder` takes the transaction's advisory lock on the external id
   (`pg_advisory_xact_lock`), finds no order and **records the external id** in `cancelled_product_orders`
-  (migration 6, audited, only ever added to), in the same transaction;
+  (migration 6, audited, only ever added to), in the same transaction. **Growth bound (decision, `gap-025-product-order-cancel-followups`):**
+  a row is written for every cancel that finds no service order, including each POCV compensation cancel of a saga that timed out (its
+  order was never decomposed); rows are never pruned. A recorded id is an order UUID, so it can never block a legitimately new order, and a
+  row is ~100 bytes: one per timed-out saga bounds the table by the saga timeout rate (millions of rows take tens of MB). Pruning is
+  therefore not built: a row older than the longest plausible create delay (the decomposition's retries, days at most) is dead weight, and an operator
+  may delete such rows by hand: `DELETE FROM cancelled_product_orders WHERE cancelled_at < now() - interval '30 days'` (the audit trigger records it).
+  A worker with a configured retention is built when the table is measurable as a problem (`real-data-retention-policy` is the place for it);
 * `CreateOrder` takes the same lock first, stores the order (acknowledged and announced, as ever) and, when the
   external id is recorded, **cancels it at once**: no resource order is requested, so there is nothing to release, and it is announced
   `cancelled` (previous state `acknowledged`, reason "the product order was cancelled"). Order Management records the
@@ -512,6 +525,8 @@ operator fixed it another way). `retry` calls `RetryFailedOrder`, in one transac
    final, so a ticket of a manual order that names another one resumes nothing);
 2. takes the advisory lock of the **product order id** (the one `CancelForProductOrder` takes) and checks the product order was not
    cancelled (`cancelled_product_orders`): a cancelled product order is not retried (logged at Info);
+   and that no other order of the product order is live (neither `failed` nor `cancelled`, `liveOrderOf`): the ticket is resolved and
+   nothing is placed (logged at Warn), see "One live order per product order" below;
 3. `CreateOrder` of the failed order's items (characteristics, relationships, delete targets included) under the new `externalId`, so
    the retry starts fulfilment like any new order (acknowledged, then inProgress and the resource orders).
 
@@ -529,6 +544,17 @@ changes for a normal order), and Order Management now reads `serviceOrder.orderI
 (`services/order-management/docs/ARCHITECTURE.md` s.1.4). Its ordering rule, which ignored every other service order, accepts a new
 service order's newer events when the recorded one **failed** (a retry supersedes the fallout) and still ignores the events of the failed
 order delivered again. Service Inventory and Assurance already used `orderId`.
+
+**Decision: one live order per product order (`gap-025-service-ordering-termination-after-retry-followups-followups`).** A retry is not
+placed while another order of the product order is `acknowledged`, `inProgress` or `completed` (the order the retry's own ticket placed is
+exempt, so a redelivery stays idempotent). TMF641 `serviceOrderItem` of action `add` creates one service for a product order item, and TMF638
+holds the one current instance of it (TMF622's product order item likewise maps to one product); a second retry beside a live order would
+create a second service of the same item and allocate its resources twice, and the termination (a TMF641 `delete` item naming that one
+service) could not take both down: its deactivation is one per delete item (`activation_requests` is unique on order and item). So
+termination takes down the one live order (`liveFulfilment`), and a second retry is possible only after the first ended `failed` or
+`cancelled`. Rejected: deactivating every completed order of the product order, which needs several deactivations per delete item (a
+migration) to undo a state the service should never have created. Orders stored before this rule with two live retries still terminate
+through the newest (below).
 
 **Decision: automatic once the operator says `retry`.** The operator's act is resolving the ticket with that code (PATCH
 `status: resolved`, `resolutionCode: retry`); there is no second confirmation step, and no retry limit beyond that each retry that fails
@@ -710,8 +736,9 @@ REST `POST serviceOrder` takes the same body.
   Closing the window needs Order Management to ask this service before it accepts the termination, or a fulfilment lock a retry respects;
   neither exists and both are outside this service.
 * **Deactivate.** A completed original with a completed activation for the item gets a deactivation, stored in `activation_requests`
-  (externalId `<delete order id>:<item id>`, `target_external_id` = the original activation's) and `cmd.service.deactivation.create` is
-  queued in the same transaction (docs/interfaces/service-activation.json). The order stays `inProgress`.
+  (externalId `<delete order id>:<item id>`; the original activation's externalId is the target of the
+  `cmd.service.deactivation.create` payload, `target_external_id`, and is not stored: the table has no such column)
+  and `cmd.service.deactivation.create` is queued in the same transaction (docs/interfaces/service-activation.json). The order stays `inProgress`.
 * **Results.** `evt.service.deactivation.completed|failed` arrive on `q.service.ordering.activation` (the two keys are bound there next to the
   activation results; same dead letters) and are applied under the order's row lock like an activation result. When every deactivation
   completed, `completeTermination` runs: it **releases the resources** (`releaseTargets`: each original resource request that is completed

@@ -1,0 +1,28 @@
+{
+  "title": "tmf-gitops: SMTP settings and Secret for Customer Engagement",
+  "description": "Raise the tmf-gitops change (for the owner to merge; gitops PRs need rainoko approval) that turns on the e-mail channel once the provider is chosen: the customer-engagement values (notificationChannel smtp, smtp.addr, smtp.from, smtp.username, smtp.tls, smtp.passwordSecret) and the Secret holding SMTP_PASSWORD, delivered through SOPS in rainoko/enercon-gitops (never kubectl create), plus an egress network-policy rule to the provider's submission port. Secrets are never put in plain text.",
+  "area": "tmf-gitops (separate repository)",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "gap-025-customer-engagement-smtp-chart",
+    "real-channel-provider-selection"
+  ],
+  "checklist": [
+    {
+      "step": "Open the tmf-gitops PR with the values and the SOPS-encrypted Secret (owner merges it)",
+      "done": false
+    },
+    {
+      "step": "Egress to the provider's SMTP port in clusters/dev/release/infra/network-policies/tmf.yaml",
+      "done": false
+    },
+    {
+      "step": "Link the PR here and close this task when it is merged",
+      "done": false
+    }
+  ],
+  "status": "open",
+  "milestone": "M6",
+  "questions": [],
+  "decisions": []
+}

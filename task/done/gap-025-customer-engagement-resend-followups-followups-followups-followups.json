@@ -1,0 +1,42 @@
+{
+  "title": "Follow-ups from gap-025-customer-engagement-resend-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #986 (https://github.com/rohekood/tmf-ai-demo/pull/986) of gap-025-customer-engagement-resend-followups-followups-followups.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/customer-engagement",
+  "depends_on": [
+    "gap-025-customer-engagement-resend-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Mutating lockForDelivery's deadline check from left <= 0 to left < 0 is caught only by a hang (the stubbed sleep cuts to 0 and the clock never advances, so the test run spins until killed, about 3 minutes) rather than by a failing assertion; give the exact-bound test a sleep stub or loop guard that fails fast when a zero-length pause is requested",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T22:52:15Z",
+      "recorded_by": "task-worker",
+      "decision": "Put the fail-fast guard (t.Fatalf when the sleep stub is asked for a pause <= 0) in the three sleep stubs of the lock-wait tests: GivesUpAfterTheLockWait, TheLockWaitCountsQueryTime, and ARowAnotherTransactionHolds.",
+      "rationale": "Mutating left <= 0 to left < 0 made a zero-length pause loop forever in the tests whose clock does not move on a zero pause. Verified by applying the mutation: two tests now fail at once with 'asked to pause 0s' instead of hanging. Rejected: a loop counter or a test-wide timeout, since the zero-length pause is the exact symptom and names the cause. No TMF intent involved (internal retry bound)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-customer-engagement-resend-followups-followups-followups-followups",
+    "pr_number": 1245,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1245",
+    "pushed_at": "2027-01-01T22:52:38Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T22:56:10Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1245",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Test-only. usecase tests pass with -race; coverage gate 100% for services/customer-engagement (with TESTCONTAINERS_HOST_OVERRIDE); golangci-lint 0 issues, vet and gofmt clean; board validator clean. Mutation left <= 0 -> left < 0 in lockForDelivery: two tests fail at once with 'asked to pause 0s' (no hang); reverted. No visible surface, no smoke run."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T22:59:04Z",
+    "verdict": "merge",
+    "notes": "Re-ran usecase tests with -race (pass), coverage gate 100% for services/customer-engagement, golangci-lint 0 issues, board validator clean. Repeated mutation left <= 0 -> left < 0 in lockForDelivery: two tests (ARowAnotherTransactionHolds, GivesUpAfterTheLockWait) fail at once with 'asked to pause 0s', no hang; reverted. TheLockWaitCountsQueryTime does not trip under this mutation (its pauses never reach 0), so its guard is a cheap defensive check, not the catcher; the exactness assertions stay intact. Diff is test-only plus task file move; decisions append-only, timestamps ordered (decision 22:52:15 < pushed 22:52:38 < reviewed 22:56:10)."
+  }
+}

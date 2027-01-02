@@ -1,0 +1,43 @@
+{
+  "title": "Raise the BFF recommendation deployment items on the tmf-gitops board",
+  "description": "The BFF serves GET /api/me/recommendations from the Recommendation service when bff.env.recommendation.url is set (gap-025-recommendation-bff-integration, bff chart 0.11.0, recommendation chart 0.2.0, umbrella 0.58.0). Deploying it is configuration in the tmf-gitops repository, which this board must not edit. This task tracks getting these items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here. The route stays off and the UI shows no recommendations until these are set; the recommendation service itself needs its own deployment items first.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-recommendation-bff-integration"
+  ],
+  "checklist": [
+    {
+      "step": "Recommendation is deployed in clusters/dev (recommendation.enabled=true with its own values: env.authTokenUrl, authAudience, productInventory.url and clientId, and the RECOMMENDATION_CLIENT_SECRET secret key), as in the recommendation chart's values.yaml",
+      "done": false
+    },
+    {
+      "step": "Values in clusters/dev/release/apps/tmf-platform.yaml: bff.env.recommendation.url (http://<release>-recommendation:8080); the umbrella refuses it while recommendation.enabled=false unless bff.env.recommendation.external=true",
+      "done": false
+    },
+    {
+      "step": "With networkPolicy enabled for recommendation and bff: recommendation.networkPolicy.ingress.bffPods=true (ingress to recommendation is the bff pods only); the bff egress rule to recommendation is rendered by the bff chart from the url",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T22:33:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Gitops deployment items tracked as their own raise-gitops task.",
+      "rationale": "Same pattern as raise-gitops-appointment-chart-items: this board must not edit tmf-gitops, so the items are listed here until a PR on that board carries them."
+    },
+    {
+      "timestamp": "2027-01-01T23:24:41Z",
+      "recorded_by": "task-worker",
+      "decision": "Umbrella version in this task is 0.58.0, not 0.57.0.",
+      "rationale": "#1147 merged first with 0.57.0; PR #1244 rebased and bumped to the next minor."
+    }
+  ]
+}

@@ -2,7 +2,7 @@ package rabbitmq
 
 import (
 	"context"
-	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -197,29 +197,30 @@ func TrackedConsumerConns() int {
 }
 
 // testWatchers counts live connection watcher goroutines through the watcherLifecycle seam.
-// Add happens only from trackConsumer under the registry lock; Wait only at test boundaries.
-var testWatchers sync.WaitGroup
+// A counter polled by AwaitConsumerWatchers (not a sync.WaitGroup) so a timed-out wait leaves
+// no goroutine blocked in Wait behind it.
+var testWatchers atomic.Int64
 
 func init() {
 	watcherLifecycle = func(started bool) {
 		if started {
 			testWatchers.Add(1)
 		} else {
-			testWatchers.Done()
+			testWatchers.Add(-1)
 		}
 	}
 }
 
 // AwaitConsumerWatchers waits until every connection watcher goroutine has exited, or the
-// timeout passes, and reports whether they all did. Tests that arm watchers (consumers on a
+// timeout passes, and reports whether they all did. It polls, so a timeout leaves nothing running. Tests that arm watchers (consumers on a
 // connection) call it after closing the connection so no goroutine outlives its test.
 func AwaitConsumerWatchers(timeout time.Duration) bool {
-	done := make(chan struct{})
-	go func() { testWatchers.Wait(); close(done) }()
-	select {
-	case <-done:
-		return true
-	case <-time.After(timeout):
-		return false
+	deadline := time.Now().Add(timeout)
+	for testWatchers.Load() > 0 {
+		if !time.Now().Before(deadline) {
+			return false
+		}
+		time.Sleep(time.Millisecond)
 	}
+	return true
 }

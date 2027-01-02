@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { ItemFee, OneTimeFee, PRICING_NOTICE_ID, PricingNotice, TaxBreakdown } from './cartTotals';
+import { ItemFee, ItemTaxRate, OneTimeFee, PRICING_NOTICE_ID, PricingNotice, TaxBreakdown } from './cartTotals';
 import { hasTax, isPricing } from './cartState';
 import type { Cart, CartItem } from './types';
 
@@ -102,12 +102,41 @@ describe('cartTotals', () => {
         });
     });
 
+    describe('ItemTaxRate', () => {
+        const item: CartItem = { id: 'i', offeringId: 'o', quantity: 1, price: 49.95, currency: 'EUR' };
+
+        it('shows the line rate as returned, e.g. a reduced rate', () => {
+            render(<ItemTaxRate item={{ ...item, taxRate: 0.09 }} />);
+            expect(screen.getByTestId('item-taxrate')).toHaveTextContent('incl. 9% VAT');
+        });
+
+        it('renders nothing when the rate is unknown or zero, never 0%', () => {
+            const unknown = render(<ItemTaxRate item={item} />);
+            expect(unknown.container).toBeEmptyDOMElement();
+            const zero = render(<ItemTaxRate item={{ ...item, taxRate: 0 }} />);
+            expect(zero.container).toBeEmptyDOMElement();
+        });
+    });
+
     describe('ItemFee', () => {
         const item: CartItem = { id: 'i', offeringId: 'o', quantity: 1, price: 49.95, currency: 'EUR' };
 
         it('shows the item fee in its own currency', () => {
             render(<ItemFee item={{ ...item, oneTime: { amount: 60, currency: 'USD' } }} />);
             expect(screen.getByTestId('item-onetime')).toHaveTextContent('+ US$60.00 one-time install fee');
+        });
+
+        it('shows the fee\'s own VAT rate, which can differ from the line\'s recurring rate', () => {
+            render(<ItemFee item={{ ...item, taxRate: 0.09, oneTime: { amount: 60, currency: 'EUR', taxRate: 0.2 } }} />);
+            expect(screen.getByTestId('item-onetime')).toHaveTextContent('+ €60.00 one-time install fee, incl. 20% VAT');
+        });
+
+        it('shows the fee rate on a one-time-only line (no recurring rate) and none when the fee rate is unknown', () => {
+            const only = render(<ItemFee item={{ ...item, price: 0, oneTime: { amount: 60, currency: 'EUR', taxRate: 0.09 } }} />);
+            expect(screen.getByTestId('item-onetime')).toHaveTextContent('one-time install fee, incl. 9% VAT');
+            only.unmount();
+            render(<ItemFee item={{ ...item, oneTime: { amount: 60, currency: 'EUR', taxRate: 0 } }} />);
+            expect(screen.getByTestId('item-onetime')).not.toHaveTextContent('VAT');
         });
 
         it('renders nothing for an item without a fee', () => {

@@ -72,7 +72,7 @@ Response (`domain.Serviceability`, `services/geo-address/internal/core/domain/ga
 
 An address the network does not serve is a normal answer (`served=false`), never an error. When
 served, `reason` is empty; when not served, `zone` and `technology` are empty. The platform
-reports any reason other than `OUT_OF_FOOTPRINT` as `OUT_OF_FOOTPRINT` (`services/geo-address/internal/usecase/address.go:125`), because
+reports any reason other than `OUT_OF_FOOTPRINT` as `OUT_OF_FOOTPRINT` (`services/geo-address/internal/usecase/address.go:126-130`), because
 its REST label and qualification know no other; a finer reason is an additive change (section 8).
 
 ### 2.2 StreetRanges (`services/geo-address/internal/core/ports/ports.go:67`)

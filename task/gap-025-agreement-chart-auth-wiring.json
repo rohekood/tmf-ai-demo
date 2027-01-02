@@ -1,0 +1,22 @@
+{
+  "title": "Agreement chart: wire the BFF caller and API authentication",
+  "description": "Follow-up of gap-025-agreement-chart-followups, whose items 1 and 2 are undeliverable until gap-025-agreement-read-api-auth lands (the BFF does not call agreement and the service has no auth env yet). Carried here verbatim. Each is a chart change: bump releases/charts/agreement and the umbrella releases/charts/tmf-platform by the same step (docs/KUBERNETES.md s.6), refresh Chart.lock from a temp copy, run scripts/check-helm-charts.sh.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "releases/charts",
+  "depends_on": [
+    "gap-025-agreement-read-api-auth"
+  ],
+  "checklist": [
+    {
+      "step": "When the BFF calls agreement (gap-025-agreement-read-api-auth item 3), add an opt-in networkPolicy.ingress.bffPods peer to releases/charts/agreement (as order-management has), the bff chart's AGREEMENT_URL env and umbrella/check-helm-charts.sh assertions; the bff chart is not touched by gap-025-agreement-chart",
+      "done": false
+    },
+    {
+      "step": "When gap-025-agreement-read-api-auth lands, wire AUTH_ISSUER_URL, AUTH_AUDIENCE and CUSTOMER_ID_CLAIM_KEY (and APP_ENV if read) in releases/charts/agreement, the HTTPS 443 egress for the issuer's JWKS, an umbrella auth guard like rating's and check-helm-charts.sh cases; update values.yaml and the umbrella comment that say the API is unauthenticated",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

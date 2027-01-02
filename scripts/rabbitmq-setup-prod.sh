@@ -43,6 +43,9 @@ create_user() {
   # configure="" — exchanges and queues are pre-created by K8s CRDs, services must not create their own
   # write=".*"  — publish to any exchange
   # read=".*"   — consume from any queue
+  # Exchange-to-exchange bindings (customer.events -> tmf.events) need read on the source and write on
+  # the destination; they are declared by the topology operator (rabbitmq-topology-credentials), not by
+  # these users, and write/read ".*" would cover them anyway.
   curl -sf -u "${ADMIN_USER}:${ADMIN_PASS}" \
     -H "Content-Type: application/json" \
     -X PUT "${BASE_URL}/permissions/${VHOST_ENC}/${user}" \

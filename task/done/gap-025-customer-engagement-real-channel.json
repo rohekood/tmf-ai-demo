@@ -1,0 +1,124 @@
+{
+  "title": "Customer Engagement: a real e-mail or SMS channel",
+  "description": "Split from gap-025-customer-engagement-followups, which delivered the failed message state (a send that failed domain.MaxSendAttempts times becomes failed). The service holds only the opaque customer id, so a real channel resolves the contact from Customer Management at send time (query.customer.get), never stores it and never logs it (also not in an error cause: the use case deliberately does not log the channel's error, the channel logs its own redacted cause). Send through the transactional outbox or a send-state machine (a 'sending' state claimed before the call) so a crash between the send and the mark cannot send twice. Needs a provider decision (e-mail vs SMS, which provider or a stub of it) before it is built.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/customer-engagement, services/customer-management",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "gap-025-customer-engagement-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Decide channel and provider; record the decision",
+      "done": true
+    },
+    {
+      "step": "Channel resolving the contact at send time; nothing stored or logged (pinned by a test that greps the logs and the database)",
+      "done": true
+    },
+    {
+      "step": "At-most-once send protection across a crash between send and mark (outbox or claimed 'sending' state), proven with a crash-injection test",
+      "done": true
+    },
+    {
+      "step": "MOVED to gap-025-customer-engagement-smtp-compose-smoke: Failing tests first, 100% coverage of touched files; compose smoke; service docs and docs/ANALYSIS.md row updated; harness:run-checks passes",
+      "done": true
+    },
+    {
+      "step": "Delivered here from the moved item: failing tests first, 100% coverage of touched files (gate printed 100% for customer-engagement and customer-management), service docs and docs/ANALYSIS.md row updated, harness:run-checks passes",
+      "done": true
+    },
+    {
+      "step": "Delivered here: the provider-neutral SMTP channel is recorded as decided (e-mail over SMTP); the concrete provider, sender identity and credentials are split to real-channel-provider-selection",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T00:32:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Channel: e-mail over SMTP (net/smtp, no new dependency), selected by NOTIFICATION_CHANNEL=smtp; the log channel stays the default. The provider, sender identity, credentials and cost are not decided here.",
+      "rationale": "The provider is money and credentials, an owner decision that TM Forum does not settle (TMF681 messageType is a free string). SMTP submission is what nearly every e-mail provider offers, so one adapter serves whichever is chosen; the alternative, a provider SDK or HTTP API, would pick the provider. SMS is another adapter behind the same port and is not built. The choice is its own task, real-channel-provider-selection (carries the question), so this PR is not blocked."
+    },
+    {
+      "timestamp": "2027-01-02T00:32:13Z",
+      "recorded_by": "task-worker",
+      "decision": "The contact comes from Customer Management through the existing query.customer.get on customer.events, with an opt-in request field contact=email that adds email to the reply; without it the reply holds no personal data.",
+      "rationale": "A new routing key would need a binding in scripts/rabbitmq/definitions.json and the same topology in tmf-gitops before the service could work (the apps run with passive declare). Opt-in on the existing key needs none, and the callers that read the pricing summary (pricing, recommendation, assurance, the party type lookup) never get an address. Rejected: adding email unconditionally to the summary (spreads PII to every caller), and copying the address into this service (the task forbids storing it). The address is the preferred valid contact medium of type Email (TMF629 ContactMedium), else the earliest created."
+    },
+    {
+      "timestamp": "2027-01-02T00:32:13Z",
+      "recorded_by": "task-worker",
+      "decision": "No consent or channel preference is asked for: the messages are transactional (order status, new bill) and a missing address or a provider refusal is a failed send.",
+      "rationale": "TMF681 CommunicationMessage carries a receiver and a state, no consent; consent in TM Forum's model belongs to Party Privacy (TMF632 partyPrivacyProfile), which this platform does not have, and service notices sent to perform the contract need none. A per-customer preference is recorded as not built in docs/interfaces/external/notification-channel.md section 11."
+    },
+    {
+      "timestamp": "2027-01-02T00:32:13Z",
+      "recorded_by": "task-worker",
+      "decision": "At-most-once send is a claimed inProgress state (TMF681 state value) committed before the provider is called, settled after, not the transactional outbox.",
+      "rationale": "The outbox publishes events from the same transaction as a state change; the send here is a call to an external system, which no database transaction can include, so the claim-then-send-then-settle machine is the fitting one (the task allows either). The send no longer runs inside a row-lock transaction, which also frees a pooled connection during the provider call. Rejected: keeping the send inside the transaction and relying on the provider to deduplicate (a crash after an accepted send repeats it); making the consumer retry an inProgress row (sends twice after a real crash)."
+    },
+    {
+      "timestamp": "2027-01-02T00:32:13Z",
+      "recorded_by": "task-worker",
+      "decision": "An inProgress claim is respected for domain.StaleClaim = 5 minutes; after that only an operator's Resend may take it over, never an event.",
+      "rationale": "A send is bounded at 10s, so an older claim belongs to a dead sender. The operator decides knowing the first send may have reached the customer (the Message-ID header lets the provider deduplicate it). Rejected: an automatic takeover (a second mail after a crash, the very thing forbidden) and no takeover at all (a message whose sender died before sending would be stuck forever with no remedy)."
+    },
+    {
+      "timestamp": "2027-01-02T00:32:13Z",
+      "recorded_by": "task-worker",
+      "decision": "The e-mail adapter returns and logs stage and SMTP reply code only, never the server's reply text, the address, subject or content; a lookup failure is wrapped without its cause.",
+      "rationale": "SMTP servers echo the recipient in 5xx replies ('550 <addr> user unknown'); the use case deliberately does not log the channel's error, and the channel must not carry the contact in it. The repository tests grep every table (audit trail included) and the whole log for the address."
+    },
+    {
+      "timestamp": "2027-01-02T00:32:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Not built here, handed off: chart values and version bumps, the tmf-gitops Secret and env, the compose mail-catcher smoke.",
+      "rationale": "The chart change needs the umbrella bump and Chart.lock refresh and the Secret goes through SOPS in enercon-gitops (owner merges); both are useless until the provider is chosen. The compose stack could not be brought up on this loaded host, and the claim is not made that it was smoked. Three follow-up tasks carry them: gap-025-customer-engagement-smtp-chart, raise-gitops-customer-engagement-smtp, gap-025-customer-engagement-smtp-compose-smoke."
+    },
+    {
+      "timestamp": "2027-01-02T00:54:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Corrective to the no-consent decision: TMF632 is Party Management, not the privacy API. TM Forum's privacy and consent API is TMF644 Privacy Management (resources PrivacyProfile and PrivacyAgreement, with their specifications). The earlier 'TMF632 partyPrivacyProfile' citation was wrong. No TM Forum spec file is in this repo (docs/ only names the APIs), so the TMF644 resource names come from TM Forum's Open API table and are not checked against the spec text here; the repo's docs (docs/ANALYSIS.md) label TMF644 'Policy Management', which is a separate inconsistency not touched by this task.",
+      "rationale": "Decisions are append-only, so the old entry stays and this one supersedes its citation. The conclusion is unchanged: TMF681 carries no consent field, and a per-customer consent record would be a TMF644 PrivacyAgreement or PrivacyProfile, not built here."
+    },
+    {
+      "timestamp": "2027-01-02T00:54:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Transactional notices (order status, new bill) stay sent without a consent record, as shipped. Whether that is lawful (performance of the contract) and whether a customer opt-out is needed is legal policy that neither TMF681 nor TMF644 settles, so it is raised as an owner question on real-channel-provider-selection (the question task this PR creates), not on this task.",
+      "rationale": "Keeping the question off this task means this PR is not blocked on it. Rejected: blocking the channel on consent (the log channel remains the cluster default until the provider is chosen, so nothing is mailed meanwhile); rejected: asking marketing-style opt-in for contract notices."
+    },
+    {
+      "timestamp": "2027-01-02T00:54:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Hand-off of the compose smoke is the MOVED item with the original text verbatim; the target gap-025-customer-engagement-smtp-compose-smoke carries that original item unticked. The chart and gitops follow-ups (gap-025-customer-engagement-smtp-chart, raise-gitops-customer-engagement-smtp) are new tasks created from this work, not moved checklist items, so they have no checklist entry here.",
+      "rationale": "Review found that a MOVED entry must quote an original item, and that a task may not add a ticked item for work it did not do."
+    },
+    {
+      "timestamp": "2027-01-02T00:54:56Z",
+      "recorded_by": "task-worker",
+      "decision": "notification-channel.md section 2.2 corrected to match the code: a customer with no usable address (domain.ErrNoContact) is retried up to MaxSendAttempts and then failed, like any other send failure.",
+      "rationale": "Rejected: adding a typed fail-at-once to the code; TMF681 and the owner have not asked for it, it is already listed as not built in section 11, and it would change behaviour in a rework round."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-customer-engagement-real-channel",
+    "pr_number": 1275,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1275",
+    "pushed_at": "2027-01-02T00:35:50Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T01:26:25Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1275",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2: all five blocking findings fixed (original items 1-3 byte-identical; MOVED item exact and target carries the original verbatim unticked; invented MOVED removed; TMF644 corrective decision appended with all 7 earlier decisions byte-identical; consent question recorded on real-channel-provider-selection, a file created by this PR, no existing item edited; notification-channel.md 2.2 matches ErrNoContact retry path). Tests for customer-engagement and customer-management pass with -race -p 1 -count=1; coverage gate 100% for both; golangci-lint, gofmt, external citations and board validator clean. CI checks were still pending at review time. Non-blocking findings tracked in gap-025-customer-engagement-real-channel-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T01:39:43Z",
+    "verdict": "merge",
+    "notes": "Re-ran: customer-engagement and customer-management tests (-race -p 1 -count=1, TESTCONTAINERS_HOST_OVERRIDE) all ok; coverage gate 100% for both modules; golangci-lint 0 issues in both; check-external-doc-citations ok (248); board validator clean (1285 files). Byte-checked with jq: checklist items 1-3 identical to merge-base, MOVED item = \"MOVED to gap-025-customer-engagement-smtp-compose-smoke: \" + original item 4 exactly, target task carries original item 4 verbatim and unticked; first 7 decisions byte-identical across all PR commits; real-channel-provider-selection.json absent at merge-base (new in PR). Mutation: disabled the STARTTLS-unsupported refusal in email.go, TestEmail_ServerRefusalsNameTheStageAndCodeButNeverTheServersText/no_starttls failed, reverted. Read the SMTP channel, use-case claim/settle, customer-management contact=email handler and docs; crash-injection and log/db-grep tests exist. mergeStateStatus UNSTABLE (only CodeQL Analyze checks pending), not DIRTY or BEHIND."
+  }
+}

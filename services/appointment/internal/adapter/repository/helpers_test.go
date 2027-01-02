@@ -3,6 +3,7 @@ package repository_test
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -17,6 +18,16 @@ import (
 func run(t *testing.T, db *gorm.DB, fn func(ctx context.Context) error) error {
 	t.Helper()
 	return repository.NewTransactionManager(db).Run(context.Background(), fn)
+}
+
+// stepsBackTo is the number of down steps from the latest migration to the schema at version v, so a
+// test that rolls back to a version does not name a count that the next migration would change.
+func stepsBackTo(t *testing.T, v int) int {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join("migrations", "*.up.sql"))
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, len(files), v, "the schema to roll back to exists")
+	return v - len(files)
 }
 
 var slot = time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)

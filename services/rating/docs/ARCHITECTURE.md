@@ -144,8 +144,12 @@ row; the order consumer's writes keep their own audit user (`system.rating`), th
      fixed and deployed, such as a free item without `taxRate`, which is rated since this change). **Not fixable
      by replay:** the order carries no VAT rate (quote-started orders priced before the quote kept the rate,
      pre-migration carts, section 6) or is malformed: the event stays invalid and is dead-lettered again.
-     There is no tool to rate such an order by hand yet; record the order id, tell the Pricing/cart owner,
-     and only then purge the message.
+     Rate it with the operator endpoint (section 6, "Orders without a VAT rate"): take the `orderId` from the
+     dead-lettered message and post only `{orderId, taxRates}` (the customer and the items are read from Order
+     Management, never from the message; a copied event body is a `400`), for example
+     `curl -X POST .../tmf-api/rating/v1/orderRating -H "Authorization: Bearer $OPERATOR_TOKEN" -H 'Content-Type: application/json'
+     -d '{"orderId":"<orderId of the message>","taxRates":{"<item id>":0.22}}'`. Purge the message only after a
+     `201` (or a `200` with `[]`, the charges exist already). Malformed orders stay dead-lettered.
   3. Replay goes **through the default exchange to the consumer's own queue** (routing key `q.rating`), never
      through `ex.domain.order`, which would fan the event out to every other consumer of
      `evt.order.management.completed` a second time. Use the shovel ("Move messages" in the management UI, or
@@ -187,13 +191,60 @@ row; the order consumer's writes keep their own audit user (`system.rating`), th
   one-time fee entry always had its own `taxRate`. A quote created from a cart priced before that rate
   existed, or accepted before the quote carried it, has an unknown rate: its order still omits `taxRate`
   and is dead-lettered. VAT comes from the catalog's tax category and is never defaulted to 0%, and a
-  replay cannot fix it (the order carries no rate): an operator has to rate that order by hand.
+  replay cannot fix it (the order carries no rate): an operator rates that order through
+  `POST /tmf-api/rating/v1/orderRating` (next item).
+* **Orders without a VAT rate: the operator endpoint (`gap-025-rating-quote-order-tax-rate-followups`).**
+  `POST /tmf-api/rating/v1/orderRating` is a **custom operator endpoint, not a TM Forum operation** (no TMF API
+  rates an order by hand), so its path is no TMF conformity claim. Scope `order:rate` (an operator's; no customer token carries it, `403`
+  otherwise). The body is `orderId` and `taxRates` and **nothing else**: an object from item key (the item's `id`,
+  or `#<position>` for an item without one) to the rate, a fraction from 0 to 1, for that item's **recurring**
+  price. A body with any other member (`customerId`, `items`, a quantity, a price) is a `400`, so the caller can
+  never name a customer or an amount. Rating reads the order itself from Order Management, TMF622
+  `GET productOrder/{id}`, with its own client-credentials token (scope `order:read:any`): the customer is the
+  order's `relatedParty` with role `customer` and the items are its `productOrderItem`, the same items
+  `evt.order.management.completed` carries. It fills the recurring entries that carry no rate and rates the order
+  exactly as the consumer does (same charges, same `evt.billing.charge.created` through the outbox, same account
+  lookup), attributed in the audit trail to the operator's token subject.
+  Answers: `201` with the charges it stored; `200` with `[]` when a racing consumer stored them first (storing is
+  idempotent per order, item and type, so nothing is charged twice); `400` for a body that is not exactly
+  `{orderId, taxRates}` or rates that do not fit (an item key that matches no item, an item without a recurring
+  price, a rate outside 0 to 1, an order with several `customer` parties (refused, not rated for the first), a recurring entry that carries a rate already: the rate of an order is never
+  overridden; an `orderId` that is no UUID; an order without a customer); `404` for an unknown order; `409` for an
+  order that is not `completed` (only a completed order is rated, as only its completed event triggers the
+  consumer) or that has charges already (an order is rated once); `422` when the order still cannot be rated;
+  `501` when Order Management is not configured; `502` when it cannot be read.
+  Configuration: `ORDER_MANAGEMENT_URL` switches the endpoint on; without it the endpoint answers `501` and nothing
+  else changes (the order charges and usage do not need it). With it `AUTH_TOKEN_URL`, `AUTH_AUDIENCE` and
+  `ORDER_MANAGEMENT_CLIENT_ID` (with `ORDER_MANAGEMENT_CLIENT_SECRET`) are required, like `PRICING_URL`. The chart
+  values, the client and the `order:read:any` grant are not wired yet (follow-up
+  `gap-025-rating-quote-order-tax-rate-followups-followups`).
+  Decision: the order, and with it the customer and every price, comes from the **stored order** and not from the
+  request, so an `order:rate` holder can only rate what the customer was really sold (TMF622 `ProductOrder` is the
+  system of record of an order's parties and item prices). Rejected: accepting the dead-lettered event as the body
+  (it lets an operator invent a customer or an amount, and turns a billable charge into caller input); Rating
+  storing the dead-lettered event itself (a second copy of the order that can drift from Order Management, and a
+  new table and migration in a service whose consumer dead-letters before it stores anything).
+  The rate is the **operator's reading of the catalog tax category of the offering** (Pricing's rate table),
+  supplied explicitly; Rating never guesses it and never defaults to 0%. Rejected: a one-off backfill of
+  the quote items (the price the customer accepted is not re-derived afterwards: TMF648 quote and TMF622 order
+  item prices carry `taxRate` with the price, and a stored quote is not rewritten); a Pricing lookup by offering
+  (Pricing has no such endpoint, and VAT is due at the rate in force when the supply is billed, so a current catalog
+  reading by the operator is as right as one Pricing would give). Follow-up
+  `gap-025-rating-order-tax-rate-from-pricing` makes Rating ask Pricing for the offering's rate so the operator need
+  not supply it. The `order:rate` scope is enforced in Rating only and **must be granted** to operators in the
+  token issuer (Auth0, like `usage:write`): until it is, the endpoint answers `403` to every token
+  (`gap-025-rating-quote-order-tax-rate-followups-followups` tracks the grant). No migration and no new consumer.
 * **Carts priced before** the cart migration 000006 have an unknown (NULL) rate on their items
   until repriced (any cart change reprices): the cart omits `taxRate` from their recurring entry
   (a real 0% rate is emitted as 0 and rated), so an order of such a cart is dead-lettered rather
   than rated without VAT.
 * No billing period or proration: a recurring charge is "one period of the item"; periods belong to
   invoicing.
+* **A cancelled order stays charged (`gap-025-product-order-cancel-followups`).** Rating rates on `evt.order.management.completed` and
+  does not consume `evt.order.management.cancelled` (TMF622 `cancelProductOrder`, Order Management s.1.5), so the charges of an order that is
+  then cancelled are kept and invoicing bills them. Decision: the cancel event will reverse the order's charges (a reversing record per charge,
+  idempotent per order, never a delete, so the history and invoicing's credit note stay consistent); until then an operator corrects the bill
+  by a credit note (billing-invoicing). Task `gap-025-rating-reverse-on-cancel`.
 
 ## 7. Usage rating (TMF635, `gap-025-rating-usage`)
 **Decisions.**

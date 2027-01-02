@@ -1,0 +1,69 @@
+{
+  "title": "Follow-ups from gap-025-invoicing-api-auth review",
+  "description": "Non-blocking findings from the review of PR #835 (https://github.com/rohekood/tmf-ai-demo/pull/835), parent task gap-025-invoicing-api-auth.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/billing-invoicing",
+  "depends_on": [
+    "gap-025-invoicing-api-auth"
+  ],
+  "checklist": [
+    {
+      "step": "MOVED to gap-025-invoicing-api-auth-followups-followups: docs/architecture/PERSONAL_DATA.md s.3.9 says bills.billing_account_id is 'a UUID; no customer column' reached only through Account Payment's account, but Billing, Rating and evt.bill.issued all use billing_account_id = the customer id (and the API now authorises on it). Correct the row and make real-gdpr-erasure-billing-invoicing treat bills/credit_notes by billing_account_id as customer-keyed data",
+      "done": true
+    },
+    {
+      "step": "Decide and document in API_AUTH.md/PERSONAL_DATA.md whether the bill-run operator's token sub on the evt.bill.issued X-User-ID header (relayed to customer-engagement) is acceptable under the GDPR header rule (it is a staff/service identity, never the customer, because the bill run is operator-only); if the rule is strict, relay the system user instead and keep the sub only in the audit rows",
+      "done": true
+    },
+    {
+      "step": "Optional hardening: the bill run accepts any token holding billrun:create:any, also one that carries a customer claim; consider refusing a token with a customer claim so the scope can never sit on a customer-facing credential (issuer misconfiguration guard), with a test",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:43:00Z",
+      "recorded_by": "task-worker",
+      "decision": "PERSONAL_DATA.md 3.9 now says billing_account_id is the customer id for bills and credit_notes (and the same key in payment_allocations, terminated_items, bill_collections, bill_dunning), and that real-gdpr-erasure-billing-invoicing must treat them as customer-keyed. I did not edit that task's checklist (another task's).",
+      "rationale": "The erasure task cites PERSONAL_DATA.md 3.9 as its evidence, so the corrected row is what its worker reads; its step 'confirmed no billing table reaches the person' is contradicted and must be resolved there. Rejected: rewriting that task's checklist here (rule: never edit another task's checklist)."
+    },
+    {
+      "timestamp": "2027-01-01T21:43:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The bill run's token sub on evt.bill.issued X-User-ID is acceptable under the GDPR header rule; the system user is not relayed instead.",
+      "rationale": "The bill run and payment allocation are operator-only and now refuse any token carrying a customer claim, so the sub is always a staff or service identity, never the data subject (the outbox rule in PERSONAL_DATA.md 4.9/4.10 only strips the user when it names the customer). It also keeps audit rows un-matchable by audit.redact_subject. TMF678 has no actor-header rule for bill creation; the identity is a platform concern. Rejected: relaying a system user, which would lose operator attribution in customer-engagement for no privacy gain."
+    },
+    {
+      "timestamp": "2027-01-01T21:43:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Implemented the optional hardening: runBill and allocatePayments answer 403 (insufficient_scope, billrun:create:any) for a token with a customer claim even when it holds the scope (handler.mayRunBills), with a test.",
+      "rationale": "Cheap guard against an issuer misconfiguration putting an operator-only scope on a customer credential; it also makes the X-User-ID decision above structurally true. Rejected: leaving it as documentation only."
+    },
+    {
+      "timestamp": "2027-01-01T22:30:36Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 is split: the PERSONAL_DATA.md 3.9 correction is delivered in PR #1239; making real-gdpr-erasure-billing-invoicing treat bills/credit_notes as customer-keyed is handed off to gap-025-invoicing-api-auth-followups-followups (item 1 is marked MOVED and stays ticked as a hand-off).",
+      "rationale": "The erasure task's checklist belongs to another task and may not be edited here; the receiving follow-up task now carries item 1's original text unticked plus a note that the doc half is already done. Rejected: rewording item 1 smaller (forbidden), and unticking it (it would block this PR on work that cannot be done in it)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-invoicing-api-auth-followups",
+    "pr_number": 1239,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1239",
+    "pushed_at": "2027-01-01T21:43:17Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T22:42:56Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1239",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1 (head f950e68f). Only task JSON changed since the full run (08d3bfa9..f950e68f: two task files); code tests, 100% coverage gate, lint and mutation from the earlier pass still apply. Item 1 reads \"MOVED to gap-025-invoicing-api-auth-followups-followups: <original text verbatim>\" (checked against git history, identical), stays ticked as a hand-off. The receiving task carries the verbatim text unticked plus a separate note item, and its old items are unchanged. One decision appended, earlier ones untouched. Board validator passes. No visible surface."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T22:46:08Z",
+    "verdict": "merge",
+    "notes": "Head e535162b. Only task JSON changed since 08d3bfa9; item 1 is the verbatim original after the MOVED prefix and the receiving task carries it unticked; decisions append-only; board validator clean. Re-ran coverage gate for services/billing-invoicing (100%), golangci-lint (0 issues). PERSONAL_DATA 3.9 checked against migrations 000001/5/6/8/11/12: billing_account_id on bills, credit_notes, payment_allocations, terminated_items, bill_collections, bill_dunning, no customer column."
+  }
+}

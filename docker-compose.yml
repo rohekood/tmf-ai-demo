@@ -148,6 +148,11 @@ services:
       # any id and needs no secret.
       - APPOINTMENT_CLIENT_ID=${APPOINTMENT_CLIENT_ID:-self-service-bff}
       - APPOINTMENT_CLIENT_SECRET=${APPOINTMENT_CLIENT_SECRET:-}
+      # GET /api/me/recommendations serves the caller's up-sell and cross-sell offers from the
+      # Recommendation service (TMF680). Its API takes no credential yet. The offers are advisory: while
+      # the service is down the BFF answers an empty list. The BFF default is off, set RECOMMENDATION_URL=
+      # empty to turn it off here.
+      - RECOMMENDATION_URL=${RECOMMENDATION_URL-http://recommendation:8080}
       # Rate limits (per user on /api, per client address for anonymous /api calls and websocket
       # connects, per connection for websocket frames); see
       # services/self-service/docs/BFF_RATE_LIMITING.md. Empty = the BFF's production default.
@@ -708,6 +713,15 @@ services:
       # AUTH_ISSUER_URL=http://token-issuer:9000/ (refused when APP_ENV=production or in Kubernetes).
       - AUTH_ISSUER_URL=${AUTH_ISSUER_URL:-https://${AUTH0_DOMAIN:-rohekood.eu.auth0.com}/}
       - AUTH_AUDIENCE=${AUTH0_AUDIENCE:-http://localhost/api}
+      # E-mail channel, off by default (unset NOTIFICATION_CHANNEL is the log channel). To send over
+      # SMTP into the mail catcher below, start with the mail-catcher profile and
+      #   NOTIFICATION_CHANNEL=smtp SMTP_ADDR=mail-catcher:1025 SMTP_FROM=noreply@example.test \
+      #   SMTP_TLS=none docker compose --profile mail-catcher up -d
+      # (SMTP_TLS=none is for a catcher only: the service refuses it together with credentials).
+      - NOTIFICATION_CHANNEL=${NOTIFICATION_CHANNEL:-}
+      - SMTP_ADDR=${SMTP_ADDR:-}
+      - SMTP_FROM=${SMTP_FROM:-}
+      - SMTP_TLS=${SMTP_TLS:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -717,6 +731,18 @@ services:
       # order, the first events dead-letter (customer_lookup_failed) until an operator replays them.
       customer-management:
         condition: service_started
+
+  # Local mail catcher for customer-engagement's e-mail channel (NOTIFICATION_CHANNEL=smtp), opt-in
+  # behind the profile mail-catcher and for local compose only: never a chart image (it is not on
+  # the cluster allow-list). SMTP on mail-catcher:1025 inside the network; the web UI and REST API
+  # on http://localhost:${MAIL_CATCHER_PORT:-8025} (GET /api/v1/messages).
+  mail-catcher:
+    profiles: ["mail-catcher"]
+    image: docker.io/axllent/mailpit:latest@sha256:6193f8a6c9c055a0534a217790bfd6249f03d8ae08c3a12b92f6816c66459b88
+    container_name: tmf-mail-catcher
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MAIL_CATCHER_PORT:-8025}:8025"
 
   rating:
     # Rating, first slice: consumes Order Management's evt.order.management.completed

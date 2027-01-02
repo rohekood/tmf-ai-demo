@@ -1,0 +1,58 @@
+{
+  "title": "CI workflow for services/order-management",
+  "description": "Split from gap-002-order-management-step-followups. services/order-management has no per-service CI workflow, unlike pocv-ci.yml and shopping-cart-ci.yml built on _service-ci-template.yml. Add .github/workflows/order-management-ci.yml the same way. This touches .github/workflows/, a humanMergePaths entry, so a human must merge the PR.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": ".github/workflows",
+  "depends_on": [
+    "gap-002-order-management-step",
+    "release-pipeline-remaining-services-followups"
+  ],
+  "checklist": [
+    {
+      "step": "order-management-ci.yml on _service-ci-template.yml modelled on shopping-cart-ci.yml (paths filter), delivered by release-pipeline-remaining-services; actionlint clean",
+      "done": true
+    },
+    {
+      "step": "MOVED to gap-002-order-management-ci-followups: After the first real merge to main that touches pkg/ or services/order-management, the order-management workflow ran green, cut order-management-v1.0.0 and pushed ghcr.io/rohekood/order-management:<tag> (verified in release-pipeline-remaining-services-followups)",
+      "done": true
+    },
+    {
+      "step": "harness:validate-task-board passes",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T23:32:06Z",
+      "recorded_by": "task-worker",
+      "decision": "Workflow file delivered by release-pipeline-remaining-services; 'runs green' left open",
+      "rationale": "order-management-ci.yml was added with the other 21 services in release-pipeline-remaining-services. The workflows never ran on PR #1011 (path filters and task/ branch), so 'runs green' is not demonstrated and stays unticked until the first real merge; pr-decision reopened this task for that reason (board rule: never tick an item without its deliverable)."
+    },
+    {
+      "timestamp": "2027-01-01T23:56:29Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 verified delivered; item 2 (release cut + image push) still not demonstrated, left unticked",
+      "rationale": "Item 1: .github/workflows/order-management-ci.yml:1-27 calls ./.github/workflows/_service-ci-template.yml with a paths filter on services/order-management/** and pkg/**. Workflow has run on main and passed (e.g. run 53217189217, success, 2027-01-01T23:35Z), so 'runs green' holds. But in that run Semantic Release succeeded without publishing, so Resolve Version set is_release=false and 'Build and push' was skipped (_service-ci-template.yml:157-170 'No releasable commits found'); no order-management-v* tag exists (git ls-remote --tags) and no release is listed, so no ghcr.io image was pushed. Cause: main's squash-commit titles ('Follow-ups from ... review (#N)') are not conventional commits semantic-release counts, so nothing is releasable. Rejected: dispatching the workflow manually (force-patch tag 0.0.1 and pushing an image Flux may roll out is an outward action not authorised by this task) and ticking on green alone (item requires tag and image). Needs a feat:/fix: commit touching services/order-management or pkg on main, or an owner-approved workflow_dispatch; tracked by release-pipeline-remaining-services-followups."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-002-order-management-ci",
+    "pr_number": 1259,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1259",
+    "pushed_at": "2027-01-01T23:56:52Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T23:58:05Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1259",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only PR. Item 1 verified: .github/workflows/order-management-ci.yml calls _service-ci-template.yml with paths services/order-management/** and pkg/**; main runs 53217189217 and 53198682509 succeeded. Item 2 verified unmet: git ls-remote --tags origin 'order-management-v*' is empty and gh release list has no order-management release (run 53217189217 skipped 'Build and push'). The orchestrator must not cut tags, so item 2 is handed off verbatim (MOVED) to gap-002-order-management-ci-followups, which depends on release-pipeline-first-release-verification. Corrections to the worker decision: it says 'tracked by release-pipeline-remaining-services-followups', but that task is closed and its item was MOVED to release-pipeline-first-release-verification; and 'no service ever releases' is false (30+ releases exist, e.g. service-inventory-v1.0.1, quote-v1.0.0): order-management has had no releasable commit under services/order-management since the workflow landed, so semantic-release-monorepo finds nothing. PR-title lint requiring conventional prefixes is already tracked as an item in real-release-pipeline-self-service-images-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T23:58:43Z",
+    "verdict": "merge",
+    "notes": "Board-only diff (3 task files vs main). Item 1: order-management-ci.yml exists, main runs 53217189217 and 53198682509 succeeded. Item 2 unmet: no order-management-v* tag on origin; followups item text verbatim equals main's item 2 and is unticked; followups depends_on resolves (gap-002-order-management-ci, release-pipeline-first-release-verification). No other task edited, decisions append-only, board validator passes."
+  }
+}

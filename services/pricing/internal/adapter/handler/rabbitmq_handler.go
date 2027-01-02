@@ -236,7 +236,8 @@ func (h *PricingHandler) HandleCatalogEvent(ctx context.Context, payload []byte)
 }
 
 // customerEvent is the subset of the customer (evt.customer.created|updated carries the whole
-// customer) that Pricing needs: the "tier" characteristic.
+// customer) that Pricing needs: the "tier" characteristic and
+// the country of the postal address (the tax region).
 type customerEvent struct {
 	ID              string    `json:"id"`
 	UpdatedAt       time.Time `json:"updatedAt"`
@@ -244,6 +245,31 @@ type customerEvent struct {
 		Name  string `json:"name"`
 		Value string `json:"value"`
 	} `json:"characteristics"`
+	ContactMediums []struct {
+		MediumType string `json:"mediumType"`
+		Preferred  bool   `json:"preferred"`
+		Country    string `json:"country"`
+	} `json:"contactMediums"`
+}
+
+// country is the tax region of the customer: the country of the preferred postal address that
+// names one, else of the first postal address that does (TMF629 contactMedium / TMF632
+// geographicAddress country). Empty when there is none.
+func (e customerEvent) country() string {
+	first := ""
+	for _, m := range e.ContactMediums {
+		c := strings.TrimSpace(m.Country)
+		if c == "" || !strings.EqualFold(strings.TrimSpace(m.MediumType), "postal") {
+			continue
+		}
+		if m.Preferred {
+			return c
+		}
+		if first == "" {
+			first = c
+		}
+	}
+	return first
 }
 
 // HandleCustomerEvent handles evt.customer.created|updated and keeps the tier replica current.
@@ -263,7 +289,7 @@ func (h *PricingHandler) HandleCustomerEvent(ctx context.Context, payload []byte
 			break
 		}
 	}
-	return h.customerUC.SyncCustomerTier(ctx, event.ID, tier, orderingTime(event.UpdatedAt))
+	return h.customerUC.SyncCustomerTier(ctx, event.ID, tier, event.country(), orderingTime(event.UpdatedAt))
 }
 
 // campaignEvent is the payload of evt.campaign.created|updated (the whole campaign) and

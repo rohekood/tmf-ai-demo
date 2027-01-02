@@ -100,6 +100,43 @@ func TestUpdatePriceUseCase_UpdatePrice(t *testing.T) {
 		assert.Equal(t, "oneTime", totals[1].(map[string]any)["priceType"])
 	})
 
+	t.Run("maps Pricing's discounts to priceAlteration of the recurring price and replaces them on a reprice", func(t *testing.T) {
+		mockRepo := new(MockCartRepository)
+		uc := usecase.NewUpdatePriceUseCase(mockRepo)
+		cart := &domain.Cart{ID: "cart-1", Version: 1, Items: []domain.CartItem{{ID: "item-1"}, {ID: "item-2"}}}
+		mockRepo.On("Get", ctx, "cart-1").Return(cart, nil)
+		var published []domain.OutboxEvent
+		mockRepo.On("Save", ctx, cart, mock.AnythingOfType("[]domain.OutboxEvent")).
+			Run(func(a mock.Arguments) { published = a.Get(2).([]domain.OutboxEvent) }).Return(nil)
+		cmd := ports.UpdateCartPriceCommand{CartID: "cart-1", ForVersion: 1, Currency: "EUR", Items: []ports.ItemPriceDTO{
+			{ItemID: "item-1", UnitAmount: 35, Currency: "EUR", Discounts: []ports.DiscountDTO{{Name: "VIP", Amount: -4}, {Name: "Summer", Amount: -1.01}}},
+			{ItemID: "item-2", UnitAmount: 5, Currency: "EUR"},
+		}}
+
+		require.NoError(t, uc.UpdatePrice(ctx, cmd))
+
+		assert.Equal(t, []domain.PriceAlteration{
+			domain.NewPriceAlteration("VIP", -4, "EUR"), domain.NewPriceAlteration("Summer", -1.01, "EUR"),
+		}, cart.Items[0].PriceAlterations)
+		assert.Empty(t, cart.Items[1].PriceAlterations)
+		var evt struct {
+			Items []struct {
+				ItemPrice []map[string]any `json:"itemPrice"`
+			} `json:"items"`
+		}
+		require.NoError(t, json.Unmarshal(published[0].Payload, &evt))
+		assert.Equal(t, []any{
+			map[string]any{"name": "VIP", "priceType": "recurring", "price": map[string]any{"dutyFreeAmount": map[string]any{"unit": "EUR", "value": -4.0}}},
+			map[string]any{"name": "Summer", "priceType": "recurring", "price": map[string]any{"dutyFreeAmount": map[string]any{"unit": "EUR", "value": -1.01}}},
+		}, evt.Items[0].ItemPrice[0]["priceAlteration"], "the published cart carries the alterations on the recurring entry")
+		assert.NotContains(t, evt.Items[1].ItemPrice[0], "priceAlteration", "no discount, no key")
+
+		// The campaign ended: the next answer has no discount, so the item loses its alterations.
+		cmd.Items[0].Discounts = nil
+		require.NoError(t, uc.UpdatePrice(ctx, cmd))
+		assert.Empty(t, cart.Items[0].PriceAlterations)
+	})
+
 	t.Run("a repriced cart that loses its fee has no oneTime left", func(t *testing.T) {
 		mockRepo := new(MockCartRepository)
 		uc := usecase.NewUpdatePriceUseCase(mockRepo)

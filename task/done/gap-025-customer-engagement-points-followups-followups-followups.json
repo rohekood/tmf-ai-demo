@@ -1,0 +1,47 @@
+{
+  "title": "Follow-ups from gap-025-customer-engagement-points-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-025-customer-engagement-points-followups-followups (PR #979).",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/customer-engagement",
+  "depends_on": [
+    "gap-025-customer-engagement-points-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "TestEngagementConsumerOptions_KeepTheRetryDefaults pins the consumer options by counting them (an option is an opaque func in pkg/rabbitmq): expose the effective retry settings from pkg/rabbitmq (e.g. a Consumer or options accessor returning max retries and backoff) so the test can assert the real values against customer.BreakerCooldown instead of a count that also trips on harmless options",
+      "done": true
+    },
+    {
+      "step": "services/customer-engagement/docs/ARCHITECTURE.md (4.2 discount paragraph, and the domain.Discount comment) now has lines well over the 100 column wrap of the surrounding text after the CLF/UYW addition: re-wrap them",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T23:05:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Added pkg/rabbitmq.EffectiveRetryPolicy(opts ...ConsumerOption) RetryPolicy, which applies the options to a defaults-only consumer and returns the max retries and backoff; the engagement test asserts those against the defaults and customer.BreakerCooldown.",
+      "rationale": "Rejected exporting fields from the opaque consumer or a Consumer interface accessor: the interface has other implementations and the settings are needed before a broker connection exists. A function over the options needs no connection and leaves the Consumer API unchanged. TMF658 (Loyalty) does not speak to consumer retry, so it does not apply."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-customer-engagement-points-followups-followups-followups",
+    "pr_number": 1247,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1247",
+    "pushed_at": "2027-01-01T23:05:42Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T23:14:29Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1247",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage gate 100% for pkg (module of pkg/rabbitmq) and services/customer-engagement with TESTCONTAINERS_HOST_OVERRIDE; golangci-lint 0 issues on both; gofmt clean. Mutation: EffectiveRetryPolicy ignoring options fails TestEffectiveRetryPolicy/retry_options_override; adding WithMaxRetries(9) to engagementConsumerOptions fails the engagement consumer test. The test asserts real MaxRetries/Backoff values against the defaults and derives BreakerCooldown from them. Both checklist items met. One non-blocking finding tracked in the follow-up task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T23:20:56Z",
+    "verdict": "merge",
+    "notes": "Re-ran coverage gate: pkg 100%, services/customer-engagement 100% (TESTCONTAINERS_HOST_OVERRIDE). golangci-lint 0 issues on both modules; board validator clean. Mutation: EffectiveRetryPolicy ignoring options fails its test; reverted. Skimmed diff: API addition minimal (one function, no Consumer change), decisions unchanged, both checklist items met, README follow-up task well formed."
+  }
+}

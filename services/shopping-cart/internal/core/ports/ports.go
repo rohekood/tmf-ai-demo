@@ -158,6 +158,15 @@ type ItemPriceDTO struct {
 	TaxRate *float64
 	// OneTime is the item's one-time fee; nil when the offering has none.
 	OneTime *OneTimeItemPrice
+	// Discounts are itemPrices[].discounts: the named tier discount and campaigns that explain
+	// UnitAmount (amount negative, per unit); empty when none.
+	Discounts []DiscountDTO
+}
+
+// DiscountDTO is one entry of itemPrices[].discounts of cmd.cart.price.update.
+type DiscountDTO struct {
+	Name   string
+	Amount float64
 }
 
 // OneTimeItemPrice is itemPrices[].oneTime of cmd.cart.price.update.

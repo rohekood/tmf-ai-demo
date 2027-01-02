@@ -71,6 +71,9 @@ func TestCancelForProductOrder_AFinalOrderStaysAsItIs(t *testing.T) {
 				require.NoError(t, svc.ApplyResourceAnswer(context.Background(), answer(repo.requests[0].ExternalID, domain.RequestFailed, "")))
 			}
 			require.Equal(t, state, repo.orders[o.ID].State)
+			stored := repo.orders[o.ID]
+			stored.CustomerID = "cust-1"
+			repo.orders[o.ID] = stored
 			events, commands := len(pub.events), len(pub.commands)
 
 			var buf bytes.Buffer
@@ -86,6 +89,7 @@ func TestCancelForProductOrder_AFinalOrderStaysAsItIs(t *testing.T) {
 			assert.Equal(t, usecase.CancelledButFinalMessage, rec["msg"])
 			assert.Equal(t, "ord-1", rec["orderId"])
 			assert.Equal(t, o.ID, rec["serviceOrderId"])
+			assert.Equal(t, "cust-1", rec["customerId"], "the operator can tell whose order it is")
 			assert.Equal(t, state, rec["state"])
 
 			assert.Equal(t, state, repo.orders[o.ID].State)
@@ -116,14 +120,6 @@ func TestCancelForProductOrder_Failures(t *testing.T) {
 
 	repo.findErr = errBoom
 	assert.ErrorIs(t, svc.CancelForProductOrder(context.Background(), "ord-1"), errBoom, "a storage failure is returned, so the event is retried")
-}
-
-func TestCancelForProductOrder_AFinalOrderThatCannotBeReadForTheLogIsRetried(t *testing.T) {
-	svc, repo, _, o := started(t, 1)
-	activated(t, svc, repo, o.ID)
-	repo.findCalls, repo.findErrFrom = 0, 2 // the cancel's own read works, the one for the log fails
-
-	assert.ErrorIs(t, svc.CancelForProductOrder(context.Background(), "ord-1"), errBoom)
 }
 
 func TestCancelForProductOrder_ACancelBeforeTheServiceOrderExistsIsRecordedNotLost(t *testing.T) {

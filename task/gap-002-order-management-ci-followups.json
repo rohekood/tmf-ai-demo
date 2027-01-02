@@ -1,0 +1,21 @@
+{
+  "title": "Follow-ups from gap-002-order-management-ci review",
+  "description": "Parent task gap-002-order-management-ci, PR #1259 (https://github.com/rohekood/tmf-ai-demo/pull/1259). Holds the first-release hand-off (item 2 of the parent, moved here) and review findings.",
+  "status": "open",
+  "milestone": "M2",
+  "area": ".github/workflows",
+  "depends_on": [
+    "gap-002-order-management-ci",
+    "release-pipeline-first-release-verification"
+  ],
+  "checklist": [
+    {
+      "step": "After the first real merge to main that touches pkg/ or services/order-management, the order-management workflow ran green, cut order-management-v1.0.0 and pushed ghcr.io/rohekood/order-management:<tag> (verified in release-pipeline-remaining-services-followups)",
+      "done": false
+    },
+    {
+      "step": "Releasing order-management needs a releasable commit (feat:/fix:) touching services/order-management on main, or an owner-approved workflow_dispatch (which force-cuts a patch tag). Other services do release (30+ releases exist); only commits under services/order-management count for semantic-release-monorepo, and recent ones ('Follow-ups from ... review', 'Bump gorm.io/driver/postgres') are not conventional feat/fix. The PR-title lint item in real-release-pipeline-self-service-images-followups covers the general cause; record here which option the owner picks for order-management",
+      "done": false
+    }
+  ]
+}

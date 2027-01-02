@@ -6,9 +6,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"math"
+	neturl "net/url"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -33,31 +35,116 @@ import (
 // startPG boots a throw-away Postgres with all migrations applied.
 func startPG(t *testing.T) (*sql.DB, string) {
 	t.Helper()
-	ctx := context.Background()
-	c, err := tcpostgres.Run(ctx, "postgres:15",
-		tcpostgres.WithDatabase("testdb"),
-		tcpostgres.WithUsername("postgres"),
-		tcpostgres.WithPassword("password"),
-		testcontainers.WithWaitStrategy(
-			wait.ForLog("database system is ready to accept connections").
-				WithOccurrence(2).
-				WithStartupTimeout(60*time.Second)),
-	)
-	if err != nil {
-		t.Fatalf("cannot start container (no container runtime?): %v", err)
+	return startPGAt(t, 0)
+}
+
+// sharedPG is one Postgres container for the whole package run: the tests used to boot one each,
+// which exceeded the timeout on a loaded machine. Each startPGAt call gets its own database,
+// cloned from a template with the migrations applied up to the wanted version, so tests stay
+// isolated from each other (audit rows, outbox, sessions) and nothing else changes for them.
+var sharedPG struct {
+	mu        sync.Mutex
+	container *tcpostgres.PostgresContainer
+	baseURL   string
+	err       error
+	templates map[uint]string // migration version (0: all) -> template database name
+	next      int
+}
+
+// terminateSharedPG stops the shared container; TestMain calls it after the run.
+func terminateSharedPG() {
+	sharedPG.mu.Lock()
+	defer sharedPG.mu.Unlock()
+	if sharedPG.container != nil {
+		_ = sharedPG.container.Terminate(context.Background())
+		sharedPG.container = nil
 	}
-	t.Cleanup(func() { _ = c.Terminate(ctx) })
+}
 
-	url, err := c.ConnectionString(ctx, "sslmode=disable")
+// withDatabase returns connURL pointed at the database name.
+func withDatabase(t *testing.T, connURL, name string) string {
+	t.Helper()
+	u, err := neturl.Parse(connURL)
 	require.NoError(t, err)
+	u.Path = "/" + name
+	return u.String()
+}
 
-	m, err := migrate.New("file://migrations", url)
+// dbName is the name of the database db is connected to (each test has its own).
+func dbName(t *testing.T, db *sql.DB) string {
+	t.Helper()
+	var name string
+	require.NoError(t, db.QueryRow(`SELECT current_database()`).Scan(&name))
+	return name
+}
+
+func adminExec(t *testing.T, query string) {
+	t.Helper()
+	admin, err := sql.Open("postgres", sharedPG.baseURL)
 	require.NoError(t, err)
-	require.NoError(t, m.Up())
-	srcErr, dbErr := m.Close()
-	require.NoError(t, srcErr)
-	require.NoError(t, dbErr)
+	defer func() { _ = admin.Close() }()
+	_, err = admin.Exec(query)
+	require.NoError(t, err)
+}
 
+// startPGAt returns a database on the shared Postgres with the migrations applied up to version
+// (0: all of them), the state a service was in before a later migration is applied.
+func startPGAt(t *testing.T, version uint) (*sql.DB, string) {
+	t.Helper()
+	ctx := context.Background()
+	sharedPG.mu.Lock()
+	defer sharedPG.mu.Unlock()
+	if sharedPG.container == nil && sharedPG.err == nil {
+		c, err := tcpostgres.Run(ctx, "postgres:15",
+			tcpostgres.WithDatabase("testdb"),
+			tcpostgres.WithUsername("postgres"),
+			tcpostgres.WithPassword("password"),
+			testcontainers.WithWaitStrategy(
+				wait.ForLog("database system is ready to accept connections").
+					WithOccurrence(2).
+					WithStartupTimeout(60*time.Second)),
+		)
+		if err != nil {
+			sharedPG.err = fmt.Errorf("cannot start container (no container runtime?): %w", err)
+		} else {
+			sharedPG.container = c
+			sharedPG.templates = map[uint]string{}
+			sharedPG.baseURL, sharedPG.err = c.ConnectionString(ctx, "sslmode=disable")
+		}
+	}
+	if sharedPG.err != nil {
+		t.Fatal(sharedPG.err)
+	}
+
+	tmpl, ok := sharedPG.templates[version]
+	if !ok {
+		tmpl = fmt.Sprintf("tmpl_v%d", version)
+		adminExec(t, "CREATE DATABASE "+tmpl)
+		m, err := migrate.New("file://migrations", withDatabase(t, sharedPG.baseURL, tmpl))
+		require.NoError(t, err)
+		if version == 0 {
+			require.NoError(t, m.Up())
+		} else {
+			require.NoError(t, m.Migrate(version))
+		}
+		srcErr, dbErr := m.Close()
+		require.NoError(t, srcErr)
+		require.NoError(t, dbErr)
+		sharedPG.templates[version] = tmpl
+	}
+
+	sharedPG.next++
+	name := fmt.Sprintf("t%d", sharedPG.next)
+	adminExec(t, fmt.Sprintf("CREATE DATABASE %s TEMPLATE %s", name, tmpl))
+	t.Cleanup(func() {
+		sharedPG.mu.Lock()
+		defer sharedPG.mu.Unlock()
+		if sharedPG.container != nil {
+			adminExec(t, fmt.Sprintf("DROP DATABASE IF EXISTS %s WITH (FORCE)", name))
+		}
+	})
+
+	url := withDatabase(t, sharedPG.baseURL, name)
 	db, err := sql.Open("postgres", url)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
@@ -267,7 +354,7 @@ func TestFindExpiredScanAndIterationErrors(t *testing.T) {
 			FROM qs_real;`)
 	require.NoError(t, err)
 	// Force an index scan so rows stream and the error hits after the first row.
-	_, err = db.Exec(`ALTER DATABASE testdb SET enable_sort = off; ALTER DATABASE testdb SET enable_seqscan = off; ALTER DATABASE testdb SET enable_bitmapscan = off`)
+	_, err = db.Exec(fmt.Sprintf(`ALTER DATABASE %[1]s SET enable_sort = off; ALTER DATABASE %[1]s SET enable_seqscan = off; ALTER DATABASE %[1]s SET enable_bitmapscan = off`, dbName(t, db)))
 	require.NoError(t, err)
 	streamDB, err := sql.Open("postgres", url)
 	require.NoError(t, err)
@@ -287,9 +374,9 @@ func TestMigrationOutboxDownUp(t *testing.T) {
 	hasLease := `SELECT count(*) FROM information_schema.columns WHERE table_name='outbox_events' AND column_name='lease_until'`
 	hasTable := `SELECT count(*) FROM information_schema.tables WHERE table_name='outbox_events'`
 	hasToken := `SELECT count(*) FROM information_schema.columns WHERE table_name='outbox_events' AND column_name='claim_token'`
-	// The erasure migrations (000009, 000010) and the session audit redaction (000011) have their
-	// own round trip (erase_test.go): step past them.
-	require.NoError(t, m.Steps(-3))
+	// The erasure migrations (000009, 000010), the session audit redaction (000011) and the audit
+	// lookup indexes (000012 to 000015) have their own round trip (erase_test.go): step past them.
+	require.NoError(t, m.Steps(-7))
 	assert.Equal(t, 1, count(t, db, hasLease))
 	assert.Equal(t, 1, count(t, db, hasToken))
 

@@ -1,0 +1,22 @@
+{
+  "title": "Follow-ups from gap-025-customer-engagement-smtp-chart review",
+  "description": "Non-blocking findings from the review of gap-025-customer-engagement-smtp-chart (PR #1336, https://github.com/rohekood/tmf-ai-demo/pull/1336).",
+  "area": "releases/charts/customer-engagement, releases/charts/tmf-platform",
+  "status": "open",
+  "milestone": "M6",
+  "depends_on": [
+    "gap-025-customer-engagement-smtp-chart"
+  ],
+  "questions": [],
+  "decisions": [],
+  "checklist": [
+    {
+      "step": "Add automated failing-render cases to scripts/check-helm-charts.sh for customer-engagement: notificationChannel=smtp without smtp.addr or smtp.from fails, an unknown notificationChannel fails, passwordSecret.name without key fails, and a full smtp render contains SMTP_PASSWORD only as a secretKeyRef",
+      "done": false
+    },
+    {
+      "step": "Decide whether the chart should fail the render when smtp.username is set without smtp.passwordSecret (and the reverse), instead of leaving it to the service start-up check",
+      "done": false
+    }
+  ]
+}

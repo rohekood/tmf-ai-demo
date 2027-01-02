@@ -2,6 +2,7 @@ package domain_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -216,4 +217,29 @@ func TestAcceptedEvent_CarriesTheRecurringTaxRateAdditively(t *testing.T) {
 	assert.Contains(t, string(e.Payload), `"taxRate":0}`, "a real 0% rate is emitted")
 	assert.Contains(t, string(e.Payload), `{"id":"u","offeringId":"","quantity":0,"unitAmount":5,"currency":""}`,
 		"an unknown rate is omitted, never 0")
+}
+
+const discountedCart = `{"id":"cart-1","version":2,"items":[
+	{"id":"i1","offeringId":"off","quantity":2,"unitAmount":35,"currency":"EUR",
+		"itemPrice":[{"priceType":"recurring","unitPrice":35,"currency":"EUR","taxRate":0.24,"priceAlteration":[
+			{"name":"VIP tier discount","priceType":"recurring","price":{"dutyFreeAmount":{"unit":"EUR","value":-4}}},
+			{"name":"Summer","priceType":"recurring","price":{"dutyFreeAmount":{"unit":"EUR","value":-1.01}}}]}]},
+	{"id":"i2","offeringId":"other","quantity":1,"unitAmount":5,"currency":"EUR",
+		"itemPrice":[{"priceType":"recurring","unitPrice":5,"currency":"EUR"}]}]}`
+
+// The cart's priceAlteration of the recurring entry is read as published (amounts untouched, so the
+// rounding is Pricing's), an undiscounted item has none, and the event carries them additively.
+func TestParsePricedCart_ReadsPriceAlterationOfTheRecurringEntry(t *testing.T) {
+	c, err := domain.ParsePricedCart([]byte(discountedCart))
+
+	require.NoError(t, err)
+	assert.Equal(t, []domain.PriceAlteration{
+		{Name: "VIP tier discount", PriceType: "recurring", Price: domain.AlterationPrice{DutyFreeAmount: domain.Money{Unit: "EUR", Value: -4}}},
+		{Name: "Summer", PriceType: "recurring", Price: domain.AlterationPrice{DutyFreeAmount: domain.Money{Unit: "EUR", Value: -1.01}}},
+	}, c.Items[0].PriceAlterations)
+	assert.Nil(t, c.Items[1].PriceAlterations)
+
+	e := domain.AcceptedEvent("e", domain.Quote{Items: c.Items}, t0)
+	assert.Contains(t, string(e.Payload), `"priceAlteration":[{"name":"VIP tier discount","priceType":"recurring","price":{"dutyFreeAmount":{"unit":"EUR","value":-4}}}`)
+	assert.Equal(t, 1, strings.Count(string(e.Payload), "priceAlteration"), "an undiscounted item has no key")
 }

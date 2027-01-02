@@ -117,6 +117,10 @@ spec:
                   name: {{ default $.Values.env.secretName $.Values.env.appointment.secretName }}
                   key: {{ $.Values.env.appointment.clientSecretKey }}
             {{- end }}
+            {{- with .Values.env.recommendation.url }}
+            - name: RECOMMENDATION_URL
+              value: {{ . | quote }}
+            {{- end }}
             {{- with .Values.env.orderManagement.url }}
             - name: ORDER_MANAGEMENT_URL
               value: {{ . | quote }}
@@ -149,6 +153,9 @@ spec:
             {{- end }}
             {{- if and $.Values.env.productInventory.url (hasPrefix "PRODUCT_INVENTORY_" $n) }}
             {{- fail (printf "env.extra sets %s while env.productInventory.url is set: the chart already renders PRODUCT_INVENTORY_* (a duplicate env name, last one wins); drop the extra entry or unset env.productInventory.url" $n) }}
+            {{- end }}
+            {{- if and $.Values.env.recommendation.url (hasPrefix "RECOMMENDATION_" $n) }}
+            {{- fail (printf "env.extra sets %s while env.recommendation.url is set: the chart already renders RECOMMENDATION_URL (a duplicate env name, last one wins); drop the extra entry or unset env.recommendation.url" $n) }}
             {{- end }}
             {{- if and $.Values.env.appointment.url (hasPrefix "APPOINTMENT_" $n) }}
             {{- fail (printf "env.extra sets %s while env.appointment.url is set: the chart already renders APPOINTMENT_* (a duplicate env name, last one wins); drop the extra entry or unset env.appointment.url" $n) }}
