@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T01:06:00Z",
@@ -25,5 +25,11 @@
       "decision": "Close both items with no code change: item 1 is obsolete because gap-025-e2e-erasure-journal (PR #866) and the Test16 fix (PR #871) merged; item 2 is already delivered by #1038 (85ed5f34).",
       "rationale": "auth_test.go TestRun_AuthenticatesAndAuthorisesTheAPI now reads audit.logged_actions for the pool_items retire (action U, retired_at set) row and asserts exactly []string{\"auth0|operator-8\"}; it passed locally (go test -race -run TestRun_AuthenticatesAndAuthorisesTheAPI ./cmd/server, ok 37.9s). Rejected adding a duplicate test: it would be redundant. I did not re-run the full tests/e2e suite on this loaded host, so its 24/24 state is asserted from the merged PRs, not re-measured. gap-025-resource-allocation-admin-api-auth was not edited (board rule)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-resource-allocation-api-auth-followups-followups",
+    "pr_number": 1283,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1283",
+    "pushed_at": "2027-01-02T01:08:00Z"
+  }
 }
