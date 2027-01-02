@@ -48,5 +48,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Board-only diff after rebase. Items 2 and 3 are delivered by main (harness.json setup names shellcheck v0.12.0; scripts/README.md apt hint is version-aware), the worker's equivalent edits were dropped and a decision recorded. Item 1 is a correct MOVED hand-off to gap-003-devcontainer-shellcheck-install (original text verbatim, unticked there, decision recorded), ticked per board practice. Non-blocking README nit tracked in gap-003-shellcheck-scripts-followup-followups-followups. Board validator clean. CI on cc0b3ed0 had only CodeQL/Detect-changes pending at review time; diff has no code."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T00:31:46Z",
+    "verdict": "merge",
+    "notes": "Re-ran board validator (clean, 1277 files); git diff origin/main touches only task/ files. Items 2 and 3 verified on main: harness.json setup names shellcheck v0.12.0, scripts/README.md apt hint is version-aware. Item 1 text equals the original verbatim from main's task file plus one appended explanatory sentence, prefixed MOVED to gap-003-devcontainer-shellcheck-install; target carries the original verbatim, unticked. Decisions are new (main had none), follow-up task well-formed and validator-clean. No code in diff, so no coverage or smoke run applies."
   }
 }
