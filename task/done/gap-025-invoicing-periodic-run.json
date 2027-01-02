@@ -64,6 +64,12 @@
       "recorded_by": "task-worker",
       "decision": "Re-bumped the tmf-platform umbrella chart to 0.59.0 after rebasing onto main (umbrella 0.58.0), and regenerated Chart.lock (billing-invoicing 0.6.0, bff 0.11.0 from main).",
       "rationale": "Main moved the umbrella to 0.58.0 while this PR also targeted it; mechanical conflict resolution, no code change."
+    },
+    {
+      "timestamp": "2027-01-02T04:14:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-bumped after rebase: umbrella tmf-platform stays 0.59.0 (main is at 0.58.1); billing-invoicing subchart stays 0.6.0 (main has 0.5.0); Chart.lock regenerated with helm dependency update.",
+      "rationale": "Rebase conflicted on Chart.yaml/Chart.lock with main's 0.58.1 bump; kept the assigned 0.59.0 above main and regenerated the lock in a scratchpad copy rather than hand-merging the digest."
     }
   ],
   "git": {
