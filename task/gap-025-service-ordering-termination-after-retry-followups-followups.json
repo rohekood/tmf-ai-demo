@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T05:00:04Z",
@@ -25,5 +25,11 @@
       "decision": "Termination does not need to take down several completed orders: RetryFailedOrder places no retry while another order of the product order is live (acknowledged, inProgress or completed); termination keeps targeting the one live order (newest as a fallback for data stored earlier).",
       "rationale": "TMF641 serviceOrderItem action add creates one service per order item and TMF638 service inventory holds the one current instance; TMF622 maps a product order item to one product. A second retry beside a live order would create a duplicate service and allocate resources twice, and a TMF641 delete item names one service, so termination could never be complete with two. Rejected: deactivating every completed order, which needs several deactivations per delete item (activation_requests is unique on service_order_id+item_id, so a migration) to undo a state that should not exist. Tests: retry_test.go TestRetryFailedOrder_NotBesideALiveOrder; existing two-live-retry termination tests kept for legacy data."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-service-ordering-termination-after-retry-followups-followups",
+    "pr_number": 1311,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1311",
+    "pushed_at": "2027-01-02T05:02:00Z"
+  }
 }
