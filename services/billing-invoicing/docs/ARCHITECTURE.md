@@ -198,6 +198,8 @@ resource). The body is strict: an unknown field is a 400.
     half a cent, the cart's rounding by half a cent), summed over the rates; it replaces the earlier "a cent per line", which let an order of many
     lines be written off by many cents. The difference is recorded on the allocation as `rounding` (positive: the payment was short and the bill
     wrote the cents off; negative: the payment was more and the cents stay with the payment, **not credited**).
+    The figures are pinned across services by the golden carts in `tests/contract/checkout-rounding.json`: Pricing's cart gross, the amount the saga
+    sends to Account Payment, Rating's per-line gross and this bound each run their real code on the same table (`gap-025-invoicing-followups` item 6).
     **The books reconcile (invariant).** `amount_minor` is always **what the allocation took off the bill** (the lines' gross in the rounding case),
     so the allocations of a bill add up to `bills.prepaid_minor`; the cents live in `rounding_minor` only. What the allocation used of its payment is
     `amount_minor - rounding_minor` (`Allocation.Consumed`): a payment a cent over is used up whole, so that cent never prepays the order's next bill.

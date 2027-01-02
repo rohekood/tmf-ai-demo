@@ -29,8 +29,8 @@
       "done": true
     },
     {
-      "step": "The prepaid rule and the free-cart note assume the checkout payment equals the recurring gross; the cent difference between the cart gross Pricing charged (VAT rounded per rate) and the sum of Rating's per-line gross is documented but not measured. Add an end-to-end or contract test (cart checkout -> Rating charges) asserting the recurring line gross sum equals the amount the saga sends to Account Payment, so a rounding drift shows up before payment allocation relies on it",
-      "done": false
+      "step": "The prepaid rule and the free-cart note assume the checkout payment equals the recurring gross; the cent difference between the cart gross Pricing charged (VAT rounded per rate) and the sum of Rating's per-line gross is documented but not measured. Add an end-to-end or contract test (cart checkout -> Rating charges) asserting the recurring line gross sum equals the amount the saga sends to Account Payment, so a rounding drift shows up before payment allocation relies on it (delivered: golden table tests/contract/checkout-rounding.json run by real-code tests in Pricing, the pocv saga, Rating and Billing; see the 2027-01-02T06:51:42Z decision)",
+      "done": true
     },
     {
       "step": "paidAtCheckoutAmount is a TMF678 extension on both CustomerBill and AppliedCustomerBillingRate; list it as an extension (with the @type/schema note used for other extensions) in docs/interfaces or the service's API table so clients know it is not standard",
@@ -80,14 +80,20 @@
       "recorded_by": "task-worker",
       "decision": "Item 7: the TMF678 extensions (paidAtCheckoutAmount on CustomerBill and AppliedCustomerBillingRate, plus the other additions) are listed in the service's API section (ARCHITECTURE.md section 5, 'Extensions to TMF678').",
       "rationale": "The service's API table was chosen over docs/interfaces JSON to avoid editing shared interface files. Payloads carry no @schemaLocation (checked: none in the service), so the note says they are plain additional properties clients may ignore."
+    },
+    {
+      "timestamp": "2027-01-02T06:51:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 6 is delivered as a golden-table contract test, not an end-to-end test: tests/contract/checkout-rounding.json holds carts (net unit price, quantity, VAT rate) with Pricing's cart gross, and Rating's per-line net/tax/gross. Four new test files run the real code on it: services/pricing TestCalculate_CartGrossMatchesTheCheckoutRoundingContract (domain.Calculate gives the cart gross and the items' unit price and rate), services/pocv TestAuthorizeCommandAmountMatchesTheCheckoutRoundingContract (the saga's PAYMENT step sends exactly that cart gross to Account Payment), services/rating TestRate_LineGrossMatchesTheCheckoutRoundingContract (Rate gives the per-line figures) and services/billing-invoicing TestSelect_CheckoutPaymentOfTheGoldenCartsPaysTheRecurringLines (the lines of that gross, paid by the cart gross, stay within domain.RoundingBound and the bill settles). The four modules are separate, so one shared JSON file read by all four (instead of copies plus an identity check) makes the tables identical by construction. No production code changed; only new test files.",
+      "rationale": "Rejected: a tests/e2e test (needs the whole stack, host load, and tests/e2e and services/rating are in flight); a test importing across modules (internal packages of separate modules cannot be imported); duplicating the table per module (drift risk, needs an extra identity check). Mutations proved the contract: Rating half-up rounding made floor fails the Rating test; Pricing tax per rate +1 cent fails the Pricing test; the saga's amount +1 cent fails all seven saga cases; Billing's bound (k+1)/2 to (k-1)/2 fails the Billing test. Finding: the bound mutant k/2 (the reviewer's follow-up) also survives the golden table, because the largest drift reachable by odd k seems to be below (k+1)/2; that is for gap-025-invoicing-followups-followups to settle. The follow-up task gap-025-invoicing-followups-checkout-rounding-contract was created by this same PR and is deleted."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-invoicing-followups",
     "pr_number": 1348,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1348",
-    "pushed_at": "2027-01-02T06:50:00Z"
+    "pushed_at": "2027-01-02T06:59:33Z"
   },
   "review": {
     "reviewed_at": "2027-01-02T06:48:28Z",
