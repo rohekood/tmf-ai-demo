@@ -29,6 +29,12 @@
       "recorded_by": "task-worker",
       "decision": "Item 1 handed off as MOVED to gap-003-devcontainer-shellcheck-install (unticked there). I did add a pinned shellcheck v0.10.0 static-binary install step to /workspaces/tmf-solution/.devcontainer/post-create.sh on disk (bash -n and shellcheck clean), but that folder is untracked and outside every repo, so it is not part of this PR and was not run. Items 2 and 3 are delivered: harness.json setup names shellcheck 0.10+, scripts/README.md apt line is version-aware.",
       "rationale": "Rejected ticking item 1 because nothing reviewable ships in this PR. Rejected running the installer: host is overloaded and the task forbids containers."
+    },
+    {
+      "timestamp": "2027-01-02T00:30:01Z",
+      "recorded_by": "task-worker",
+      "decision": "On rebase, kept main's versions of .claude/harness.json (setup names shellcheck v0.12.0) and scripts/README.md (version-aware apt hint) and dropped this PR's equivalent edits to them.",
+      "rationale": "Main already delivers items 2 and 3 with a newer pinned version (0.12.0, matching CI); taking the PR's 0.10+ wording and the mention of post-create.sh would regress main. Rejected merging both wordings: they would duplicate the same hint."
     }
   ],
   "git": {
