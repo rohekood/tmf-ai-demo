@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T07:49:37Z",
@@ -51,5 +51,11 @@
       "decision": "The audit-redaction item is met inside shopping-cart: TestPruneCarts_TheAuditRowsOfAPrunedCartAreRedactedByALaterErasure prunes a cart, shows its audit rows still name the customer, erases the customer, and shows every audit row of the pruned cart is redacted.",
       "rationale": "The item's wording asks for the test in real-audit-log-retention, but the redaction (audit.redact_subject, by customer_id, independent of live rows) is shopping-cart's own migration, so the proof belongs next to the pruner; real-audit-log-retention's checklist is not edited."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-shopping-cart-expiry-retention-followups",
+    "pr_number": 1365,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1365",
+    "pushed_at": "2027-01-02T07:50:20Z"
+  }
 }
