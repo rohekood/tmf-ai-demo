@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"tmf/services/service-ordering/internal/adapter/repository"
 	"tmf/services/service-ordering/internal/core/domain"
@@ -207,31 +208,70 @@ func TestTermination_OfRetriesCreatedInTheSameInstantIsDeterministicThroughTheRe
 	}
 }
 
-// gate lets a fixed number of callers through together: each waits at it until all have arrived,
-// or until the timeout, after which it stays open. The timeout is what lets a caller that the lock
-// holds back (it cannot arrive) not wait for ever.
+// gateBound is how long a gate waits before it gives up and reports the test as failed: a generous
+// upper bound (a loaded host is slow), never the thing a passing run waits for.
+const gateBound = 60 * time.Second
+
+type callerKey struct{}
+
+// asCaller tags the context with the caller's name, which the gate counts.
+func asCaller(ctx context.Context, name string) context.Context {
+	return context.WithValue(ctx, callerKey{}, name)
+}
+
+// gate lets a fixed number of distinct callers through together: each waits at it until all have
+// arrived (a caller arriving twice counts once). When blocked is set, the gate is also released as
+// soon as it reports that a caller cannot arrive because the lock under test holds it back, so no
+// wall-clock guess is involved; the bound only turns a hang into a failure.
 type gate struct {
+	t       *testing.T
 	mu      sync.Mutex
 	want    int
-	arrived int
+	callers map[string]struct{}
 	open    chan struct{}
-	timeout time.Duration
+	blocked func() bool
 }
 
-func newGate(want int, timeout time.Duration) *gate {
-	return &gate{want: want, open: make(chan struct{}), timeout: timeout}
+func newGate(t *testing.T, want int, blocked func() bool) *gate {
+	return &gate{t: t, want: want, callers: map[string]struct{}{}, open: make(chan struct{}), blocked: blocked}
 }
 
-func (g *gate) wait() {
+func (g *gate) wait(ctx context.Context) {
+	name, _ := ctx.Value(callerKey{}).(string)
 	g.mu.Lock()
-	g.arrived++
-	if g.arrived == g.want {
+	g.callers[name] = struct{}{}
+	if len(g.callers) == g.want {
 		close(g.open)
 	}
 	g.mu.Unlock()
-	select {
-	case <-g.open:
-	case <-time.After(g.timeout):
+	deadline := time.After(gateBound)
+	poll := time.NewTicker(10 * time.Millisecond)
+	defer poll.Stop()
+	for {
+		select {
+		case <-g.open:
+			return
+		case <-deadline:
+			g.t.Errorf("gate not released within %s", gateBound)
+			return
+		case <-poll.C:
+			if g.blocked != nil && g.blocked() {
+				return
+			}
+		}
+	}
+}
+
+// advisoryLockWaiting reports whether a backend waits for an advisory lock: the second retry, held
+// back by the product order's lock while the first is stopped at the gate.
+func advisoryLockWaiting(t *testing.T, db *gorm.DB) func() bool {
+	return func() bool {
+		var n int64
+		if err := db.Raw("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted").Scan(&n).Error; err != nil {
+			t.Errorf("read pg_locks: %v", err)
+			return true
+		}
+		return n > 0
 	}
 }
 
@@ -240,7 +280,7 @@ func (g *gate) wait() {
 // advisory lock, which comes right after), and once both have listed the product order's orders (the
 // check for a live order, just before the create). Without the lock both reach the second point and
 // both see no live order, so both create a retry; with it the second caller waits for the lock and
-// cannot arrive, so the first is let go by the timeout and the second then finds the first's retry.
+// cannot arrive; the gate sees it waiting in pg_locks and lets the first go, and the second then finds the first's retry.
 type overlappingRepo struct {
 	ports.Repository
 	failedRead, listed *gate
@@ -249,7 +289,7 @@ type overlappingRepo struct {
 func (r overlappingRepo) FindOrder(ctx context.Context, ref domain.OrderRef, forUpdate bool) (domain.Order, error) {
 	o, err := r.Repository.FindOrder(ctx, ref, forUpdate)
 	if err == nil && ref.ID != "" {
-		r.failedRead.wait()
+		r.failedRead.wait(ctx)
 	}
 	return o, err
 }
@@ -257,7 +297,7 @@ func (r overlappingRepo) FindOrder(ctx context.Context, ref domain.OrderRef, for
 func (r overlappingRepo) ListOrders(ctx context.Context, f domain.OrderFilter) ([]domain.Order, int64, error) {
 	orders, total, err := r.Repository.ListOrders(ctx, f)
 	if err == nil {
-		r.listed.wait()
+		r.listed.wait(ctx)
 	}
 	return orders, total, err
 }
@@ -270,13 +310,13 @@ func TestRetryFailedOrder_ConcurrentTicketsPlaceOneRetryThroughTheRepository(t *
 	s := newRetriedSale(t)
 	ctx := context.Background()
 	tickets := []string{ticketA, ticketB}
-	repo := overlappingRepo{Repository: s.f.repo, failedRead: newGate(len(tickets), 30*time.Second), listed: newGate(len(tickets), time.Second)}
+	repo := overlappingRepo{Repository: s.f.repo, failedRead: newGate(t, len(tickets), nil), listed: newGate(t, len(tickets), advisoryLockWaiting(t, s.f.db))}
 	svc := usecase.New(repo, repository.NewTransactionManager(s.f.db), nopPublisher{s.deactivations},
 		usecase.WithClock(func() time.Time { return t0 }), usecase.WithResourceAllocation(true))
 	errs := make(chan error, len(tickets))
 	for _, ticket := range tickets {
 		go func() {
-			errs <- svc.RetryFailedOrder(ctx, domain.RetryCommand{TicketID: ticket, ServiceOrderID: s.original.ID})
+			errs <- svc.RetryFailedOrder(asCaller(ctx, ticket), domain.RetryCommand{TicketID: ticket, ServiceOrderID: s.original.ID})
 		}()
 	}
 	for range tickets {
