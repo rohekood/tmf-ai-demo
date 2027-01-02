@@ -37,5 +37,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "CI run 53253868324: mock-billing-pr and mock-gis-pr build-and-push passed; job log shows GITHUB_TOKEN permissions Contents/Metadata/Packages read, build-push-action push: false, no login step run. Pin SHA ad51787 is the v8.1.4 tag. pull_request vs != pull_request conditions are complementary. Non-blocking findings tracked in gap-028-mock-images-ci-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T06:16:18Z",
+    "verdict": "merge",
+    "notes": "Read the full workflow diff: pin comment now v8.1.4 (same SHA); mock-providers-ci.yml splits each mock into a read-only pull_request caller job and a write caller job for other events (complementary ifs), top-level permissions reduced to contents: read. Both workflow files parse as YAML (actionlint not installed). Current-head CI: mock-gis-pr and mock-billing-pr build-and-push passed; mock-billing-pr log shows GITHUB_TOKEN Packages: read and build-push-action push: false; template skips docker login on pull_request. mock-gis/mock-billing write jobs skipped on the PR. Board validator clean (1315 files). Note: the CI workflow's Detect changes job was still queued at confirmation; this PR touches only workflows and task files."
   }
 }
