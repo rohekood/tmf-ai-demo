@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T00:59:04Z",
@@ -41,5 +41,11 @@
       "decision": "Re-bumped the umbrella to 0.58.5 after rebasing onto main (0.58.1 after #1254); Chart.lock regenerated from a temp copy so customer-engagement pins 0.1.1.",
       "rationale": "Assigned version for the rebase batch; main's lock still pinned customer-engagement 0.1.0, so the lock had to be refreshed."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-customer-engagement-chart-followups",
+    "pr_number": 1281,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1281",
+    "pushed_at": "2027-01-02T01:00:09Z"
+  }
 }
