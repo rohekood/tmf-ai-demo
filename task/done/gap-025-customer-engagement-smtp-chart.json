@@ -47,6 +47,12 @@
       "recorded_by": "task-worker",
       "decision": "Rebased onto origin/main after #1349 (SMTP compose smoke) merged; resolved the services/customer-engagement/docs/ARCHITECTURE.md conflict by keeping both the compose-smoke section and the chart-values paragraph. Umbrella stays 0.79.0; no Chart.yaml/Chart.lock conflict.",
       "rationale": "Both texts describe different things (local compose smoke vs chart values), so neither side was dropped; check-helm-charts.sh and the board validator pass after the rebase."
+    },
+    {
+      "timestamp": "2027-01-02T07:38:37Z",
+      "recorded_by": "orchestrator",
+      "decision": "Rebased on main (tmf-platform umbrella 0.80.0 after #1258, service-ordering chart 0.1.1). Umbrella moves to 0.82.0 (0.81.0 and 0.83.0 to 0.85.0 go to the other open chart PRs rebased in the same pass); customer-engagement 0.2.0 stays, as main's customer-engagement chart is still 0.1.1 and main bumped no sub-chart this PR touches. No migrations involved. Chart.lock refreshed with the docs/KUBERNETES.md section 6 temp-copy recipe; scripts/check-helm-charts.sh and the default umbrella helm template render pass. No Go changes in this PR, so no coverage run.",
+      "rationale": "Main's umbrella moved to 0.80.0, so this PR takes the next free umbrella version."
     }
   ],
   "git": {
