@@ -54,5 +54,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "ctx.Err()!=nil is the right shutdown test; a real store error racing shutdown is hidden only at DEBUG (still logged, retried next start). Mutation-checked both tests (pkg and privacy). pkg and customer-management coverage 100%, golangci-lint/vet/gofmt clean, customer-management cmd/server and privacy pass with -race -p 1 -count=1. No untagged service edited. Follow-ups added: customer-management erasure retry Worker and customer-engagement sweepExpiry, missed by the worker's grep."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T02:36:27Z",
+    "verdict": "merge",
+    "notes": "Read the diff (pkg/outbox/pruner.go and privacy LedgerPruner ctx.Err() guards). Re-ran pkg/outbox tests with -race (pass); mutated the guard to `if false` and the new test failed, then reverted. COVERAGE_MODULES='pkg services/customer-management' coverage-gate.sh go: both 100%. golangci-lint 0 issues on both, gofmt clean. customer-management ./internal/privacy/ -race -p 1 -count=1 passes. Follow-up lists all 7 loops (quote, pricing, shopping-cart, qualification, geo-address, erasure retry Worker, customer-engagement sweep). No untagged service edited. Board validator clean."
   }
 }
