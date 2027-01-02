@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-product-inventory-order-completed-event-followups-followups review",
   "description": "Non-blocking findings and tracked items from the review of PR #687 (gap-025-product-inventory-order-completed-event-followups-followups). Parent task: gap-025-product-inventory-order-completed-event-followups-followups. The qualification item relates to gap-010-backend-scope-enforcement (role/scope enforcement) but lives here by the owner rule: never edit another task's checklist. Note: running UI lint, tsc and vitest on pull requests is already tracked by ci-quality-gates (UI item), so it is not duplicated here.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/self-service/bff",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T08:03:36Z",
@@ -27,5 +26,12 @@
     "pr_number": 1369,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1369",
     "pushed_at": "2027-01-02T08:03:56Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T08:11:52Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1369",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage gate for services/self-service/bff 100.0% (fetch included); 5 new tests pass; mutation (keeping the body customerId) fails the tests; golangci-lint 0 issues; gofmt clean; board validator clean. Qualification uses customerId only for session ownership/erasure, pricing is catalog-base for everyone, so dropping it for anonymous callers changes no qualification or pricing result. One non-blocking follow-up recorded."
   }
 }
