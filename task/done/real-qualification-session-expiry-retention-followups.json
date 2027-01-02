@@ -41,5 +41,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Package tests -race -p 1 -count=2 pass (32s); qualification coverage gate 100%; golangci-lint 0 issues; gofmt/vet clean. Mutation dbNowUTC -> localtimestamp makes the new TimeZone test fail for both zones. Template clones are safe (migrate closes its connection before CREATE DATABASE ... TEMPLATE; per-test DB dropped WITH FORCE). PR #1330 (erase_test.go) only uses startPGAt(t, 11) and no testdb, so it works under the shared helpers after both merge. Follow-up: session_repository_test.go and cmd/server/main_test.go still boot their own containers."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T06:16:35Z",
+    "verdict": "merge",
+    "notes": "Rebased onto origin/main (#1310, #1323 in). Re-ran postgres pkg tests -race -p 1 -count=1 (pass), coverage-gate services/qualification 100%, golangci-lint 0 issues, gofmt/vet clean, board validator clean. Mutation: dbNowUTC -> now() fails the new non-UTC TimeZone test. Skimmed diff: shared container + template DBs, TestMain terminate, pruneOn ExecContext. Follow-up task has 2 well-formed items."
   }
 }
