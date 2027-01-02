@@ -1,0 +1,74 @@
+{
+  "title": "Follow-ups from ci-account-payment-contract-trigger review",
+  "description": "Non-blocking findings from the review of PR #937 (https://github.com/rohekood/tmf-ai-demo/pull/937), parent task ci-account-payment-contract-trigger.",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "scripts/, .github/workflows/",
+  "depends_on": [
+    "ci-account-payment-contract-trigger"
+  ],
+  "checklist": [
+    {
+      "step": "Rules file with CRLF line endings silently disables every rule (the prefix keeps a trailing \\r and never matches, validation only checks non-empty): strip \\r when parsing or fail on it, and add a self-test case (done in the PR #937 rework)",
+      "done": true
+    },
+    {
+      "step": "A directory rule written without the trailing slash (e.g. `services/customer-management`) is treated as an exact file and silently never matches; the decision text also claims a missing path fails, but no path existence is validated. Add a check (e.g. in ci-changed-modules.test.sh against the real checkout, not at CI run time, so a PR deleting a mapped path does not break everyone's CI) that every rule's path exists as a file or directory, and correct the decision text (done in the PR #937 rework)",
+      "done": true
+    },
+    {
+      "step": "Self-test gap: a substring-match mutant of the directory prefix (`$f == *$prefix*`) passes all cases. Add a case such as vendor/services/a/shared/x.go that must not select the module (done in the PR #937 rework)",
+      "done": true
+    },
+    {
+      "step": "tests/e2e is not mapped (it builds services/*, decision left to the owner); owner to confirm, or map it if its job should run on service changes",
+      "done": true
+    },
+    {
+      "step": "pkg and pocv now run on every services/ or tests/ change; acceptable but watch CI minutes, and consider narrowing to *.go and go.mod changes",
+      "done": true
+    },
+    {
+      "step": "Decision 2 of ci-account-payment-contract-trigger still says a missing path or missing file fails at runtime; the later correction entry supersedes it. Harmless, but the ci-module-inputs.txt header and script header should be re-read once to make sure no text still claims a runtime existence check",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:42:52Z",
+      "recorded_by": "task-worker",
+      "decision": "tests/e2e needs no new mapping: it is already mapped (tests/e2e <service>/ lines, kept in step with buildService by scripts/check-e2e-module-inputs.sh, from PR #971). The owner-confirmation item is therefore satisfied by that delivered mapping.",
+      "rationale": "A stale e2e assertion otherwise shows up only after the merge; nothing is left to confirm. Rejected: asking the owner again, the behaviour is already in main."
+    },
+    {
+      "timestamp": "2027-01-01T21:42:52Z",
+      "recorded_by": "task-worker",
+      "decision": "The pkg and pocv import-guard rules for services/ and tests/ take an optional last field `go-only` in scripts/ci-module-inputs.txt: only changed *.go, go.mod and go.sum files select the module. pocv keeps an explicit services/self-service/docs/contracts/ rule, because its saga tests read those JSON fixtures and previously got them only from the broad services/ rule.",
+      "rationale": "The guards walk Go sources only, so READMEs, migrations and values files under services/ no longer run the pkg and pocv jobs. Rejected: a glob syntax in the rules (more parser surface, more mutants) and narrowing without the explicit pocv fixture rule (would silently drop a real trigger). ci.yml is untouched, so no humanMergePath is involved."
+    },
+    {
+      "timestamp": "2027-01-01T21:42:52Z",
+      "recorded_by": "task-worker",
+      "decision": "Headers of scripts/ci-changed-modules.sh and scripts/ci-module-inputs.txt re-read: neither claims a runtime path-existence check (the test file checks it); both now describe the go-only filter.",
+      "rationale": "Closes the third checklist item; the superseding correction entry of the parent task already exists."
+    }
+  ],
+  "git": {
+    "branch": "task/ci-account-payment-contract-trigger-followups",
+    "pr_number": 1238,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1238",
+    "pushed_at": "2027-01-01T21:43:15Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:44:44Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1238",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "ci-changed-modules.test.sh, ci-plan.test.sh, check-e2e-module-inputs.sh pass; shellcheck 0.12.0 clean. Every file pkg and pocv tests read under services/ or tests/ was traced: guards are Go-only, pocv fixtures have their own rule, rating domain.go is Go, own-module embeds/migrations select via the module directory, testdata/ and scripts/ are shared inputs. Go job CI was still pending at review time (scripts-only change, no Go code)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:46:16Z",
+    "verdict": "merge",
+    "notes": "Re-ran ci-changed-modules.test.sh, ci-plan.test.sh, check-e2e-module-inputs.sh (all pass) and validate_tasks.py (no violations). shellcheck is not installed in this container, so not re-run (reviewer reported 0.12.0 clean; CI runs it). Read the full scripts diff. Spot-checked go-only rules: pkg import guards walk .go only (pkg/rabbitmq/import_guard_test.go); pocv reads services/self-service/docs/contracts fixtures (own rule kept), scripts/rabbitmq/definitions.json (scripts/ is a shared input), rating domain.go (Go), own-module migrations/RELEASE_NOTES (own directory). No bar lowered. Decisions append-only, timestamps precede pushed_at and reviewed_at, follow-up task well formed."
+  }
+}
