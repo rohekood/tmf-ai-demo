@@ -74,5 +74,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Docs-only PR. Auth0 paths (DELETE /api/v2/users/{id}, GET /api/v2/users with search_engine v3, GET /api/v2/users-by-email), scopes (delete:users, read:users) and 204 checked against auth0.com; the doc flags them as unverified. Auth0 lists no 404 for delete (follow-up). check-external-doc-citations ok (249); board validator clean. Retention values (notification log, bureau enquiry) left undecided: need owner decision (follow-up)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T06:00:36Z",
+    "verdict": "merge",
+    "notes": "Skimmed all five docs and the diff; checklist items met. Consistent with ERASURE_EXPECTED_SERVICES ledger (env in customer-management erasure.go) and the 72h alert (PERSONAL_DATA 4.10). Re-ran scripts/check-external-doc-citations.sh (ok, 249) and validate_tasks.py (no violations). Follow-up task well-formed; item 9 reworded as settled by the 2026-12-28 owner decision, with a decision appended and ticked. Docs-only: no code tests or smoke applicable."
   }
 }

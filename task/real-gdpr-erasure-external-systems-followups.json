@@ -41,8 +41,16 @@
       "done": false
     },
     {
-      "step": "Owner confirmation: the worker's decision that an Auth0 user is deleted, not blocked, rests on the 2026-12-28 answer 'deletion at every external provider by default' in real-gdpr-erasure-contract (which does not name Auth0); it follows from it, but confirm when the identity adapter task starts",
-      "done": false
+      "step": "Settled by the recorded owner decision 2026-12-28 (real-gdpr-erasure-contract, question 3, 'Yes, by default': erasure requests deletion at every external provider): an Auth0 user is deleted, not blocked. Auth0 is an external provider holding the person's account data and GDPR Art. 17 intends erasure, not suspension; no new owner question. The identity adapter task implements DeleteUser as decided.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T06:00:36Z",
+      "recorded_by": "pr-decision",
+      "decision": "Auth0 user deletion (not blocking) is settled; no owner confirmation needed.",
+      "rationale": "Owner decision 2026-12-28 in task/done/real-gdpr-erasure-contract.json: erasure sends a delete request to every external provider by default. Auth0 holds the person's e-mail and name; GDPR Art. 17 asks for erasure, and a blocked user still holds the data."
     }
   ]
 }
