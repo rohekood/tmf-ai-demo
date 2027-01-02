@@ -1437,7 +1437,10 @@ func TestRun_PrunesAbandonedCartsAndTheOldLedger(t *testing.T) {
 	insertCart(liveCart, "0 seconds")
 	insertCart(oldCart, "30 days")
 	ledger := func(ref, age string) {
-		require.NoError(t, db.Exec(`INSERT INTO erased_customers (customer_ref, erased_at) VALUES (?, NOW() - ?::interval)`, ref, age).Error)
+		// erased_customers is created by a later migration than carts, so wait for it on its own.
+		require.Eventually(t, func() bool {
+			return db.Exec(`INSERT INTO erased_customers (customer_ref, erased_at) VALUES (?, NOW() - ?::interval)`, ref, age).Error == nil
+		}, 30*time.Second, 100*time.Millisecond, "the erased_customers table was never migrated")
 	}
 	ledger("old-ref", "200 days")
 	ledger("fresh-ref", "1 day")
