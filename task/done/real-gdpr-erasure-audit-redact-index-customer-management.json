@@ -1,7 +1,7 @@
 {
   "title": "customer-management: index the audit redaction lookup",
   "description": "Parent task real-gdpr-erasure-audit-redact-scan-cost added to the erasure kit the opt-in indexed lookup of audit.redact_subject: audit.redact_subject scans all of audit.logged_actions in the erase transaction (measured 4 to 6 s over 1 000 000 audit rows, linear in the table, under the per-customer advisory lock). The kit now renders, as new migrations, the expression indexes (erasure.AuditRedactIndexMigrations: one CREATE INDEX CONCURRENTLY file each) and the function re-rendered with AuditRedactConfig.IndexedLookup true (13 to 24 ms). This task adopts them in customer-management (services/customer-management/internal/infrastructure/postgres/migrations). Read docs/architecture/MIGRATIONS.md s.3 (CONCURRENTLY files) first.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/customer-management",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T04:59:00Z",
@@ -35,5 +34,12 @@
     "pr_number": 1314,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1314",
     "pushed_at": "2027-01-02T05:09:03Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T05:21:11Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1314",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Files 19-24 equal the kit rendering (5 indexes with PseudonymiseActor, matching migration 18); CONCURRENTLY files single-statement, exempt per MIGRATIONS.md s.3; downs only drop indexes / restore 18. Mutation (renamed key in 22 up) fails the kit-equality test. Customer-management race tests, 100% coverage gate, golangci-lint, modules-standalone and doc-citation checks pass. No non-blocking findings."
   }
 }
