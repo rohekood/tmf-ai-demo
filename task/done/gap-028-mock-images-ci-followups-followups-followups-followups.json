@@ -45,5 +45,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Rework verified: diff vs origin/main is the task JSON only (workflow and docs/RELEASING.md restored to main). Decision 3 appended, earlier decisions untouched; ticking is justified by a documented GitHub limitation (skipped matrix job shows its raw name expression; ci.yml Go (${{ matrix.module }}) has the same). Old check-run names for the failed fallback attempt are no longer queryable via the API; not blocking. No code change, so no tests needed; board validator run."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T09:34:44Z",
+    "verdict": "merge",
+    "notes": "Diff vs origin/main is only this task JSON (moved to done/); mock-providers-ci.yml and docs/RELEASING.md diffs empty. Branch not behind main. Decisions: all three are new in this PR (none on main), append-only holds; decision 3 claim checked (ci.yml:73 Go (${{ matrix.module }}) has the same skipped-label behaviour). Board validator passes (1356 files). No code change so no tests needed."
   }
 }
