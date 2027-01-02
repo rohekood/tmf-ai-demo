@@ -25,5 +25,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Reproduced the worker's experiment (declareDebugExchanges cleanup delete and the fanout pre-delete both disabled, -race -p 1 -count=2): all three TestFanoutConsumer_* broker tests fail with PRECONDITION_FAILED inequivalent arg 'durable' for ex.domain.order; reverted. Code comments on main (fanout_consumer_broker_test.go:47-49, integration_test.go:193-195) do not carry the wrong claim. Cross-task edit is an append-only decision, no checklist change. Findings-only deliverable meets the item (confirm trigger, correct via decision). Non-blocking: the stale sentence remains in the other task's description; tracked in the -followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T05:33:32Z",
+    "verdict": "merge",
+    "notes": "Diff checked: other task only gains an appended decision (checklist and description untouched); new follow-up task well-formed for the stale description sentence. Findings match code: declareDebugExchanges declares domain exchanges non-durable (integration_test.go:204) and declareEventExchanges declares durable (fanout_consumer_broker_test.go:53) after a pre-delete. Board validator: no violations. Container experiment not re-run, per instruction."
   }
 }
