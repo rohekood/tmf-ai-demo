@@ -1,0 +1,45 @@
+{
+  "title": "Follow-ups from check-helm-charts-null-autoscaling-targets-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #1233 (task check-helm-charts-null-autoscaling-targets-followups-followups).",
+  "status": "closed",
+  "area": "scripts/check-helm-charts.sh, releases/",
+  "depends_on": [
+    "check-helm-charts-null-autoscaling-targets-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "check-helm-charts.sh: has_guard depends on perl but the script neither checks for it nor lists it as a prerequisite (CI's ubuntu-24.04 ships it). Add a `command -v perl` precheck with a clear message, or note the prerequisite in the script header",
+      "done": true
+    },
+    {
+      "step": "check-helm-charts.sh: the has_guard self-test covers only the bare {{/* */}} form; add a case for the trim-marker form {{- /* ... */ -}} and a multi-line comment so a regex regression there is caught",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T00:24:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Perl precheck is a hard FAIL placed next to the PyYAML precheck, and the prerequisite is also listed in the script header; the has_guard self-test gains trim-marker, multi-line and 'real guard after a trim-marker comment' cases. No chart changed, so no chart/umbrella bump.",
+      "rationale": "Header note alone would leave a confusing perl 'command not found' mid-run; both done as the item allowed either. Mutation check: narrowing the regex to the bare {{/* */}} form makes the trim-marker case accept a commented guard (caught); the multi-line case guards the /s flag. Rejected: rewriting has_guard without perl (out of scope)."
+    }
+  ],
+  "git": {
+    "branch": "task/check-helm-charts-null-autoscaling-targets-followups-followups-followups",
+    "pr_number": 1270,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1270",
+    "pushed_at": "2027-01-02T00:24:52Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T00:27:52Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1270",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "shellcheck -x clean; full scripts/check-helm-charts.sh passes. Perl-missing path exercised (PATH of symlinks without perl): prints 'FAIL: this script needs perl on PATH ...', exit 1. Mutations: bare-form regex fails the trim-marker case; dropping /s fails the multi-line case. Non-blocking: the 'real guard after trim-marker comment' case does not catch a greedy .* regression (tracked in follow-ups). Only CodeQL Analyze jobs were pending at review time; change is shell-only."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T00:29:50Z",
+    "verdict": "merge",
+    "notes": "Re-ran scripts/check-helm-charts.sh (helm charts OK, rc 0), board validator (no violations), perl-missing PATH (clear FAIL, rc 1), bash -n. Mutation: bare-form regex fails the trim-marker case; reverted. Read the diff; both checklist items met as worded; follow-up task (greedy-quantifier case) well-formed. shellcheck is not installed in this environment and could not be run; not independently confirmed (diff is 3 simple lines plus one precheck)."
+  }
+}
