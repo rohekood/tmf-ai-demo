@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T00:58:00Z",
@@ -33,5 +33,11 @@
       "decision": "Correction to the context note in this task's description: the PRECONDITION_FAILED on TestFanoutConsumer_* is not caused by the fanout tests running after each other. The trigger is the integration tests' declareDebugExchanges (integration_test.go), which declares the domain exchanges (e.g. ex.domain.order) NON-durable on the shared broker; a later durable declare by declareEventExchanges then fails with 'inequivalent arg durable ... received true but current is false'.",
       "rationale": "Evidence (real runs, TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal, -race -p 1): on current main the whole package at -count=2 passes (40s), and so does it with only the fanout pre-delete removed, because declareDebugExchanges already deletes its exchanges on cleanup. With that cleanup ExchangeDelete also disabled, the full package at -count=2 fails in TestFanoutConsumer_EveryInstanceReceivesEveryEvent at fanout_consumer_broker_test.go:96 with PRECONDITION_FAILED inequivalent arg 'durable' for exchange 'ex.domain.order'. So the fanout tests were never the leaking side; the debug-consumer tests' leftover is. The remaining risk is exactly this task's two checklist items (cleanup registered after the declare loop; delete errors ignored). Rejected: editing this task's checklist (not ours to edit) and adding a test that deliberately leaks an exchange (it would only restate the experiment)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/bff-payment-method-refusal-echo-test-flake-followups-followups",
+    "pr_number": 1282,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1282",
+    "pushed_at": "2027-01-02T01:01:21Z"
+  }
 }
