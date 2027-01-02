@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-saga-payment-decline-reason review",
   "description": "Non-blocking findings from the review of PR #745 (https://github.com/rohekood/tmf-ai-demo/pull/745), parent task gap-025-saga-payment-decline-reason.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/pocv, services/self-service",
   "depends_on": [
@@ -18,10 +18,9 @@
     },
     {
       "step": "MOVED to owner-order-status-decline-wording: Owner review of the DECLINE_TEXT wording in OrderStatusPage.tsx (product call): in particular SagaVoided ('Your order had already been cancelled'), which a customer sees only after a timeout race, and BillingAccountNotFound ('Contact support to set up billing')",
-      "done": false
+      "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T01:15:00Z",
@@ -34,6 +33,12 @@
       "recorded_by": "task-worker",
       "decision": "Item 3 (owner review of the DECLINE_TEXT wording) is handed off as MOVED to the new task owner-order-status-decline-wording, carried there verbatim and unticked.",
       "rationale": "Customer-facing wording is a product call TM Forum does not settle and the worker must not guess new wording. It does not block the code items, so a separate owner task that depends_on this one lets this PR proceed. The MOVED item is left unticked here per docs/TASK_BOARD_CONVENTIONS.md (tick policy is pending owner-board-moved-item-tick-policy)."
+    },
+    {
+      "timestamp": "2027-01-02T11:26:47Z",
+      "recorded_by": "orchestrator",
+      "decision": "Owner decided 2027-01-02: MOVED / later-task items are ticked and the task closes; item 3 (owner review of the DECLINE_TEXT wording in OrderStatusPage.tsx) carried by owner-order-status-decline-wording.",
+      "rationale": "owner-order-status-decline-wording exists on this branch and carries the item verbatim and unticked, so under the owner's 2027-01-02 board policy the MOVED item is ticked here. Every item is now ticked and the review verdict is accepted, so the task closes."
     }
   ],
   "git": {
