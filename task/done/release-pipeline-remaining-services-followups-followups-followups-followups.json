@@ -25,5 +25,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Docs-only. 'below' is correct (first-release steps follow the note); word-diff shows the rewrap changed no words; board validator passes."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T09:23:18Z",
+    "verdict": "merge",
+    "notes": "Word-diff of docs/RELEASING.md: only 'above' -> 'below' plus rewrap. Verified direction: the mock-providers note is at line 103-106 and the 'To cut the first release' steps it refers to start at line 108, so 'below' is right. Board validator: no violations. Branch not behind origin/main. Docs-only, no code tests needed."
   }
 }
