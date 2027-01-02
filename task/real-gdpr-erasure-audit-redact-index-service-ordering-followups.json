@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T07:12:36Z",
@@ -21,5 +21,11 @@
       "decision": "Asserted the behaviour in TestTheAuditLookupMigrationsKeepTheEraseResult: before the erase the subject's audit rows have query IS NOT NULL; after the indexed erase no redacted row has a query, at least one row is redacted, and the bystander's rows keep theirs. Mutation check: replacing `query = NULL` with `query = query` in migration 000017 (equivalent to dropping it) made the test fail with 'the indexed function nulls the statement text of every row it redacts' (Should be zero, but was 5); the file was then restored.",
       "rationale": "Rejected relying on the existing residue() helper: it only looks for the customer id inside query text, so it passes whenever the statement text does not happen to contain the id. Rejected a separate test: the migration-replay test already runs the indexed function on the same data."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-audit-redact-index-service-ordering-followups",
+    "pr_number": 1350,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1350",
+    "pushed_at": "2027-01-02T07:12:55Z"
+  }
 }
