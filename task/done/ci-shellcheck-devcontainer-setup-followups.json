@@ -62,5 +62,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Ran scripts/shellcheck.test.sh (7/7 ok), shellcheck 0.12.0 -x on both scripts clean, real scripts/shellcheck.sh exit 0. Mutations: removing the cleanup trap made docker-cp-fails fail; reverting the wrong-version message to 'not found' made wrong-version-no-docker fail; both reverted. Item 4 MOVED text verified verbatim, target task unticked. Non-blocking: new test not wired into ci.yml script-tests (tracked in ci-shellcheck-devcontainer-setup-followups-followups). PR CI main jobs had not started (only CodeQL pending) at review; change is shell scripts only."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T00:34:55Z",
+    "verdict": "merge",
+    "notes": "Re-ran scripts/shellcheck.test.sh (7/7 ok); scripts/shellcheck.sh (pinned 0.12.0 via docker, -x over scripts/*.sh incl. both new/changed scripts) exit 0; board validator clean. Mutation: removed the docker rm cleanup trap, docker-cp-fails failed ('container not removed'); reverted. Item 4 MOVED text verbatim from main, target task carries it verbatim and unticked; decisions append-only (main had none); follow-up tasks well-formed; no other task checklist edited. Tick of item 4 per reviewer decision noted; owner tick-policy stays open."
   }
 }
