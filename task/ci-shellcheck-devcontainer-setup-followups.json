@@ -24,7 +24,7 @@
       "done": false
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T00:32:26Z",
@@ -44,5 +44,11 @@
       "decision": "Added scripts/shellcheck.test.sh but did not add it to the ci.yml script-tests list.",
       "rationale": "Editing .github/workflows needs the workflow token scope and is outside this task's scope (scripts/shellcheck.sh and scripts/README.md); it runs locally and is clean under shellcheck. Rejected: touching ci.yml here."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ci-shellcheck-devcontainer-setup-followups",
+    "pr_number": 1273,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1273",
+    "pushed_at": "2027-01-02T00:32:45Z"
+  }
 }
