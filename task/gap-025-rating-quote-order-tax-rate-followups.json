@@ -28,5 +28,11 @@
       "rationale": "scripts/, pkg/ and charts are out of scope for this task; the endpoint is additive and off for everyone without the scope."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-rating-quote-order-tax-rate-followups",
+    "pr_number": 1370,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1370",
+    "pushed_at": "2027-01-02T08:07:57Z"
+  }
 }
