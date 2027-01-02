@@ -3,6 +3,7 @@
   "description": "Non-blocking findings from the review of PR #1334 (parent task real-gdpr-erasure-audit-redact-index-appointment).",
   "status": "inprogress",
   "stage": "in_review",
+  "git": {"branch": "task/real-gdpr-erasure-audit-redact-index-appointment-followups", "pr_number": 1351, "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1351", "pushed_at": "2027-01-02T07:13:24Z"},
   "milestone": "M5",
   "area": "services/appointment",
   "depends_on": ["real-gdpr-erasure-audit-redact-index-appointment"],
