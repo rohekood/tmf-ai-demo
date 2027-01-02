@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-032-dockerfile-go-version-followups-followups-followups review",
   "description": "Non-blocking findings from the review of gap-032-dockerfile-go-version-followups-followups-followups (PR #1138, https://github.com/rohekood/tmf-ai-demo/pull/1138).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": ".github/dependabot.yml",
   "depends_on": [
@@ -14,7 +14,40 @@
     },
     {
       "step": "Apply the minor/patch update-types restriction to the remaining non-Go groups (npm storybook group in services/self-service/ui) and set open-pull-requests-limit on github-actions and npm entries, or record why they differ",
-      "done": false
+      "done": true
     }
-  ]
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T08:45:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Storybook npm group keeps no update-types restriction; the comment in dependabot.yml records why it differs from the Go groups.",
+      "rationale": "Storybook packages share one major version and must be bumped together. Restricting the group to minor/patch would push majors out as separate per-package PRs that cannot build alone. Rejected: copying the Go restriction for uniformity."
+    },
+    {
+      "timestamp": "2027-01-02T08:45:01Z",
+      "recorded_by": "task-worker",
+      "decision": "Set open-pull-requests-limit: 1 on the github-actions and npm entries, matching all 68 other entries.",
+      "rationale": "Consistency with every other entry. Trade-off: with the Storybook group un-restricted, an open Storybook PR holds the only npm slot until merged; accepted over a one-off limit."
+    },
+    {
+      "timestamp": "2027-01-02T08:45:02Z",
+      "recorded_by": "task-worker",
+      "decision": "Leave the first checklist item (run check-dependabot-coverage.sh as a CI step) unticked in this PR.",
+      "rationale": "It needs edits to .github/workflows/ci.yml and/or scripts/, which are off limits for this task. It needs a separate task that may touch ci.yml; the corrected-decision reconciliation goes with it."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-032-dockerfile-go-version-followups-followups-followups-followups",
+    "pr_number": 1376,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1376",
+    "pushed_at": "2027-01-02T08:45:11Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T08:45:43Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1376",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "PR content accepted, no blocking findings. Task stays inprogress: the first checklist item (run check-dependabot-coverage.sh as a CI step) is unticked and needs a separate change to ci.yml/scripts. Storybook no-restriction reasoning is sound; security PRs have a separate limit (10) not governed by open-pull-requests-limit. Yaml valid, check-dependabot-coverage.sh OK, board validator clean. Non-blocking findings tracked in the -followups task."
+  }
 }
