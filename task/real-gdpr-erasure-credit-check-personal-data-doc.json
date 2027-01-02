@@ -29,5 +29,11 @@
       "decision": "Documented credit-check event-driven audit writes as recorded under the database session_user, not system.credit-check as the checklist text says.",
       "rationale": "Verified in code: only erase/retention (actAsSystem) and exemptions (operator subject) set app.current_user; event handlers set none, so the 000002 trigger falls back to session_user. Documenting the checklist wording would be false; changing code is out of scope for a docs task."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-credit-check-personal-data-doc",
+    "pr_number": 1341,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1341",
+    "pushed_at": "2027-01-02T06:18:12Z"
+  }
 }
