@@ -20,5 +20,13 @@
       "step": "scripts/smoke-pocv-saga-payment.sh has no exhausted-pool scenario (only e2e Test3b covers it): add one once its tooling runs, or record that e2e is the only cover",
       "done": false
     }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T23:57:19Z",
+      "recorded_by": "task-worker",
+      "decision": "Step 1 of this task is stale and is superseded by checkout-saga-requires-resource-allocation-note: mock-inventory no longer answers the saga, and resource-allocation now has a chart (releases/charts/resource-allocation) and answers both the saga and the capacity query. The remaining work is documentation, done in that task: tmf-platform README and values.yaml state that a deployment running the checkout saga must enable resource-allocation.",
+      "rationale": "Points the closer of this task at the task that carries the note so it is not lost. The checklist is left untouched; whoever closes this task should tick step 1 with reference to that task."
+    }
   ]
 }
