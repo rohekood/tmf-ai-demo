@@ -70,6 +70,22 @@ spec:
           port: {{ . }}
         {{- end }}
     {{- end }}
+    {{- if .Values.env.recommendation.url }}
+    - to:
+        {{- with .Values.networkPolicy.egress.recommendation.to }}
+        {{- toYaml . | nindent 8 }}
+        {{- else }}
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: recommendation
+              app.kubernetes.io/instance: {{ .Release.Name }}
+        {{- end }}
+      ports:
+        {{- range .Values.networkPolicy.egress.recommendation.ports }}
+        - protocol: TCP
+          port: {{ . }}
+        {{- end }}
+    {{- end }}
     {{- if .Values.env.orderManagement.url }}
     - to:
         {{- with .Values.networkPolicy.egress.orderManagement.to }}

@@ -277,6 +277,7 @@ func run() error {
 		TokenURL: cfg.TokenURL(), ClientID: cfg.AppointmentClientID, ClientSecret: cfg.AppointmentClientSecret,
 		Audience: cfg.Auth0Audience, Scope: appointmentScope,
 	})
+	handler.EnableRecommendation(cfg.RecommendationURL)
 	handler.RegisterRoutes(mux)
 
 	// 9. Construct Middleware Chain

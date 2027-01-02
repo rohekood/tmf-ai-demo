@@ -216,8 +216,13 @@ product-inventory:
 # guard only), when product-inventory.networkPolicy.ingress.recommendationPods=true lacks
 # recommendation.enabled and the url, and when recommendation.enabled with the product-inventory policy
 # on has neither recommendationPods nor ingress.from admitting it. Its own API has no authentication yet
-# (gap-025-recommendation-api-auth) and no in-cluster HTTP caller: keep it off any ingress and with its
-# networkPolicy on list a caller under recommendation.networkPolicy.ingress.from.
+# (gap-025-recommendation-api-auth) and one in-cluster HTTP caller, the bff (GET /api/me/recommendations,
+# bff.env.recommendation.url): keep it off any ingress and, with its networkPolicy on, set
+# recommendation.networkPolicy.ingress.bffPods=true (or list the bff under ingress.from). The render
+# fails when bff.env.recommendation.url is set while recommendation.enabled=false, unless
+# bff.env.recommendation.external=true, when ingress.bffPods=true lacks the bff url, and when the policy
+# is on with a bff url but neither bffPods nor ingress.from admits the bff. The offers are advisory:
+# while the service is down the bff answers an empty list.
 recommendation:
   enabled: false
 # Resource Allocation (TMF652 resource ordering, TMF634 resource catalog, TMF685 resource pools): allocates
