@@ -1,0 +1,18 @@
+{
+  "title": "Follow-ups from gap-025-rating-reverse-on-cancel review",
+  "description": "Non-blocking findings from the review of PR #1286 (https://github.com/rohekood/tmf-ai-demo/pull/1286) of gap-025-rating-reverse-on-cancel.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/rating, docs/interfaces",
+  "depends_on": [
+    "gap-025-rating-reverse-on-cancel"
+  ],
+  "checklist": [
+    {
+      "step": "Correct services/order-management/docs/ARCHITECTURE.md s.1.5 (the 'it does not reverse rating charges' bullet is false once Rating consumes evt.order.management.cancelled): say Rating reverses its charges through q.rating.cancel when provisioned (services/rating/docs/ARCHITECTURE.md s.9). Ship it with the next order-management change that may legitimately touch that service, or under a docs:/chore: commit type that semantic-release ignores, and never under a feat/fix title while order-management is untagged",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
