@@ -94,6 +94,6 @@ dependencies:
   version: 0.1.1
 - name: shopping-cart
   repository: file://../shopping-cart
-  version: 0.7.0
-digest: sha256:9cf48ec0af0904392985bf496257e9556dae808b8f68142e5c685b88741401e5
-generated: "2027-01-02T07:36:53.046112517Z"
+  version: 0.7.1
+digest: sha256:c9c2b6cf77e877ee9d4bd5a38d9bc72e00c0a5751a55bcb7efa1ec402778c116
+generated: "2027-01-02T08:05:45.913319298Z"
