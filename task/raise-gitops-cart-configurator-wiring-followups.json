@@ -1,0 +1,40 @@
+{
+  "title": "Follow-ups from raise-gitops-cart-configurator-wiring review",
+  "description": "Follow-up of raise-gitops-cart-configurator-wiring. Its two items are on the tmf-gitops board as task enable-product-configurator (tmf-gitops PR #31, commit edcf83f), but the manifests are not on tmf-gitops main (clusters/dev/release/apps/tmf-platform.yaml has no product-configurator block and no shopping-cart.env.configuratorUrl). The items are carried here in full; tick each only when its wording is met on tmf-gitops main (cite the commit or PR), then close this follow-up. Item 2 is conditional on chart networkPolicy being enabled, which dev does not do (chart networkPolicy stays off; clusters/dev/release/infra/network-policies/tmf.yaml carries the rules), so item 3 is the check that applies in dev. Env names: shopping-cart chart env.configuratorUrl renders CART_CONFIGURATOR_URL (the service reads the same name).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "raise-gitops-cart-configurator-wiring"
+  ],
+  "checklist": [
+    {
+      "step": "When product-configurator is enabled in clusters/dev/release/apps/tmf-platform.yaml: set shopping-cart.env.configuratorUrl to http://<release>-product-configurator:8080 instead of shopping-cart.env.extra CART_CONFIGURATOR_URL (setting both fails the render)",
+      "done": false
+    },
+    {
+      "step": "With networkPolicy enabled for both charts: set shopping-cart.networkPolicy.egress.configurator.enabled=true and product-configurator.networkPolicy.ingress.cartPods=true together (the umbrella refuses one without the other)",
+      "done": false
+    },
+    {
+      "step": "Dev check: clusters/dev/release/infra/network-policies/tmf.yaml allows only the shopping-cart pods to reach the product-configurator pods on TCP 8080 (egress on shopping-cart, ingress on product-configurator) while shopping-cart.networkPolicy.enabled and product-configurator.networkPolicy.enabled stay false in clusters/dev/release/apps/tmf-platform.yaml; verified by helm template of the tmf-platform chart with the HelmRelease values (no umbrella guard failure)",
+      "done": false
+    },
+    {
+      "step": "Tick the dev-check item above only after enable-product-configurator has landed its tmf.yaml cart-to-configurator rule and the tmf-platform.yaml values on tmf-gitops main (the helm template verification cannot pass before)",
+      "done": false
+    },
+    {
+      "step": "Fold the tick-ordering item into the dev-check item (one item with the condition in its wording) so the follow-up has no item whose only content is when to tick another",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:20:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 is kept verbatim and a third, dev-specific item is added.",
+      "rationale": "Item 2 only applies when the chart NetworkPolicies are on; dev enforces policy through tmf.yaml with chart values off (tmf-gitops enable-product-configurator and dev-network-policies), so ticking item 2 would either be vacuous or require enabling chart policies against that decision. Item 3 is the check that holds for dev."
+    }
+  ]
+}
