@@ -149,6 +149,7 @@ func TestHealthHandler_AllUp(t *testing.T) {
 	require.NoError(t, err)
 	amqpURL, err := rmqC.AmqpURL(ctx)
 	require.NoError(t, err)
+	require.NoError(t, awaitBroker(amqpURL, brokerReadyTimeout), "rabbitmq container started but the broker is not ready")
 	rmq := rabbitmq.NewConnectionManager(amqpURL)
 	require.NoError(t, rmq.Connect())
 	t.Cleanup(func() { _ = rmq.Close() })

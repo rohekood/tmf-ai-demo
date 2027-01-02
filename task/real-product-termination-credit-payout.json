@@ -5,7 +5,8 @@
   "milestone": "M5",
   "area": "services/billing-invoicing, services/account-payment",
   "depends_on": [
-    "real-product-termination-refund-policy"
+    "real-product-termination-refund-policy",
+    "real-product-termination-credit-payout-prerequisites"
   ],
   "checklist": [
     {

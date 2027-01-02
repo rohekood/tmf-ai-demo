@@ -70,6 +70,9 @@ func TestCheckoutCreditPrecheck_ThroughARealBroker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := awaitBroker(url, brokerReadyTimeout); err != nil {
+		t.Fatalf("rabbitmq container started but the broker is not ready: %v", err)
+	}
 
 	conn, err := amqp.Dial(url)
 	if err != nil {

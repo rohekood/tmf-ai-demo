@@ -30,13 +30,19 @@ touched() {
 }
 
 # ui_inputs: one extended-regex alternative per `ui <path>` line of scripts/ci-module-inputs.txt (the
-# files the UI tests read from outside services/self-service/ui/); a trailing / is a directory prefix,
+# files the UI tests read from outside services/self-service/ui/; a filter on one is an error); a trailing / is a directory prefix,
 # anything else one file. ci-changed-modules.sh has already validated the file.
 ui_inputs=""
-while read -r mod prefix _; do
+while read -r mod prefix filter _; do
   mod="${mod%$'\r'}"
   prefix="${prefix%$'\r'}"
+  filter="${filter%$'\r'}"
   [ "$mod" = ui ] || continue
+  # A ui rule takes no filter (go-only would be ignored and over-trigger): fail closed, also without a base.
+  if [ -n "$filter" ]; then
+    echo "FAIL: a ui rule takes no filter in scripts/ci-module-inputs.txt: $mod $prefix $filter" >&2
+    exit 1
+  fi
   # shellcheck disable=SC2001 # a bracket-expression escape, not expressible as a parameter expansion
   esc="$(sed 's/[][\.*^$+?(){}|]/\\&/g' <<<"$prefix")"
   case "$prefix" in */) ;; *) esc="$esc\$" ;; esac
@@ -49,7 +55,7 @@ echo "ui=$(touched "^(services/self-service/ui/|scripts/coverage-gate|\.github/w
 echo "helm=$(touched '^(releases/|scripts/check-helm-charts\.sh|\.github/workflows/ci\.yml)')"
 # The scripts job also checks the file:line citations of docs/interfaces/external/ against the code
 # (scripts/check-external-doc-citations.sh) and scripts/check-dockerfile-go-version.sh (any Dockerfile
-# moving runs it too), so it runs when the docs or a file they cite moves: the
+# moving runs it too) and the Auth0 Login Action tests (identity/, plain Node with no job of their own), so it runs when the docs or a file they cite moves: the
 # guard's --files lists the cited files, so other services/ sources do not start the job. Without the
 # guard or the docs (a fixture repo) any services/ .go/.ts/.tsx change triggers it, as a safe default.
 cited="$(scripts/check-external-doc-citations.sh --files 2>/dev/null | sed 's/[][\.*^$+?(){}|]/\\&/g' | paste -sd'|' || true)"
@@ -58,7 +64,7 @@ if [ -n "$cited" ]; then cited_rule="($cited)\$"; else cited_rule='services/.*\.
 # file under services/ runs the job too (a citation of it must then fail the guard).
 removed=""
 [ -n "$base" ] && removed="$(git diff --name-only --no-renames --diff-filter=D "$base"...HEAD)"
-scripts="$(touched "^(scripts/|go\.work\$|\.github/workflows/ci\.yml|docs/interfaces/external/$ui_inputs)|^$cited_rule|(^|/)[^/]*Dockerfile[^/]*\$")"
+scripts="$(touched "^(scripts/|go\.work\$|\.github/workflows/ci\.yml|docs/interfaces/external/|identity/$ui_inputs)|^$cited_rule|(^|/)[^/]*Dockerfile[^/]*\$")"
 if [ "$scripts" = false ] && grep -qE '^services/.*\.(go|ts|tsx)$' <<<"$removed"; then scripts=true; fi
 echo "scripts=$scripts"
 echo "workflows=$(touched '^\.github/workflows/')"

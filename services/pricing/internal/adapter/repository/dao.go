@@ -28,8 +28,10 @@ func (PriceLookupTable) TableName() string { return "price_lookup" }
 
 // CustomerTierTable is the customer-tier replica.
 type CustomerTierTable struct {
-	ID        string `gorm:"primaryKey;type:uuid"` // customer id
-	Tier      string `gorm:"not null"`
+	ID   string `gorm:"primaryKey;type:uuid"` // customer id
+	Tier string `gorm:"not null"`
+	// Country is the country of the customer's postal address: the tax region ('' when none).
+	Country   string `gorm:"not null"`
 	UpdatedAt time.Time
 	// SourceUpdatedAt is the producer's timestamp of the state the row holds (orders writes).
 	SourceUpdatedAt time.Time `gorm:"not null"`

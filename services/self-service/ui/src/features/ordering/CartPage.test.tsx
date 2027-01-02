@@ -270,6 +270,22 @@ describe('CartPage', () => {
         expect(screen.getByRole('button', { name: /Proceed to Checkout/i })).toBeEnabled();
     });
 
+    describe('per-line VAT rate', () => {
+        it('shows each line its own rate in a mixed-rate cart and nothing for an unknown rate', () => {
+            renderCart({
+                ...taxedCart,
+                items: [
+                    { id: 'i1', name: 'Standard Plan', quantity: 1, price: 79.9, currency: 'EUR', taxRate: 0.2 },
+                    { id: 'i2', name: 'Reduced Plan', quantity: 1, price: 10, currency: 'EUR', taxRate: 0.09 },
+                    { id: 'i3', name: 'Unknown Plan', quantity: 1, price: 5, currency: 'EUR' },
+                ],
+            });
+            const rates = screen.getAllByTestId('item-taxrate');
+            expect(rates.map((r) => r.textContent)).toEqual(['incl. 20% VAT', 'incl. 9% VAT']);
+            expect(screen.getByText('Tax (20%)')).toBeInTheDocument();
+        });
+    });
+
     describe('one-time fee', () => {
         const fee = { amount: 59.99, netAmount: 49.99, taxAmount: 10, taxRate: 0.2, currency: 'EUR' };
         const feeCart = {

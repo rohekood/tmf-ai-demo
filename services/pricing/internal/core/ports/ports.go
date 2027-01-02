@@ -32,12 +32,16 @@ type Repository interface {
 	// GetUsagePrice returns the active usage price of the offering for the usage type; found is
 	// false when there is none.
 	GetUsagePrice(ctx context.Context, offeringID, usageType string) (price domain.UsagePrice, found bool, err error)
-	// UpsertCustomerTier stores the tier of a customer (insert, or replace when at is strictly
-	// newer than the stored state: an older or repeated event changes nothing).
-	UpsertCustomerTier(ctx context.Context, customerID, tier string, at time.Time) error
+	// UpsertCustomerTier stores the tier and the country (the tax region, empty when the customer
+	// has none) of a customer (insert, or replace when at is strictly newer than the stored
+	// state: an older or repeated event changes nothing).
+	UpsertCustomerTier(ctx context.Context, customerID, tier, country string, at time.Time) error
 	// GetCustomerTier returns the replicated tier of a customer; found is false when the
 	// customer has not been replicated.
 	GetCustomerTier(ctx context.Context, customerID string) (tier string, found bool, err error)
+	// GetCustomerCountry returns the replicated country of a customer, empty when the customer
+	// is not replicated or has none.
+	GetCustomerCountry(ctx context.Context, customerID string) (string, error)
 	// UpsertCampaign stores a campaign (insert, or replace when campaign.UpdatedAt is strictly
 	// newer than the stored state: an older or repeated event changes nothing).
 	UpsertCampaign(ctx context.Context, campaign domain.Campaign) error
@@ -96,9 +100,9 @@ type UsagePriceUseCase interface {
 	QuoteUsage(ctx context.Context, q domain.UsageQuery) (domain.UsageQuote, error)
 }
 
-// SyncCustomerUseCase keeps the customer-tier replica current.
+// SyncCustomerUseCase keeps the customer replica (tier and country) current.
 type SyncCustomerUseCase interface {
-	SyncCustomerTier(ctx context.Context, customerID, tier string, at time.Time) error
+	SyncCustomerTier(ctx context.Context, customerID, tier, country string, at time.Time) error
 }
 
 // SyncCampaignUseCase keeps the campaign replica current.

@@ -30,6 +30,13 @@ export default function PriceEditor({ prices, onChange }: PriceEditorProps) {
         onChange(newPrices);
     };
 
+    // A blank category removes the tax list, so the price is taxed at Pricing's default rate.
+    const handleTaxCategory = (index: number, p: ProductOfferingPrice, value: string) => {
+        const updated: ProductOfferingPrice = { ...p, tax: [{ taxCategory: value }] };
+        if (value.trim() === '') delete updated.tax;
+        handleChange(index, updated);
+    };
+
     return (
         <div className="card form-section">
             <div className="section-header">
@@ -90,6 +97,16 @@ export default function PriceEditor({ prices, onChange }: PriceEditorProps) {
                                     />
                                 </div>
                             </div>
+                            <FormField label="Tax category (blank = default VAT rate)" htmlFor={`price-tax-${index}`} className="mt-2">
+                                <input
+                                    id={`price-tax-${index}`}
+                                    type="text"
+                                    maxLength={64}
+                                    value={p.tax?.[0]?.taxCategory ?? ''}
+                                    onChange={(e) => handleTaxCategory(index, p, e.target.value)}
+                                    placeholder="reduced"
+                                />
+                            </FormField>
                             {p.priceType === 'recurring' && (
                                 <FormField label="Unit of Measure (e.g., month, year)" htmlFor={`price-uom-${index}`} className="mt-2">
                                     <input

@@ -1,0 +1,62 @@
+{
+  "title": "Follow-ups from billing-dlq-test-isolation-flake-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #1231 (task billing-dlq-test-isolation-flake-followups-followups).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/billing-invoicing",
+  "depends_on": [
+    "billing-dlq-test-isolation-flake-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "startContainer's worst case is 2 attempts x 3 minutes per container, 12 minutes for Postgres plus RabbitMQ, which exceeds the 9m go test timeout used by the gates: a fully hung start is reported as a package timeout with a goroutine dump rather than the container error. Consider a shorter per-attempt timeout (e.g. 2m) or a deadline shared across both attempts so the container error is what fails the run",
+      "done": true
+    },
+    {
+      "step": "The task decision says container-backed tests could not run locally; the reviewer ran them on 2027-01-01 and they pass. No code change, but the decision record is stale: note in the next related task that the local run is now proven (decisions are append-only, so add a new decision rather than edit)",
+      "done": true
+    },
+    {
+      "step": "isNil in cmd/server/main_test.go uses reflect to detect a nil typed pointer; a second type parameter or a `func() (C, error)` that returns the terminate function would avoid reflection and the extra import",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T00:23:24Z",
+      "recorded_by": "task-worker",
+      "decision": "startContainer now takes a shared deadline: each attempt waits min(2m, time left), and the two containers share a 5m budget (containerStartBudget), so the worst case (5m) sits inside the 9m go test timeout and a hung start fails with the container error.",
+      "rationale": "Rejected only shortening the per-attempt timeout to 2m: 2 attempts x 2 containers is 8m, still nearly all of the 9m package timeout before any test runs. Tests pin the per-attempt cap, the remaining-time cap and the exhausted-budget error."
+    },
+    {
+      "timestamp": "2027-01-02T00:23:24Z",
+      "recorded_by": "task-worker",
+      "decision": "The earlier decision that container-backed tests could not run locally is superseded: with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal the full services/billing-invoicing suite (-race -p 1 -count=1, 9m) passed on 2027-01-02, including cmd/server (168s), and the reviewer saw the same on 2027-01-01.",
+      "rationale": "Decisions are append-only, so this is a new entry rather than an edit of the stale one."
+    },
+    {
+      "timestamp": "2027-01-02T00:23:24Z",
+      "recorded_by": "task-worker",
+      "decision": "isNil and the reflect import are removed: startContainer is generic over [T any, C interface{*T; Terminate}], so c != nil is a plain pointer comparison; callers pin T (startContainer[postgres.PostgresContainer]).",
+      "rationale": "Rejected a second func returning the terminator: it would change every call site's shape for no gain over the *T constraint."
+    }
+  ],
+  "git": {
+    "branch": "task/billing-dlq-test-isolation-flake-followups-followups-followups",
+    "pr_number": 1271,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1271",
+    "pushed_at": "2027-01-02T00:26:27Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T00:36:45Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1271",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Generic c != nil is correct: C is constrained to *T, so it is a plain pointer compare and a nil *T from a failed Run is detected. Budget math holds: attempt = min(2m, left), shared 5m deadline, exhausted budget returns an error without starting. New test is not vacuous: removing the min() cap makes TestStartContainer_BoundsAttemptsByBudget fail. Full billing-invoicing suite (-race -p 1 -count=1) passes, StartContainer tests pass at -count=10, coverage gate 100%, golangci-lint clean. One non-blocking finding tracked in the follow-up task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T00:48:39Z",
+    "verdict": "merge",
+    "notes": "Re-ran with TESTCONTAINERS_HOST_OVERRIDE: billing-invoicing cmd/server -race -p 1 -count=1 pass (190s); StartContainer tests -count=5 pass; coverage gate 100%; golangci-lint 0 issues; board validator clean. Mutation (drop min(attempt,left) cap) fails TestStartContainer_BoundsAttemptsByBudget, reverted. Generic c != nil on *T handles nil *T from failed Run; decisions append-only (stale decision lives in parent task, superseded by new entry); follow-up task well-formed."
+  }
+}

@@ -90,4 +90,24 @@ describe('PriceEditor', () => {
 
         expect(mockOnChange).toHaveBeenCalledWith(expected);
     });
+
+    it('shows the tax category of a price and leaves it blank when the price has none', () => {
+        const taxed = [{ ...mockPrices[0], tax: [{ taxCategory: 'reduced' }] }, mockPrices[1]];
+        render(<PriceEditor prices={taxed} onChange={mockOnChange} />);
+        expect(screen.getByLabelText(/Tax category/, { selector: '#price-tax-0' })).toHaveValue('reduced');
+        expect(screen.getByLabelText(/Tax category/, { selector: '#price-tax-1' })).toHaveValue('');
+    });
+
+    it('sets the tax category, and a blank one removes the tax list again', () => {
+        const onChange = vi.fn();
+        const { rerender } = render(<PriceEditor prices={mockPrices} onChange={onChange} />);
+        fireEvent.change(screen.getByLabelText(/Tax category/, { selector: '#price-tax-0' }), { target: { value: 'reduced' } });
+        expect(onChange).toHaveBeenLastCalledWith([{ ...mockPrices[0], tax: [{ taxCategory: 'reduced' }] }, mockPrices[1]]);
+
+        const taxed = [{ ...mockPrices[0], tax: [{ taxCategory: 'reduced' }] }, mockPrices[1]];
+        rerender(<PriceEditor prices={taxed} onChange={onChange} />);
+        fireEvent.change(screen.getByLabelText(/Tax category/, { selector: '#price-tax-0' }), { target: { value: '' } });
+        expect(onChange).toHaveBeenLastCalledWith(mockPrices);
+        expect(onChange.mock.calls.at(-1)?.[0][0]).not.toHaveProperty('tax');
+    });
 });

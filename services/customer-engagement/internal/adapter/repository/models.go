@@ -22,6 +22,7 @@ type MessageModel struct {
 	CreatedAt time.Time
 	SendTime  *time.Time
 	Attempts  int
+	ClaimedAt *time.Time
 }
 
 // nilIfEmpty is the NULL of an id the message does not have.
@@ -47,7 +48,7 @@ func messageModel(m domain.Message) MessageModel {
 	return MessageModel{
 		ID: m.ID, Type: m.Type, ChannelType: m.ChannelType, State: m.State, Subject: m.Subject,
 		Content: m.Content, CustomerID: m.CustomerID, OrderID: nilIfEmpty(m.OrderID), BillID: nilIfEmpty(m.BillID),
-		CreatedAt: m.CreatedAt, SendTime: m.SendTime, Attempts: m.Attempts,
+		CreatedAt: m.CreatedAt, SendTime: m.SendTime, Attempts: m.Attempts, ClaimedAt: m.ClaimedAt,
 	}
 }
 
@@ -60,6 +61,10 @@ func (m MessageModel) toDomain() domain.Message {
 	if m.SendTime != nil {
 		t := m.SendTime.UTC()
 		out.SendTime = &t
+	}
+	if m.ClaimedAt != nil {
+		t := m.ClaimedAt.UTC()
+		out.ClaimedAt = &t
 	}
 	return out
 }

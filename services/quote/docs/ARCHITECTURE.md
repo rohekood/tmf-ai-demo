@@ -94,7 +94,7 @@ stays `approved`), while rejecting it is 409 `quoteExpired` like accepting it.
 any other state is 400; 409 `quoteExpired`, 409 `invalidTransition`).
 Fields: `id`, `href`, `state`, `quoteDate`, `validFor`, `effectiveQuoteCompletionDate`, `cartId` and
 `cartVersion` (vendor extensions: the cart and the cart version the prices are for), `relatedParty`, `quoteItem` (`productOffering`, `quantity`, unit net price as
-`dutyFreeAmount`, plus a `oneTime` price when the item has an install fee), `quoteTotalPrice` (`dutyFreeAmount` net, `taxIncludedAmount` gross, `taxRate`, plus a `oneTime` entry when the cart has a fee, s.1.1).
+`dutyFreeAmount` with the line's own VAT `taxRate` when known (lines of one quote can have different rates; absent, never 0, when unknown), plus a `oneTime` price when the item has an install fee), `quoteTotalPrice` (`dutyFreeAmount` net, `taxIncludedAmount` gross, `taxRate`, plus a `oneTime` entry when the cart has a fee, s.1.1).
 Errors are `{code, reason}`. The API has no authentication and no gateway route yet (published on
 `127.0.0.1` in the compose stack only); see s.5.
 
@@ -224,6 +224,18 @@ Audit `user_name` (migration `000008`, the kit's `PseudonymiseActor` opt-in, own
 replaces an `audit.logged_actions.user_name` equal to the customer's id (exact, case-sensitive match) with the tombstone id, so the
 customer's own self-service writes made before the erase no longer name them; a staff or system name stays. `erase_test.go` pins the
 migration against the kit's template and proves it on Postgres, including a case-different actor that stays.
+
+Indexed audit lookup (migrations `000009` to `000012`, task `real-gdpr-erasure-audit-redact-index-quote`): the kit's opt-in indexed
+lookup is adopted. `000009` and `000010` create `audit.audit_redact_original_customer_id` and `audit.audit_redact_new_customer_id`
+(expression indexes on `original_data ->> 'customer_id'` and `new_data ->> 'customer_id'`), `000011` creates
+`audit.audit_redact_user_name` (the actor is pseudonymised), each a single `CREATE INDEX CONCURRENTLY` file (no transaction, no
+`lock_timeout`, MIGRATIONS.md section 3), and `000012` re-renders `audit.redact_subject` with `IndexedLookup` (the kit measured 13 to
+24 ms instead of 4 to 6 s over 1 000 000 audit rows). The files are the kit's rendering
+(`TestMigrations000009To000012AreTheKitsIndexedLookup`); the erase redacts the same rows with and without them
+(`TestMigrations000009To000012_IndexesAreValidAndEraseRedactsTheSameRows`). Rolling back past the function migration needs nothing:
+the older function works with the indexes in place, and the index downs only drop indexes (no data lost). A build that fails leaves an
+`INVALID` index that `IF NOT EXISTS` skips: drop it by hand (`DROP INDEX CONCURRENTLY audit.<name>`) and rerun. The indexes add three
+index entries to every audited write.
 
 ### 8.1 A DEAD `evt.quote.accepted`: the quote stays accepted, no order starts
 Erasing a customer scrubs the outbox rows that name them (step 4). A `evt.quote.accepted` still PENDING at that

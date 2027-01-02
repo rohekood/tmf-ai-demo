@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"testing"
+	"time"
 
 	"tmf/pkg/contract"
 	"tmf/pkg/rabbitmq"
@@ -500,6 +501,29 @@ func TestCartHandler_HandleGetCart(t *testing.T) {
 		assert.NoError(t, err)
 		mockRepo.AssertExpectations(t)
 		mockPub.AssertExpectations(t)
+	})
+
+	// TMF663 ShoppingCart.validFor is a description of the cart, not a visibility rule: a cart past its
+	// validFor.endDateTime and still inside the abandoned-cart grace is served as stored, with its
+	// validFor and status unchanged, and the consumer judges the expiry (ARCHITECTURE.md 4.3a).
+	t.Run("Should serve a cart past its validity within the grace as stored", func(t *testing.T) {
+		mockRepo := new(MockCartRepository)
+		mockPub := new(MockPublisher)
+		h := handler.NewCartHandler(new(MockManageItemsUseCase), new(MockUpdatePriceUseCase), new(MockSyncCatalogUseCase), mockRepo, mockPub)
+		expired := &domain.Cart{ID: "cart-1", Status: domain.CartStatusActive, ValidForEnd: time.Now().UTC().Add(-48 * time.Hour)}
+		ctx := context.WithValue(ctx, rabbitmq.ContextKeyReplyTo, "reply-queue")
+		ctx = context.WithValue(ctx, rabbitmq.ContextKeyAMQPCorrelationID, "corr-1")
+		mockRepo.On("Get", ctx, "cart-1").Return(expired, nil)
+		var served *domain.Cart
+		mockPub.On("PublishToQueue", ctx, "reply-queue", "corr-1", mock.Anything).
+			Run(func(a mock.Arguments) { served = a.Get(3).(*domain.Cart) }).Return(nil)
+
+		err := h.HandleGetCart(ctx, []byte(`{"cartId":"cart-1"}`))
+
+		require.NoError(t, err)
+		require.NotNil(t, served)
+		assert.Equal(t, domain.CartStatusActive, served.Status, "the status is not rewritten to an expired one")
+		assert.True(t, served.ValidForEnd.Before(time.Now()), "validFor.endDateTime is served as stored")
 	})
 
 	t.Run("Should fail on invalid JSON", func(t *testing.T) {

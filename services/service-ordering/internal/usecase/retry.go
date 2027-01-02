@@ -47,7 +47,16 @@ func (s *Service) RetryFailedOrder(ctx context.Context, cmd domain.RetryCommand)
 				"ticketId", cmd.TicketID, "orderId", productOrderID, "serviceOrderId", failed.ID)
 			return nil
 		}
-		retry, created, err := s.CreateOrder(ctx, failed.RetryRequest(cmd.TicketID))
+		request := failed.RetryRequest(cmd.TicketID)
+		if live, err := s.liveOrderOf(ctx, productOrderID, request.ExternalID); err != nil {
+			return err
+		} else if live != nil {
+			slog.WarnContext(ctx, "product order already has a live service order, failed service order not retried again",
+				"ticketId", cmd.TicketID, "orderId", productOrderID, "failedServiceOrderId", failed.ID,
+				"liveServiceOrderId", live.ID, "liveState", live.State)
+			return nil
+		}
+		retry, created, err := s.CreateOrder(ctx, request)
 		if err != nil {
 			return err
 		}
@@ -57,6 +66,25 @@ func (s *Service) RetryFailedOrder(ctx context.Context, cmd domain.RetryCommand)
 		}
 		return nil
 	})
+}
+
+// liveOrderOf returns an order of the product order, other than the one stored under
+// exceptExternalID (the retry being placed, whose redelivery must find it), that neither failed nor was
+// cancelled: it holds, or is about to create, the services of the product. nil when there is none.
+// A product order item is one service (TMF641 serviceOrderItem, TMF638 holds the one current
+// instance), so a second retry beside a live order would create a second service of the same item
+// (and allocate its resources twice): the ticket is resolved, nothing is placed.
+func (s *Service) liveOrderOf(ctx context.Context, productOrderID, exceptExternalID string) (*domain.Order, error) {
+	orders, _, err := s.repo.ListOrders(ctx, domain.OrderFilter{OrderID: productOrderID, Limit: maxRetriesListed})
+	if err != nil {
+		return nil, err
+	}
+	for _, o := range orders {
+		if o.ExternalID != exceptExternalID && o.State != domain.StateFailed && o.State != domain.StateCancelled {
+			return &o, nil
+		}
+	}
+	return nil, nil
 }
 
 // maxRetriesListed bounds the orders of one product order the cancel looks at: the order, and a

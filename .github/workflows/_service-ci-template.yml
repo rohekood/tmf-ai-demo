@@ -111,7 +111,7 @@ jobs:
       - name: Semantic Release
         id: semantic
         if: github.ref == 'refs/heads/main' && github.event_name != 'workflow_dispatch' && steps.tag_check.outputs.already_released != 'true'
-        uses: cycjimmy/semantic-release-action@ad51787758d9654d5a75150a89a6fa9b3ccef95e # v8
+        uses: cycjimmy/semantic-release-action@ad51787758d9654d5a75150a89a6fa9b3ccef95e # v8.1.4
         with:
           semantic_version: 24
           extra_plugins: |

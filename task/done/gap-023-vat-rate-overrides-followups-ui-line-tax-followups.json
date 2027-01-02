@@ -1,0 +1,51 @@
+{
+  "title": "Follow-ups from gap-023-vat-rate-overrides-followups-ui-line-tax review",
+  "description": "Non-blocking findings from the review of gap-023-vat-rate-overrides-followups-ui-line-tax (PR #1304, https://github.com/rohekood/tmf-ai-demo/pull/1304).",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/self-service",
+  "depends_on": [
+    "gap-023-vat-rate-overrides-followups-ui-line-tax"
+  ],
+  "checklist": [
+    {
+      "step": "Smoke run: mock GET /api/me/recommendations in services/self-service/ui/smoke/run.mjs (RecommendationsSection was added to CartPage by #1244 without a mock); yarn smoke then passes with no unmocked request on the cart, checkout and end-product-confirm scenarios",
+      "done": true
+    },
+    {
+      "step": "Per-line VAT rate for a one-time fee: the item's oneTime.taxRate is carried but ItemFee shows no rate, and a one-time-only line (no recurring itemPrice) shows no rate at all; show 'incl. N% VAT' next to the fee (or decide and record why not), with tests for a fee at a different rate than the recurring price",
+      "done": true
+    },
+    {
+      "step": "ItemTaxRate derives the text with percent(item.taxRate).slice(2, -1), which depends on percent()'s ' (N%)' format; expose a plain rate-label helper in cartState.ts and use it in both places",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T06:30:53Z",
+      "recorded_by": "task-worker",
+      "decision": "The one-time fee's VAT rate is appended to the existing ItemFee line ('+ EUR 60.00 one-time install fee, incl. 20% VAT') using oneTime.taxRate; nothing when the rate is unknown or zero. ItemFee renders independently of the recurring price, so a one-time-only line shows its rate too.",
+      "rationale": "TMF622/TMF678 carry tax per price entry, so the fee's own rate (which can differ from the recurring rate) is the source. Rejected: a second element (more vertical noise for one short line) and reusing the recurring rate (wrong for mixed rates)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-023-vat-rate-overrides-followups-ui-line-tax-followups",
+    "pr_number": 1344,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1344",
+    "pushed_at": "2027-01-02T06:32:30Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T06:39:05Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1344",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "UI coverage gate 100%, tsc and eslint clean, full yarn smoke passed on the branch (116 scenarios ok), checkout-malformed also passes alone. The single earlier checkout-malformed failure did not reproduce, so it is a load flake, tracked as a follow-up. VAT label uses oneTime.taxRate (per price entry, TMF620/TMF678), hidden when unknown or zero. cart-onetime-fee screenshot shows '+ EUR 60.00 one-time install fee, incl. 20% VAT'."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T06:41:19Z",
+    "verdict": "merge",
+    "notes": "Rebased onto origin/main (was 3 behind). Re-ran scripts/coverage-gate.sh ui (100%), eslint and tsc clean. Mutation (ItemFee using item.taxRate instead of oneTime.taxRate) fails 2 cartTotals tests. Ran smoke cart-onetime-fee and checkout-malformed: both ok; screenshot shows '+ EUR 60.00 one-time install fee, incl. 20% VAT'. Follow-up task for the checkout-malformed flake is well-formed. Board validator clean."
+  }
+}

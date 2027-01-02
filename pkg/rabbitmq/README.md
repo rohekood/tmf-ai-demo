@@ -33,8 +33,7 @@ Class 22 dead letters do not always mean bad input. A code bug can raise them to
 the column) and `22003` (numeric value out of range) are often a service writing a value its own schema cannot
 hold. Before replaying such a dead letter, look at the SQLSTATE and the payload; if the cause is a code bug,
 fix and deploy the service first, because replaying into the unfixed code only dead-letters the message again.
-(The DLQ replay procedure belongs to task gap-006-dlq-operability-and-topology, which has no replay docs yet,
-so this note lives here until that task writes them.)
+See "Replaying dead letters" below for the procedure.
 
 ### Prefetch and head-of-line blocking
 
@@ -100,15 +99,71 @@ as `failed to declare queue`). Consequences:
 * docker compose: `scripts/rabbitmq/definitions.json` provisions the pkg-consumed queues with the DLX
   argument (plus their `.dlx`/`.dlq`), matching what the consumer declares. A stale `rabbitmq_data` volume
   from before this change needs `docker compose down -v`.
-* production (tmf-gitops, task `gap-006-dlq-queue-topology-gitops`): the `Queue` objects of every
-  pkg-consumed queue (bff `q.bff.events`, unused in exclusive mode; pocv `q.pocv.saga`, `q.pocv.rpc`; customer `customer_rpc_queue`;
-  catalog `catalog_commands`, `catalog_queries`, `catalog_rpc_queue`; cart `q.cart.commands`,
-  `q.cart.catalog.sync`, `q.cart.rpc.v2`) must gain `x-dead-letter-exchange: <queue>.dlx` and be accompanied by
-  `Exchange <queue>.dlx` (fanout, durable), `Queue <queue>.dlq` and a `Binding`. Until that lands the live
-  queues have no DLX: passive mode still starts, but failed messages are dropped as before (retry works
-  regardless). Adding the argument to an existing queue is a recreate (delete + declare), not an in-place
-  change. The older customer/party queues use the shared `tmf.dlx`/`customer.dlq`/`party.dlq`; they are not
-  pkg consumers and are unchanged.
+* production (tmf-gitops, `clusters/dev/release/rabbitmq`): every pkg-consumed queue `<queue>` needs
+  `x-dead-letter-exchange: <queue>.dlx` on its `Queue` object, a durable fanout `Exchange <queue>.dlx`, a
+  `Queue <queue>.dlq` and a `Binding`. The gitops board task `rabbitmq-per-queue-dlx` (tmf-gitops PR #32,
+  merged) added them for `customer_rpc_queue`, `q.pocv.saga`, `q.pocv.rpc`, `catalog_commands`,
+  `catalog_queries`, `catalog_rpc_queue`, `q.qual.command`, `q.qual.rpc`, `q.cart.commands`,
+  `q.cart.catalog.sync` and `q.cart.rpc.v2`; `q.bff.events` was dropped there (the bff uses per-replica
+  exclusive queues, tmf-gitops PR #30). Queue arguments are immutable, so the live queues only get the
+  argument when the owner runs that task's maintenance-window recreate (delete the `Queue` objects with the
+  services scaled down, resume Flux). Until then the live queues have no DLX: passive mode still starts, but failed
+  messages are dropped as before (retry works regardless). The older customer/party queues use the shared
+  `tmf.dlx`/`customer.dlq`/`party.dlq`; they are not pkg consumers and are unchanged.
+  `scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout>` reports any difference between
+  `definitions.json` and the gitops objects, including a deployed service's queue that lacks its
+  `.dlx`/`.dlq` chain (it does not see the live broker, so it cannot say the recreate happened).
+
+### Replaying dead letters
+
+A dead letter sits in `<queue>.dlq` until someone acts: nothing replays it automatically, and the
+DLQ-depth alert is tracked on the tmf-gitops board (`rabbitmq-queue-metrics-dlq-alerts`). The steps:
+
+1. **Read why it is there.** The broker stamps each dead-lettered message with the `x-death` header, an
+   array of tables, one per (queue, reason): `queue` (the queue it died in, `<queue>`), `reason`
+   (`rejected` = the consumer's `Nack(requeue=false)`, i.e. a permanent error or the retries exhausted;
+   `expired` = `WithQueueMessageTTL`), `count` (how many times it died there), `exchange` and
+   `routing-keys` (where it was originally published), `time`. `x-first-death-queue`, `x-first-death-reason`
+   and `x-first-death-exchange` repeat the first death. The header does not carry the handler's error: the consumer logs it as
+   `Failed to process message, dead-lettering` (fields `error`, `queue`, `routingKey`, `attempts`, `permanent`), so
+   match the log line on the queue and the `x-death` `time`; the AMQP `correlationId` of the message is in the
+   `[DEBUG] Message received on queue` log line. Because the DLX is a fanout
+   without `x-dead-letter-routing-key`, the original routing key is kept, and a `count` above 1 means an
+   earlier replay died again. View it in the management UI (queue page, "Get messages", requeue) or
+   `rabbitmqadmin get queue=<queue>.dlq ackmode=ack_requeue_true count=10`.
+2. **Fix the cause first.** A message that was invalid stays invalid: replaying it only adds a `count`. For a
+   SQLSTATE class 22 dead letter check the note above (a code bug needs a deploy first).
+3. **Decide whether to replay at all.** `expired` messages of an RPC queue (`q.*.rpc*`, `catalog_rpc_queue`,
+   `customer_rpc_queue`) were requests whose caller timed out long ago and whose `replyTo` queue is gone (the
+   properties are kept, so the reply goes nowhere): purge them instead. Commands and events (`catalog_commands`,
+   `q.cart.commands`, `q.pocv.saga`, ...) are worth replaying. A `.dlq` with `WithDeadLetterQueueMaxLength` keeps
+   only the newest n and silently drops older ones (the DLQ itself has no DLX).
+4. **Replay to the consumer's own queue through the default exchange** (routing key = queue name), never back
+   through the original exchange: a topic or fanout exchange also feeds every other queue bound to that key,
+   which would see the event twice.
+   * Preferred, a shovel (management UI "Move messages" on the DLQ page, or
+     `rabbitmqctl set_parameter shovel replay-dlq '{"src-protocol":"amqp091","src-uri":"amqp:///%2F","src-queue":"<queue>.dlq","dest-protocol":"amqp091","dest-uri":"amqp:///%2F","dest-queue":"<queue>","src-delete-after":"queue-length","ack-mode":"on-confirm"}'`;
+     the vhost is `/` in compose and `tmf` in gitops: `-p tmf`, `amqp:///tmf`). A message leaves the DLQ only
+     after the consumer queue confirmed it, and properties and headers (including `x-death`) are kept. Needs the
+     `rabbitmq_shovel` and `rabbitmq_shovel_management` plugins: enabled in the compose image
+     (`scripts/rabbitmq/Dockerfile`); on the dev broker see the tmf-ai-demo task
+     `raise-gitops-rabbitmq-shovel-plugins-followups`. Clear the parameter afterwards
+     (`rabbitmqctl clear_parameter shovel replay-dlq`) if it is still listed.
+   * Fallback, a republish script: `rabbitmqadmin get ... ackmode=ack_requeue_true` into a file,
+     `rabbitmqadmin publish exchange=amq.default routing_key=<queue> properties='{"delivery_mode":2}' payload=...`
+     for each, verify, and only then purge the DLQ. Never ack-and-remove first: a failure in between loses the
+     message. This path keeps the body only (not headers or `correlationId`), so an RPC request replayed this way
+     cannot be matched to a caller. The full worked procedure with the purge check is in
+     `services/order-decomposition/docs/ARCHITECTURE.md` ("Replaying the dead letters").
+5. **Idempotency caveat.** Delivery is at-least-once, and a replay adds another delivery of a message whose
+   first attempt may have partly succeeded before it died (a side effect done, the ack lost), so replay only
+   handlers that tolerate a duplicate. Creates that carry no id are made idempotent with `DeriveCreateID`, and
+   only when the replayed message still has its original AMQP `correlationId` (the shovel keeps it; the
+   `rabbitmqadmin` fallback does not, so the replay creates a second row). Replaying several messages of one flow
+   can reorder them relative to newer live traffic: replay in the order they died (oldest `x-death[0].time`
+   first) and do not replay a message that a newer one has since superseded.
+6. **Check afterwards.** The DLQ is empty (or holds only new dead letters) and no message comes back with a
+   higher `x-death` `count`.
 
 ## Idempotent creates: `DeriveCreateID`
 

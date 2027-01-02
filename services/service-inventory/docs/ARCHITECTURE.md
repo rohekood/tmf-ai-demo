@@ -188,6 +188,13 @@ Contract: `docs/architecture/PERSONAL_DATA.md` section 4; event: `docs/interface
   `real-gdpr-erasure-service-inventory-followups`.
 * Migrations `000005` (ledger) and `000006` (audit redaction, actor pseudonymisation on) are the kit's templates
   behind `SET LOCAL lock_timeout`; `TestMigrations000005And000006AreTheKitsTemplates` pins them.
+* The function finds the subject's audit rows through three expression indexes on `audit.logged_actions`
+  (`original_data ->> 'customer_id'`, the same on `new_data`, and `user_name`; migrations `000007` to `000009`, one
+  `CREATE INDEX CONCURRENTLY` file each, the kit's `AuditRedactIndexMigrations`) instead of reading every audit row
+  (measured by the kit: 4 to 6 s over 1 000 000 audit rows scanning, 13 to 24 ms indexed); migration `000010`
+  re-renders it with `IndexedLookup`. Rolling back past `000010` needs nothing: the older function is correct with
+  the indexes, only slow; a failed index build leaves an `INVALID` index to drop by hand (MIGRATIONS.md s.3).
+  `audit_index_migrations_test.go` pins the files to the kit's rendering and the upgrade with audit rows in place.
 
 ## 3. Operation
 * `DB_URL`, `AUTH_ISSUER_URL` and `AUTH_AUDIENCE` (required; `CUSTOMER_ID_CLAIM_KEY` optional, see

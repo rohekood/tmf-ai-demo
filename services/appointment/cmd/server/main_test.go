@@ -144,6 +144,10 @@ func runTests(m *testing.M) int {
 		log.Printf("failed to get the rabbitmq AMQP URL: %v", err)
 		return 1
 	}
+	if err = awaitBroker(brokerURL, brokerReadyTimeout); err != nil {
+		log.Printf("rabbitmq container started but the broker is not ready: %v", err)
+		return 1
+	}
 
 	// HTTP_PORT=0 is never valid configuration, so tests ask for a kernel-assigned port with the
 	// sentinel value, which the listen seam turns into port 0.
