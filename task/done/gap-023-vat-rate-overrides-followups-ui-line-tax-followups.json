@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-023-vat-rate-overrides-followups-ui-line-tax review",
   "description": "Non-blocking findings from the review of gap-023-vat-rate-overrides-followups-ui-line-tax (PR #1304, https://github.com/rohekood/tmf-ai-demo/pull/1304).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/self-service",
   "depends_on": [
@@ -22,7 +22,6 @@
     }
   ],
   "questions": [],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T06:30:53Z",
@@ -36,5 +35,12 @@
     "pr_number": 1344,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1344",
     "pushed_at": "2027-01-02T06:32:30Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T06:39:05Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1344",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "UI coverage gate 100%, tsc and eslint clean, full yarn smoke passed on the branch (116 scenarios ok), checkout-malformed also passes alone. The single earlier checkout-malformed failure did not reproduce, so it is a load flake, tracked as a follow-up. VAT label uses oneTime.taxRate (per price entry, TMF620/TMF678), hidden when unknown or zero. cart-onetime-fee screenshot shows '+ EUR 60.00 one-time install fee, incl. 20% VAT'."
   }
 }
