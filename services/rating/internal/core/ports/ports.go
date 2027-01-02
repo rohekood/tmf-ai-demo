@@ -3,6 +3,7 @@ package ports
 
 import (
 	"context"
+	"encoding/json"
 
 	"tmf/services/rating/internal/core/domain"
 )
@@ -17,6 +18,8 @@ type Repository interface {
 	GetCharge(ctx context.Context, id string) (domain.Charge, error)
 	// ListCharges returns the customer's charges, newest first, and their total.
 	ListCharges(ctx context.Context, customerID string, offset, limit int) ([]domain.Charge, int64, error)
+	// OrderRated reports whether the order has any charge stored.
+	OrderRated(ctx context.Context, orderID string) (bool, error)
 	// CreateUsageCharge inserts the usage charge unless its usage id is stored already and reports
 	// whether it inserted it. A stored record is never replaced.
 	CreateUsageCharge(ctx context.Context, c domain.Charge) (inserted bool, err error)
@@ -36,6 +39,14 @@ type UsagePricer interface {
 // wrapping domain.ErrAccountUnavailable when it cannot answer.
 type AccountResolver interface {
 	AccountOf(ctx context.Context, customerID string) (accountID string, err error)
+}
+
+// OrderSource reads a stored order from Order Management (TMF622 GET productOrder/{id}): the only
+// trusted source of an order's customer, items and prices for rating it by hand. It returns
+// domain.ErrNotFound for an unknown order, domain.ErrOrderNotCompleted for one that is not in state
+// completed and an error wrapping domain.ErrOrdersUnavailable when it cannot answer.
+type OrderSource interface {
+	CompletedOrder(ctx context.Context, orderID string) (domain.OrderEvent, error)
 }
 
 // UsageResult is the outcome of rating a usage record.
@@ -65,6 +76,14 @@ type TransactionManager interface {
 type Rating interface {
 	// RateOrder rates a completed order into charge records, once per order item and charge type.
 	RateOrder(ctx context.Context, e domain.OrderEvent) error
+	// RateOrderWithTaxRates rates the completed order orderId, which carries no VAT rate (its
+	// recurring entries lack taxRate), with the rates an operator read off the catalog, keyed by item
+	// key (domain.WithTaxRates), and returns the charges it inserted. The customer, items and prices
+	// are those of the order stored in Order Management, never the caller's. Refused:
+	// domain.ErrOrdersDisabled (no Order Management), domain.ErrNotFound, domain.ErrOrderNotCompleted,
+	// domain.ErrOrderRated (it has charges), domain.ErrInvalidRating (rates that do not fit, or no
+	// customer). Like RateOrder it is idempotent per (order, item, type).
+	RateOrderWithTaxRates(ctx context.Context, orderID string, rates map[string]json.Number) ([]domain.Charge, error)
 	GetCharge(ctx context.Context, id string) (domain.Charge, error)
 	ListCharges(ctx context.Context, customerID string, offset, limit int) ([]domain.Charge, int64, error)
 	// RateUsage rates one usage record into a usage charge, once per usage id.

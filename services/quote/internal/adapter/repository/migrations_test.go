@@ -96,8 +96,8 @@ func TestMigration000005_DownThenUpRoundTrip(t *testing.T) {
 
 	require.NoError(t, m.Up())
 	assert.Equal(t, 2, columns())
-	require.NoError(t, m.Steps(-4), "000008 to 000005 down")
+	require.NoError(t, m.Steps(-8), "000012 to 000005 down")
 	assert.Equal(t, 0, columns())
-	require.NoError(t, m.Steps(4), "000005 to 000008 up again")
+	require.NoError(t, m.Steps(8), "000005 to 000012 up again")
 	assert.Equal(t, 2, columns())
 }

@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-credit-check-personal-data-doc review",
+  "description": "Non-blocking findings from the review of real-gdpr-erasure-credit-check-personal-data-doc (PR 1341, https://github.com/rohekood/tmf-ai-demo/pull/1341).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "docs",
+  "depends_on": [
+    "real-gdpr-erasure-credit-check-personal-data-doc"
+  ],
+  "checklist": [
+    {
+      "step": "credit-check: the event-driven audit writes (evt.customer.created|updated handlers) set no app.current_user, so audit.logged_actions.user_name is the database session_user, not system.credit-check as the original checklist of real-gdpr-erasure-credit-check-personal-data-doc intended. Make those handlers run their write in a transaction that calls the system actor (audituser.SystemUser(\"credit-check\")) like erase and retention, with a test, then update the 3.4 credit-check audit row of docs/architecture/PERSONAL_DATA.md (it now says the session_user is recorded)",
+      "done": false
+    },
+    {
+      "step": "docs/architecture/PERSONAL_DATA.md section 5 erasure status table, product-inventory row: the 'consumes today' cell says 'no' but section 3.12 and real-gdpr-erasure-product-inventory say it erases on evt.customer.deleted (anonymises products, redacts audit, confirms). Correct the cell to match 3.12",
+      "done": false
+    },
+    {
+      "step": "product-inventory: add an outcome column to erased_customers (as credit-check migration 000012) so a redelivery after a lost confirmation reports the first outcome instead of nothing_found derived from its empty run in usecase/product.go; then drop the gap note from PERSONAL_DATA.md section 5 and 4.5",
+      "done": false
+    }
+  ]
+}

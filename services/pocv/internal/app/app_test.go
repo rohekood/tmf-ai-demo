@@ -110,6 +110,9 @@ func TestRun_StartsAndShutdownsCleanly(t *testing.T) {
 		t.Skipf("cannot get rabbitmq URL: %v", err)
 		return
 	}
+	if err := awaitBroker(rabbitURL, brokerReadyTimeout); err != nil {
+		t.Fatalf("rabbitmq container started but the broker is not ready: %v", err)
+	}
 
 	// 3. Run the application with cancellable context
 	cfg := app.Config{
@@ -410,6 +413,10 @@ func rabbitURL(t *testing.T) string {
 		}
 		sharedRabbit = c
 		sharedRabbitURL, _ = c.AmqpURL(ctx)
+		if awaitBroker(sharedRabbitURL, brokerReadyTimeout) != nil {
+			// Leave the URL empty: requireRabbit skips, as it does when the container cannot start.
+			sharedRabbitURL = ""
+		}
 	})
 	if sharedRabbitURL == "" {
 		t.Skip("cannot start rabbitmq")
@@ -617,6 +624,9 @@ func TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss(t *testing.T
 	url, err := rmq.AmqpURL(ctx)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if err := awaitBroker(url, brokerReadyTimeout); err != nil {
+		t.Fatalf("rabbitmq container started but the broker is not ready: %v", err)
 	}
 	// Long enough that the readiness check can observe the reconnect window.
 	defer app.SetRabbitRetryDelay(750 * time.Millisecond)()

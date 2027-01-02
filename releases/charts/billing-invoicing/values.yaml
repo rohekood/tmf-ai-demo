@@ -16,9 +16,9 @@ automountServiceAccountToken: false
 # needs a bearer token (env.authIssuerUrl and env.authAudience, REQUIRED; scopes bill:read for a
 # customer's own bills and credit notes, bill:read:any for an operator, billrun:create:any for
 # whoever starts a bill run, operators only). Keep the Service ClusterIP and expose it through no
-# ingress or gateway mapping. No in-cluster HTTP caller exists today: the periodic bill run
-# (gap-025-invoicing-periodic-run, maybe a CronJob) will be one; until then reach it by
-# port-forward, or list a peer under networkPolicy.ingress.from.
+# ingress or gateway mapping. No in-cluster HTTP caller exists: the periodic bill run is made
+# by the service itself (env.billCycle), so reach the API by port-forward, or list a peer under
+# networkPolicy.ingress.from.
 #
 # Rating has no chart yet (gap-025-rating-chart), so env.ratingUrl has no default: set it to
 # the rating release's Service.
@@ -62,7 +62,7 @@ readinessProbe:
 # DB_URL and RABBITMQ_URL come from the secret (BILLING_INVOICING_DB_URL and RABBITMQ_URL of
 # tmf-secrets; the database is tmf_billing_invoicing_db, migrations run at start). The environment
 # variables the service reads are DB_URL, RATING_URL, ACCOUNT_PAYMENT_URL, RABBITMQ_URL, AUTH_ISSUER_URL, AUTH_AUDIENCE,
-# AUTH_TOKEN_URL, RATING_CLIENT_ID, RATING_CLIENT_SECRET, ACCOUNT_PAYMENT_CLIENT_ID and ACCOUNT_PAYMENT_CLIENT_SECRET (all required), ORDER_MANAGEMENT_URL, ORDER_MANAGEMENT_CLIENT_ID and ORDER_MANAGEMENT_CLIENT_SECRET (optional, together), BILL_COLLECTION_ENABLED (default false), BILL_COLLECTION_INTERVAL, BILLING_INVOICING_OUTBOX_RETENTION, CUSTOMER_ID_CLAIM_KEY, APP_ENV, HTTP_PORT and
+# AUTH_TOKEN_URL, RATING_CLIENT_ID, RATING_CLIENT_SECRET, ACCOUNT_PAYMENT_CLIENT_ID and ACCOUNT_PAYMENT_CLIENT_SECRET (all required), ORDER_MANAGEMENT_URL, ORDER_MANAGEMENT_CLIENT_ID and ORDER_MANAGEMENT_CLIENT_SECRET (optional, together), BILL_COLLECTION_ENABLED (default false), BILL_COLLECTION_INTERVAL, BILL_CYCLE_ENABLED (default false), BILL_CYCLE_DAY, BILL_CYCLE_INTERVAL, BILLING_INVOICING_OUTBOX_RETENTION, CUSTOMER_ID_CLAIM_KEY, APP_ENV, HTTP_PORT and
 # the DB_* pool variables (dbPool below). The service dials the broker at start (it does not start
 # without RABBITMQ_URL), publishes evt.bill.issued through the transactional outbox to
 # ex.domain.billing and consumes q.billing.invoicing. The broker topology is provisioned externally
@@ -151,6 +151,21 @@ env:
   # BILL_COLLECTION_INTERVAL: how often each replica looks for issued bills to charge and for
   # retries that are due (a Go duration). Empty = not set (service default, 15s).
   collectionInterval: ""
+  # The periodic bill run (TMF678 bill cycle): every replica looks every interval for the billing
+  # accounts it knows (an order completed for them, a product ended, a bill) whose bill of the month
+  # that ended is not made, and runs the bill run for each (safe on any number of replicas: a bill
+  # run is idempotent per account and period and serialised per account; an account whose run fails
+  # is tried again). It replaces the need for a caller of POST billRun.
+  billCycle:
+    # BILL_CYCLE_ENABLED: OFF by default, because the cycle day is an owner decision (pending, see
+    # gap-025-invoicing-cycle-day-decision). Off, bills are made only by a bill run request.
+    enabled: false
+    # BILL_CYCLE_DAY: the day of the month (1 to 28, UTC) from which the bill of the month that ended
+    # is made. Empty = not set (service default, 1: as soon as the month is over).
+    day: ""
+    # BILL_CYCLE_INTERVAL: how often each replica looks (a Go duration). Empty = not set (service
+    # default, 1h).
+    interval: ""
   # CUSTOMER_ID_CLAIM_KEY: the token claim carrying the customer id that bill:read is matched
   # against (the billing account is the customer id). Empty = not set (service default).
   customerIdClaimKey: ""
@@ -218,9 +233,9 @@ podDisruptionBudget:
 networkPolicy:
   enabled: false
   ingress:
-    # Nothing is admitted by default and no peer is named: no in-cluster HTTP caller exists today
-    # (the bill run will be started by gap-025-invoicing-periodic-run, maybe a CronJob in this
-    # release). List a peer (that CronJob's pods, an operator tool, an ingress namespace) under `from`
+    # Nothing is admitted by default and no peer is named: no in-cluster HTTP caller exists (the
+    # periodic bill run is made by the service itself, env.billCycle). List a peer (an operator
+    # tool, an ingress namespace) under `from`
     # (list of NetworkPolicyPeer) to open service.port to it; with `from` empty the policy denies
     # all ingress.
     from: []

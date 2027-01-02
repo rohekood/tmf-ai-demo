@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"slices"
@@ -54,6 +55,11 @@ func rabbitURL(t *testing.T) string {
 			return
 		}
 		sharedRabbitURL, sharedRabbitErr = c.AmqpURL(ctx)
+		if sharedRabbitErr == nil {
+			if e := awaitBroker(sharedRabbitURL, brokerReadyTimeout); e != nil {
+				sharedRabbitErr = fmt.Errorf("rabbitmq container started but the broker is not ready: %w", e)
+			}
+		}
 	})
 	if sharedRabbitErr != nil {
 		t.Fatalf("cannot start rabbitmq: %v", sharedRabbitErr)
@@ -533,6 +539,9 @@ func TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss(t *testing.T
 	url, err := rmq.AmqpURL(ctx)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if err := awaitBroker(url, brokerReadyTimeout); err != nil {
+		t.Fatalf("rabbitmq container started but the broker is not ready: %v", err)
 	}
 	oldDelay := rabbitRetryDelay
 	rabbitRetryDelay = 100 * time.Millisecond

@@ -370,7 +370,10 @@ func TestEraseAndCreate_RaceLeavesNoTraceOfTheCustomer(t *testing.T) {
 	}
 }
 
-// lockTimeout is the first statement of every new migration (docs/architecture/MIGRATIONS.md s.3).
+// lockTimeout is the first statement of every migration that locks a table (docs/architecture/MIGRATIONS.md
+// s.3 and s.5 item 5). Files that only run CREATE OR REPLACE FUNCTION plus GRANT, and single-statement
+// CREATE INDEX CONCURRENTLY files, are exempt. The function-only files 000006 and 000010 carry the prefix
+// anyway: it is harmless there, and the applied 000006 cannot change (its checksum is recorded).
 const lockTimeout = "SET LOCAL lock_timeout = '5s';\n"
 
 func readMigration(t *testing.T, name string) string {

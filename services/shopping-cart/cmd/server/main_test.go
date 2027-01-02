@@ -96,6 +96,10 @@ func runTests(m *testing.M) int {
 		log.Printf("Failed to get rabbitmq AMQP URL: %v", urlErr)
 	} else {
 		testRabbitURL = strings.Replace(amqpURL, "guest:guest", "admin:admin", 1)
+		if readyErr := awaitBroker(testRabbitURL, brokerReadyTimeout); readyErr != nil {
+			log.Printf("RabbitMQ container started but the broker is not ready: %v", readyErr)
+			testRabbitURL = ""
+		}
 	}
 	if testDBURL == "" || testRabbitURL == "" {
 		log.Print("Failed to initialize testcontainers: DB or RabbitMQ URL is empty")
@@ -633,6 +637,7 @@ func TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss(t *testing.T
 	t.Cleanup(func() { _ = rmq.Terminate(ctx) })
 	url, err := rmq.AmqpURL(ctx)
 	require.NoError(t, err)
+	require.NoError(t, awaitBroker(url, brokerReadyTimeout), "rabbitmq container started but the broker is not ready")
 
 	oldDelay := rabbitRetryDelay
 	// Long enough that the readiness check can observe the reconnect window.
@@ -1301,22 +1306,22 @@ func TestRun_ErasesACustomerEndToEnd(t *testing.T) {
 func TestLoadRetention_DefaultsAndValues(t *testing.T) {
 	s, err := loadRetention(func(string) string { return "" })
 	require.NoError(t, err)
-	assert.Equal(t, retentionSettings{cartGrace: 7 * 24 * time.Hour, interval: time.Hour, batch: 500}, s)
+	assert.Equal(t, retentionSettings{cartGrace: 7 * 24 * time.Hour, interval: time.Hour, batch: 500, maxPerPass: 10000}, s)
 
 	s, err = loadRetention(func(k string) string {
 		return map[string]string{
 			"SHOPPING_CART_ABANDONED_GRACE": "48h", "SHOPPING_CART_PRUNE_INTERVAL": "10m",
-			"SHOPPING_CART_PRUNE_BATCH": "20", "ERASURE_LEDGER_RETENTION": "2160h",
+			"SHOPPING_CART_PRUNE_BATCH": "20", "SHOPPING_CART_PRUNE_MAX_PER_PASS": "70", "ERASURE_LEDGER_RETENTION": "2160h",
 		}[k]
 	})
 	require.NoError(t, err)
-	assert.Equal(t, retentionSettings{cartGrace: 48 * time.Hour, interval: 10 * time.Minute, batch: 20, ledgerRetention: 2160 * time.Hour}, s)
+	assert.Equal(t, retentionSettings{cartGrace: 48 * time.Hour, interval: 10 * time.Minute, batch: 20, maxPerPass: 70, ledgerRetention: 2160 * time.Hour}, s)
 }
 
 func TestLoadRetention_RejectsWhatItCannotUse(t *testing.T) {
 	for name, bad := range map[string]string{
 		"SHOPPING_CART_ABANDONED_GRACE": "0s", "SHOPPING_CART_PRUNE_INTERVAL": "soon",
-		"SHOPPING_CART_PRUNE_BATCH": "0", "ERASURE_LEDGER_RETENTION": "-1h",
+		"SHOPPING_CART_PRUNE_BATCH": "0", "SHOPPING_CART_PRUNE_MAX_PER_PASS": "0", "ERASURE_LEDGER_RETENTION": "-1h",
 	} {
 		_, err := loadRetention(func(k string) string {
 			if k == name {
@@ -1421,18 +1426,30 @@ func TestRun_PrunesAbandonedCartsAndTheOldLedger(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { sqlDB, _ := db.DB(); _ = sqlDB.Close() })
 	const oldCart, liveCart = "00000000-0000-0000-0000-0000000000c1", "00000000-0000-0000-0000-0000000000c2"
+	// The service migrates as it starts (a table, then its later columns), so an insert is retried
+	// until it succeeds; on timeout the last insert error is reported, so a real failure such as a bad
+	// column is not mistaken for a migration that never ran.
+	insertWhenMigrated := func(table, query string, args ...any) {
+		var lastErr error
+		deadline := time.Now().Add(30 * time.Second)
+		for time.Now().Before(deadline) {
+			if lastErr = db.Exec(query, args...).Error; lastErr == nil {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		require.NoError(t, lastErr, "the %s insert kept failing for 30s", table)
+	}
 	insertCart := func(id, age string) {
-		// The service migrates as it starts, so the insert is retried until the table exists.
-		require.Eventually(t, func() bool {
-			return db.Exec(`INSERT INTO carts (id, status, total_net_amount, total_tax_amount, tax_rate, total_one_time_amount,
-				total_one_time_net_amount, total_one_time_tax_amount, one_time_tax_rate, valid_for_end, updated_at, created_at)
-				VALUES (?, 'Active', 0, 0, 0, 0, 0, 0, 0, NOW() - ?::interval, NOW() - ?::interval, NOW() - ?::interval)`, id, age, age, age).Error == nil
-		}, 30*time.Second, 100*time.Millisecond)
+		insertWhenMigrated("carts", `INSERT INTO carts (id, status, total_net_amount, total_tax_amount, tax_rate, total_one_time_amount,
+			total_one_time_net_amount, total_one_time_tax_amount, one_time_tax_rate, valid_for_end, updated_at, created_at)
+			VALUES (?, 'Active', 0, 0, 0, 0, 0, 0, 0, NOW() - ?::interval, NOW() - ?::interval, NOW() - ?::interval)`, id, age, age, age)
 	}
 	insertCart(liveCart, "0 seconds")
 	insertCart(oldCart, "30 days")
 	ledger := func(ref, age string) {
-		require.NoError(t, db.Exec(`INSERT INTO erased_customers (customer_ref, erased_at) VALUES (?, NOW() - ?::interval)`, ref, age).Error)
+		// erased_customers is created by a later migration than carts, so wait for it on its own.
+		insertWhenMigrated("erased_customers", `INSERT INTO erased_customers (customer_ref, erased_at) VALUES (?, NOW() - ?::interval)`, ref, age)
 	}
 	ledger("old-ref", "200 days")
 	ledger("fresh-ref", "1 day")

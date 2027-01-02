@@ -146,8 +146,9 @@ networkPolicy:
   enabled: false
   ingress:
     # Nothing is admitted by default: no service in this repository calls the REST API over HTTP.
-    # List a caller (a BFF, an operator tool, a namespace/pod of an operator ingress) here as NetworkPolicyPeer items; they reach service.port. With `from` empty
-    # the policy denies all ingress.
+    # List a caller (a BFF, an operator tool, a namespace/pod of an operator ingress) here as
+    # NetworkPolicyPeer items; they reach service.port. With `from` empty the policy denies all
+    # ingress.
     from: []
   egress:
     dns:
