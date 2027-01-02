@@ -24,6 +24,10 @@
     {
       "step": "Add a test that a server advertising STARTTLS but failing the handshake never gets the AUTH or the message (credentials not sent after a failed upgrade), next to the existing no-STARTTLS and untrusted-certificate tests",
       "done": false
+    },
+    {
+      "step": "Verify against TM Forum's published table which API number is Privacy Management and which is Policy Management: docs/ANALYSIS.md labels TMF644 'Policy Management' while the task decision on gap-025-customer-engagement-real-channel cites TMF644 as Privacy Management (not checked against spec text); fix whichever doc is wrong",
+      "done": false
     }
   ],
   "questions": [],
