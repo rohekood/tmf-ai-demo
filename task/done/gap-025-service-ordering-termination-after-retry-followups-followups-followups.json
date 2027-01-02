@@ -1,0 +1,50 @@
+{
+  "title": "Follow-ups from gap-025-service-ordering-termination-after-retry-followups-followups review",
+  "description": "Non-blocking findings from the review of PR 1311 (https://github.com/rohekood/tmf-ai-demo/pull/1311) of gap-025-service-ordering-termination-after-retry-followups-followups.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/service-ordering",
+  "depends_on": [
+    "gap-025-service-ordering-termination-after-retry-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "The live-order guard in RetryFailedOrder resolves the ticket silently: a retry ticket resolved while another retry is in progress is dropped, and if that retry then fails the operator must rely on the new fallout ticket. Decide (and record) whether the drop needs feedback (e.g. a note on the ticket or a metric) and add a test for the chosen behaviour",
+      "done": true
+    },
+    {
+      "step": "TestRetryFailedOrder_NotBesideALiveOrder runs on the fake repository only; add a repository-level test (real Postgres, termination_retry_test.go style) that two concurrent RetryFailedOrder calls for different tickets of one failed order place exactly one retry under the product order advisory lock",
+      "done": true
+    },
+    {
+      "step": "services/service-ordering/docs/ARCHITECTURE.md Deactivate bullet: the reworded target_external_id sentence is one very long line; wrap it to the file's line width",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T06:27:11Z",
+      "recorded_by": "task-worker",
+      "decision": "A retry ticket dropped by the live-order guard gets no extra feedback (no ticket note, no metric); it stays a Warn log naming the ticket, the failed order and the live order, now pinned by a test.",
+      "rationale": "TMF641 ServiceOrder errorMessage, jeopardyAlert and state changes describe the order itself; a dropped ticket has no order, and the TMF641 ServiceOrderStateChangeEvent/ServiceOrderJeopardyAlertEvent of the live retry already reports its progress and failure (which raises a fallout ticket). Writing back to the ticket would need a Trouble Ticket (TMF621) note API this service does not own; a metric or stored note would need schema or new plumbing (no migrations allowed while PR 1333 is open). Rejected: a ticket note (cross-service, outside TMF641) and a drop-counter metric (no consumer)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-service-ordering-termination-after-retry-followups-followups-followups",
+    "pr_number": 1343,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1343",
+    "pushed_at": "2027-01-02T06:27:22Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T06:34:52Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1343",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Ran race tests for all of services/service-ordering (pass), coverage gate 100%, golangci-lint 0 issues, gofmt/vet clean. Mutation: removing LockExternalID in RetryFailedOrder was caught in 5 of 6 runs of the new test (5x loop); the Warn-log test pins the drop. Decision checked: TMF641 serviceOrder errorMessage/jeopardyAlert/state describe the order itself and TMF641 has no channel back to a TMF621 ticket resolver, so log-only is reasonable. One non-blocking follow-up: make the concurrent test overlap deterministically."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T06:37:53Z",
+    "verdict": "merge",
+    "notes": "Rebased onto origin/main (3 commits behind), re-ran on the rebased tree: go test -race -p 1 -count=1 for internal/usecase and internal/adapter/repository pass; coverage gate services/service-ordering 100%; golangci-lint 0 issues; board validator clean. Mutation: retry.go WarnContext to DebugContext fails the Warn-log test. Skimmed the full diff (tests, ARCHITECTURE.md wrap, TMF641-cited log-only decision). Concurrency test misses its lock-removal mutation about 13-17% of runs but never fails on correct code; non-blocking, follow-up task item exists and is well-formed."
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from gap-025-product-inventory-order-completed-event-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #1369 (parent task: gap-025-product-inventory-order-completed-event-followups-followups-followups).",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/self-service/ui",
+  "depends_on": [
+    "gap-025-product-inventory-order-completed-event-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Remove the dead customerId field from the UI QualificationRequest type (services/self-service/ui/src/features/ordering/types.ts): the BFF now drops any client-sent customerId on POST /api/qualification/check and derives it from the token; UI tests stay green. Raised by PR #1369 review",
+      "done": false
+    }
+  ]
+}

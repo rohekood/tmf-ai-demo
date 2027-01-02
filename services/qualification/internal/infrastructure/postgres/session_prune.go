@@ -91,8 +91,7 @@ func (p *SessionPruner) pruneOn(ctx context.Context) ([]string, error) {
 	for i := range ids {
 		tombstones[i] = erasure.NewTombstoneID()
 	}
-	var redacted int64
-	if err := tx.QueryRowContext(ctx, `SELECT audit.redact_sessions($1, $2)`, pq.Array(ids), pq.Array(tombstones)).Scan(&redacted); err != nil {
+	if _, err := tx.ExecContext(ctx, `SELECT audit.redact_sessions($1, $2)`, pq.Array(ids), pq.Array(tombstones)); err != nil {
 		return nil, err
 	}
 	return ids, nil

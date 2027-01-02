@@ -357,6 +357,13 @@ which anonymise their own copies.
   `evt.privacy.customer.erased` in the outbox (the relay publishes it to `privacy.events` with a context that
   holds no values). An id in another form (upper case, braces) is the same customer (`erasure.CanonicalCustomerID`);
   an id that is not a uuid cannot be in the uuid columns, so only the ledger, audit and outbox steps run.
+* **Indexed audit lookup**: `audit.redact_subject` finds the customer's audit rows through five expression indexes on
+  `audit.logged_actions` (`original_data ->> 'customer_id'` and `'id'`, the same two on `new_data`, and `user_name`;
+  migrations `000012` to `000016`, one `CREATE INDEX CONCURRENTLY` file each, the kit's `AuditRedactIndexMigrations`)
+  instead of reading every audit row (measured by the kit: 4 to 6 s over 1 000 000 audit rows scanning, 13 to 24 ms
+  indexed); migration `000017` re-renders it with `IndexedLookup`. Rolling back past `000017` needs nothing: the older
+  function is correct with the indexes, only slow; a failed index build leaves an `INVALID` index to drop by hand
+  (MIGRATIONS.md s.3). `audit_index_migrations_test.go` pins the files to the kit's rendering and the upgrade with audit rows in place.
 * **Redelivery** changes nothing (the audit rows no longer match, the rows are gone) and confirms again with outcome
   `nothing_found`; an unknown customer is `nothing_found` and still gets the tombstone.
 * **Late writes** check the ledger under the same lock: a late or redelivered `evt.customer.created|updated` does not

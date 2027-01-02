@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from bff-rabbitmq-debug-consumer-test-race-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #1328 (task bff-rabbitmq-debug-consumer-test-race-followups-followups).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/self-service/bff",
+  "depends_on": [
+    "bff-rabbitmq-debug-consumer-test-race-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "bff-payment-method-refusal-echo-test-flake-followups-followups: its description still states the wrong trigger (fanout tests running after each other); a decision corrects it (2027-01-02) but the description was not edited because another task may not. When that task is worked, strike or rewrite the sentence in its own description so it no longer misleads, pointing at the decision.",
+      "done": false
+    }
+  ]
+}

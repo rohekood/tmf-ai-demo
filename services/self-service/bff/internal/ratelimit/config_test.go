@@ -1,6 +1,9 @@
 package ratelimit
 
 import (
+	"bytes"
+	"log/slog"
+	"net/netip"
 	"strings"
 	"testing"
 )
@@ -89,5 +92,24 @@ func TestParseEnvAcceptsTheMinimums(t *testing.T) {
 	}))
 	if err != nil || cfg.User.Burst != 1 || cfg.WSConnect.Burst != 1 || cfg.MaxKeys != 1 {
 		t.Fatalf("cfg=%+v err=%v: a burst and a key bound of 1 are valid", cfg, err)
+	}
+}
+
+func TestLogTrustedProxies(t *testing.T) {
+	run := func(c Config) string {
+		var buf bytes.Buffer
+		c.LogTrustedProxies(slog.New(slog.NewTextHandler(&buf, nil)))
+		return buf.String()
+	}
+	if out := run(Config{Enabled: false}); out != "" {
+		t.Errorf("disabled logged: %q", out)
+	}
+	if out := run(Config{Enabled: true}); !strings.Contains(out, "level=WARN") || !strings.Contains(out, "RATE_LIMIT_TRUSTED_PROXIES is empty") {
+		t.Errorf("empty list: %q", out)
+	}
+	c := Config{Enabled: true, TrustedProxies: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("192.168.0.1/32")}}
+	out := run(c)
+	if !strings.Contains(out, "level=INFO") || !strings.Contains(out, "10.0.0.0/8") || !strings.Contains(out, "192.168.0.1/32") {
+		t.Errorf("configured list: %q", out)
 	}
 }
