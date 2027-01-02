@@ -77,5 +77,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review of head 68f5b5270 after the squash rebase. Script diff vs origin/main is additive only: main's #1142 guards (unparsed-shape, Identifier file:N-M range, --files mode) and all their self-tests are intact; vs pre-rebase a2bc18f8 all Name,file:N and wrapped self-tests are kept (only an unused b.go fixture line was dropped). --self-test ok, checker ok (249 citations), --files lists cited files, bash -n clean, shellcheck v0.12.0 -x clean. Mutations: wfm.md ports.go:143 -> 144 fails (symbol Technicians not on line), the same citation wrapped across a line break with the wrong line also fails, wrapped with the right line passes; reverted. Re-pointed citations opened and correct: credit.go:267 Scored, :288 NormalizeCurrency, pocv credit.go:112 OperatorReviewLogMessage, domain.go:320-338 Message, :349-360 NewMessage, :413-418 NewBillMessage, saga.go:32/33 decline constants, address.go:21 zipPattern, workforce.go:87 readWorkforceConfig, handler.go:381 patchWorkOrder, domain.go:67 ErrWorkforceUnavailable. Stale pr_decision cleared. No Go module touched. CI was still pending at review time; the geo-address failure awaiting #1301 is expected. Non-blocking findings tracked in the followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T10:31:09Z",
+    "verdict": "merge",
+    "notes": "Diffed script vs origin/main (additive: Name first-line check, joined-doc extraction, word-boundary self-tests; per-line shellcheck disables folded into one file-level directive). Re-ran --self-test (ok), checker (ok: 249 citations), shellcheck 0.12.0 clean, board validator clean. Mutation: moved ports.go:30 to :31 in credit-bureau.md, checker failed with 2 bad citations; reverted. Branch 0 behind origin/main."
   }
 }
