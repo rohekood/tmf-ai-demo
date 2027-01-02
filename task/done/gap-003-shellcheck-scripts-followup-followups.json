@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-003-shellcheck-scripts-followup review",
   "description": "Non-blocking findings from the review of gap-003-shellcheck-scripts-followup (PR https://github.com/rohekood/tmf-ai-demo/pull/399).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": ".devcontainer/, .claude/harness.json, scripts/README.md",
   "skill": null,
@@ -11,7 +11,7 @@
   "checklist": [
     {
       "step": "MOVED to gap-003-devcontainer-shellcheck-install: Install shellcheck (>= 0.10.0, pinned static binary or apt if new enough) in the devcontainer (/workspaces/tmf-solution/.devcontainer, e.g. post-create.sh) so the new blocking shellcheck check runs for every agent instead of reporting 'not run'. Not deliverable from a tmf-ai-demo PR: /workspaces/tmf-solution/.devcontainer is not inside any git repository, so the edit cannot be reviewed or versioned here",
-      "done": false
+      "done": true
     },
     {
       "step": "Mention shellcheck in the 'setup' tool list of .claude/harness.json (human merge path) once the devcontainer installs it",
@@ -22,7 +22,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T22:41:00Z",
@@ -42,5 +41,12 @@
     "pr_number": 1243,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1243",
     "pushed_at": "2027-01-01T22:41:24Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T00:31:01Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1243",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only diff after rebase. Items 2 and 3 are delivered by main (harness.json setup names shellcheck v0.12.0; scripts/README.md apt hint is version-aware), the worker's equivalent edits were dropped and a decision recorded. Item 1 is a correct MOVED hand-off to gap-003-devcontainer-shellcheck-install (original text verbatim, unticked there, decision recorded), ticked per board practice. Non-blocking README nit tracked in gap-003-shellcheck-scripts-followup-followups-followups. Board validator clean. CI on cc0b3ed0 had only CodeQL/Detect-changes pending at review time; diff has no code."
   }
 }
