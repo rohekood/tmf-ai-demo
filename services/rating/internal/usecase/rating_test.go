@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -32,6 +33,14 @@ type fakeRepo struct {
 	usageErr    error
 	// racer, when set, stores the usage charge just before CreateUsageCharge looks (a second replica).
 	racer *domain.Charge
+	// stored are the order's charges OrderCharges returns; reverseErr and ordersErr fail the calls.
+	stored     []domain.Charge
+	reversed   [][]domain.Charge
+	reverseAt  []time.Time
+	reverseErr error
+	ordersErr  error
+	// alreadyReversed makes ReverseOrderCharges return nothing (the charges were reversed before).
+	alreadyReversed bool
 	// skip names the charge types the fake treats as stored already (ON CONFLICT DO NOTHING).
 	skip map[string]bool
 	// rated / ratedErr answer OrderRated.
@@ -55,16 +64,45 @@ func (f *fakeOrders) CompletedOrder(_ context.Context, id string) (domain.OrderE
 
 // fakePub records the announced charges; err fails every publish.
 type fakePub struct {
-	charges []domain.Charge
-	inTx    []bool
-	repo    *fakeRepo
-	err     error
+	reversed   []domain.Charge
+	reversedTx []bool
+	charges    []domain.Charge
+	inTx       []bool
+	repo       *fakeRepo
+	err        error
 }
 
 func (f *fakePub) PublishChargeCreated(_ context.Context, c domain.Charge) error {
 	f.charges = append(f.charges, c)
 	f.inTx = append(f.inTx, f.repo != nil && f.repo.txFlag)
 	return f.err
+}
+
+func (f *fakePub) PublishChargeReversed(_ context.Context, c domain.Charge) error {
+	f.reversed = append(f.reversed, c)
+	f.reversedTx = append(f.reversedTx, f.repo != nil && f.repo.txFlag)
+	return f.err
+}
+
+func (f *fakeRepo) OrderCharges(context.Context, string) ([]domain.Charge, error) {
+	return f.stored, f.ordersErr
+}
+
+func (f *fakeRepo) ReverseOrderCharges(_ context.Context, _ string, at time.Time) ([]domain.Charge, error) {
+	f.reverseAt = append(f.reverseAt, at)
+	if f.reverseErr != nil {
+		return nil, f.reverseErr
+	}
+	if f.alreadyReversed {
+		return nil, nil
+	}
+	out := make([]domain.Charge, len(f.stored))
+	for i, c := range f.stored {
+		c.ReversedAt = at
+		out[i] = c
+	}
+	f.reversed = append(f.reversed, out)
+	return out, nil
 }
 
 func (f *fakeRepo) CreateUsageCharge(_ context.Context, c domain.Charge) (bool, error) {
@@ -373,4 +411,111 @@ func TestRateOrderWithTaxRates_FailuresOfTheStoreAndOfAccountsPassThrough(t *tes
 	svc, _, _, _ = setupHand(stored, usecase.WithAccounts(&fakeAccounts{err: domain.ErrAccountUnavailable}))
 	_, err = svc.RateOrderWithTaxRates(context.Background(), stored.OrderID, rates)
 	assert.ErrorIs(t, err, domain.ErrAccountUnavailable)
+}
+
+func twoStored() []domain.Charge {
+	return []domain.Charge{
+		{ID: "c1", CustomerID: "cust-1", OrderID: "o", ItemKey: "i1", Type: domain.TypeRecurring, Gross: 2400},
+		{ID: "c2", CustomerID: "cust-1", OrderID: "o", ItemKey: "i1", Type: domain.TypeOneTime, Gross: 1200},
+	}
+}
+
+func cancelled(result string) domain.OrderCancelled {
+	return domain.OrderCancelled{OrderID: uuid.NewString(), Result: result}
+}
+
+// Every charge of a cancelled order is reversed and announced, in the transaction of the reversal.
+func TestReverseOrder_ReversesAndAnnouncesEveryChargeInTheTransaction(t *testing.T) {
+	for _, result := range []string{domain.CancelResultCancelled, domain.CancelResultAlreadyCancelled} {
+		svc, repo, tm, pub := setupPub()
+		repo.stored = twoStored()
+
+		require.NoError(t, svc.ReverseOrder(context.Background(), cancelled(result)), result)
+
+		require.Len(t, pub.reversed, 2, result)
+		assert.Equal(t, []string{"c1", "c2"}, []string{pub.reversed[0].ID, pub.reversed[1].ID})
+		assert.Equal(t, []bool{true, true}, pub.reversedTx, "announced on the transaction of the reversal")
+		assert.Equal(t, 1, tm.runs)
+		assert.False(t, pub.reversed[0].ReversedAt.IsZero(), "the announcement says when")
+		assert.Empty(t, pub.charges, "nothing is announced as created")
+	}
+}
+
+// A redelivered cancel reverses nothing, so it announces nothing.
+func TestReverseOrder_ARedeliveryAnnouncesNothing(t *testing.T) {
+	svc, repo, _, pub := setupPub()
+	repo.stored = twoStored()
+	repo.alreadyReversed = true
+	require.NoError(t, svc.ReverseOrder(context.Background(), cancelled(domain.CancelResultCancelled)))
+	assert.Empty(t, pub.reversed)
+	assert.Len(t, repo.reverseAt, 1, "the reversal was tried (the key makes it a no-op)")
+}
+
+// A not_found (or unknown) result, and an order with no charges, change nothing.
+func TestReverseOrder_NoOps(t *testing.T) {
+	svc, repo, tm, pub := setupPub()
+	repo.stored = twoStored()
+	for _, result := range []string{"not_found", "", "other"} {
+		require.NoError(t, svc.ReverseOrder(context.Background(), cancelled(result)), result)
+	}
+	svc2, repo2, tm2, pub2 := setupPub()
+	require.NoError(t, svc2.ReverseOrder(context.Background(), cancelled(domain.CancelResultCancelled)), "no charges")
+
+	assert.Zero(t, tm.runs+tm2.runs)
+	assert.Empty(t, repo.reverseAt)
+	assert.Empty(t, repo2.reverseAt)
+	assert.Empty(t, pub.reversed)
+	assert.Empty(t, pub2.reversed)
+}
+
+func TestReverseOrder_Failures(t *testing.T) {
+	boom := errors.New("db down")
+
+	svc, _, _, _ := setupPub()
+	err := svc.ReverseOrder(context.Background(), domain.OrderCancelled{OrderID: "x", Result: domain.CancelResultCancelled})
+	assert.ErrorIs(t, err, domain.ErrInvalidEvent, "an orderId that is no UUID is dead-lettered")
+
+	svc, repo, _, _ := setupPub()
+	repo.ordersErr = boom
+	assert.ErrorIs(t, svc.ReverseOrder(context.Background(), cancelled(domain.CancelResultCancelled)), boom)
+
+	svc, repo, _, _ = setupPub()
+	repo.stored = twoStored()
+	repo.reverseErr = boom
+	assert.ErrorIs(t, svc.ReverseOrder(context.Background(), cancelled(domain.CancelResultCancelled)), boom)
+
+	svc, repo, _, pub := setupPub()
+	repo.stored = twoStored()
+	pub.err = boom
+	assert.ErrorIs(t, svc.ReverseOrder(context.Background(), cancelled(domain.CancelResultCancelled)), boom, "an announcement failure fails the unit")
+
+	svc, repo, tm, _ := setupPub()
+	repo.stored = twoStored()
+	tm.err = boom
+	assert.ErrorIs(t, svc.ReverseOrder(context.Background(), cancelled(domain.CancelResultCancelled)), boom)
+}
+
+// The announcement names the customer's TMF666 account; a customer without one is still reversed
+// (the account only names the charge), and an Account Payment that cannot answer retries the event.
+func TestReverseOrder_NamesTheAccountButDoesNotNeedIt(t *testing.T) {
+	acc := &fakeAccounts{byCustomer: map[string]string{"cust-1": "acc-1"}}
+	svc, repo, pub, _ := withAccounts(acc)
+	repo.stored = twoStored()
+	require.NoError(t, svc.ReverseOrder(context.Background(), cancelled(domain.CancelResultCancelled)))
+	require.Len(t, pub.reversed, 2)
+	assert.Equal(t, "acc-1", pub.reversed[0].AccountID)
+
+	none := &fakeAccounts{byCustomer: map[string]string{}}
+	svc, repo, pub, _ = withAccounts(none)
+	repo.stored = twoStored()
+	require.NoError(t, svc.ReverseOrder(context.Background(), cancelled(domain.CancelResultCancelled)))
+	require.Len(t, pub.reversed, 2)
+	assert.Empty(t, pub.reversed[0].AccountID)
+
+	down := &fakeAccounts{err: domain.ErrAccountUnavailable}
+	svc, repo, pub, _ = withAccounts(down)
+	repo.stored = twoStored()
+	assert.ErrorIs(t, svc.ReverseOrder(context.Background(), cancelled(domain.CancelResultCancelled)), domain.ErrAccountUnavailable)
+	assert.Empty(t, pub.reversed)
+	assert.Empty(t, repo.reverseAt, "nothing was reversed while the account could not be read")
 }

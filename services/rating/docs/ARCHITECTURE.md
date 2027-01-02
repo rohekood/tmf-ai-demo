@@ -10,12 +10,14 @@ by Pricing.
 
 Northbound: the TMF678 `appliedCustomerBillingRate` read API and the TMF635 usage ingest, both behind a
 bearer token (`gap-025-rating-api-auth`, section 4). Southbound: only Pricing, asked for the price of a
-usage record (section 7); the order charges need no call. The service publishes one event, `evt.billing.charge.created`, per stored
-charge through a transactional outbox (section 8), and keeps no replica.
+usage record (section 7); the order charges need no call. The service publishes `evt.billing.charge.created` per stored
+charge and `evt.billing.charge.reversed` per reversed one (section 9) through a transactional outbox (section 8), and keeps no replica.
 
 ```
 ex.domain.order  evt.order.management.completed -> q.rating -> one charge per order item and type
                  (dead letters: q.rating.dlx -> q.rating.dlq)
+                 evt.order.management.cancelled -> q.rating.cancel (optional, section 9) -> a reversal of every charge of the order
+                 (dead letters: q.rating.cancel.dlx -> q.rating.cancel.dlq)
 ```
 
 ## 1. Rating never prices
@@ -172,6 +174,9 @@ row; the order consumer's writes keep their own audit user (`system.rating`), th
   usage charge (`-- LOSSY:` first line), so take a backup first (`docs/BACKUP_RESTORE.md`,
   `docs/architecture/MIGRATIONS.md` s.4). The up file sets `lock_timeout = '5s'` and is tested as an
   upgrade from version 2 with order charges in place.
+* Optional `RATING_ORDER_CANCEL_QUEUE` (a queue name, `q.rating.cancel`) switches on the cancel consumer of section 9; unset, it is off.
+  The apps declare their queues passively, so the queue, its dead-letter chain and its binding must exist in the broker first
+  (`scripts/rabbitmq/definitions.json`; the cluster side is `raise-gitops-rating-cancel-queue`).
 * Optional `ACCOUNT_PAYMENT_URL` (absolute http(s) URL of Account Payment): charges name the customer's TMF666 billing account (section 2).
 * Optional `PRICING_URL` (absolute http(s) URL of Pricing) enables usage rating; with it `AUTH_TOKEN_URL`,
   `AUTH_AUDIENCE` and `PRICING_CLIENT_ID` (and `PRICING_CLIENT_SECRET`) are required, else the service does
@@ -240,11 +245,7 @@ row; the order consumer's writes keep their own audit user (`system.rating`), th
   than rated without VAT.
 * No billing period or proration: a recurring charge is "one period of the item"; periods belong to
   invoicing.
-* **A cancelled order stays charged (`gap-025-product-order-cancel-followups`).** Rating rates on `evt.order.management.completed` and
-  does not consume `evt.order.management.cancelled` (TMF622 `cancelProductOrder`, Order Management s.1.5), so the charges of an order that is
-  then cancelled are kept and invoicing bills them. Decision: the cancel event will reverse the order's charges (a reversing record per charge,
-  idempotent per order, never a delete, so the history and invoicing's credit note stay consistent); until then an operator corrects the bill
-  by a credit note (billing-invoicing). Task `gap-025-rating-reverse-on-cancel`.
+* **A cancelled order** no longer stays charged: its charges are reversed (section 9, `gap-025-rating-reverse-on-cancel`).
 
 ## 7. Usage rating (TMF635, `gap-025-rating-usage`)
 **Decisions.**
@@ -339,3 +340,46 @@ instead of polling `appliedCustomerBillingRate`.
   types against `billing.json`; the href equals `handler.ChargePath`), `TestChargeCreatedEventIsTheReadAPIResource`
   (the event carries the read API's resource), and the end-to-end
   `TestRun_EndToEnd` (the relay publishes one event per charge to `ex.domain.billing`).
+
+## 9. Reversal of a cancelled order (TMF622 `cancelProductOrder`, `gap-025-rating-reverse-on-cancel`)
+Rating rates on `evt.order.management.completed`, so an order cancelled afterwards (Order Management s.1.5: a completed order whose
+service order is not completed and that has no recorded installation) had its charges kept, and invoicing billed them. Rating now
+consumes `evt.order.management.cancelled` from its own queue `q.rating.cancel` (bound to `ex.domain.order`, dead-letter chain
+`q.rating.cancel.dlx` / `.dlq`, `scripts/rabbitmq/definitions.json`).
+
+* **Gated off by default.** The consumer starts only when `RATING_ORDER_CANCEL_QUEUE` names the queue. The apps run with
+  `RABBITMQ_PASSIVE_DECLARE=true` and Flux rolls images out on its own, so a consumer of a queue the cluster broker does not have yet
+  would stop the pod from starting. The order is: topology in tmf-gitops (`raise-gitops-rating-cancel-queue`), then the variable
+  (`env.extra` of the chart). It is a separate queue, not a second binding of `q.rating`, so an old broker topology keeps rating working.
+* **Which events.** `result` `cancelled` or `already_cancelled` (the order existed; a redelivered cancel is `already_cancelled`, and
+  Rating may be the first consumer to see it). `not_found`, an unknown result and an order with no charge change nothing. An `orderId`
+  that is not a UUID, or a payload that is not JSON, is dead-lettered. Usage charges belong to no order and are never reversed.
+* **What a reversal is (TMF678 has no reversal resource).** A row in `charge_reversals` (migration 000005: `charge_id` primary key
+  referencing the charge, the order, `reversed_at`; audited) beside the charge. **Never a delete and never an update of the charge**: its
+  amounts stay as rated, so the history and invoicing's credit note (below) stay consistent. The record is not a negative charge:
+  a negative line would be picked up by every reader of the list as a new charge to bill. Idempotent per charge by the primary key
+  (`INSERT ... SELECT ... ON CONFLICT DO NOTHING RETURNING`): a redelivery, a duplicate or a second replica reverses and announces
+  nothing more, and a charge rated later for the same order is reversed by the next delivery. Rejected: an `isBilled`-style flag column
+  on `charges` (an update of the charge, and invoicing needs the time too).
+* **What consumers see.** Each reversal writes `evt.billing.charge.reversed` to the outbox in the same transaction (the created event's
+  resource plus the characteristic `reversedAt`; `docs/interfaces/billing.json`), and the read API (list and by id) shows the same
+  `reversedAt` characteristic on a reversed charge, which is still listed. An account with no Account Payment account still has its
+  charges reversed (the account only names them); an Account Payment that cannot answer retries the event.
+* **How a charge already invoiced is corrected versus one not yet invoiced (decision with billing-invoicing, TMF678).** TMF678 keeps the
+  `AppliedCustomerBillingRate` and corrects a bill that was issued by an adjustment on a later bill (a credit note: Invoicing's
+  `creditNote`, its ARCHITECTURE.md s.9, which already reverses terminated products the same way). So:
+  * a reversed charge **not yet on a bill** is **not billed**: the bill run skips it (held, reason `orderCancelled`, like
+    `productTerminated`), no credit note;
+  * a reversed charge **already on a bill** is credited by **one credit note for its net, VAT and gross**, in full (the order was cancelled
+    before installation, so no service was used: no pro-rata, unlike a termination), applied to the next bill like any credit note.
+  Rating cannot tell the two cases apart (it is never told that a charge was billed, `isBilled` stays false), so it publishes the fact and
+  Invoicing, which owns the bills, decides under the account's lock. Invoicing does not act on it yet: task
+  `gap-025-invoicing-reverse-cancelled-charges`. Until it is built a reversed charge is still billed, as before this change, and an
+  operator corrects the bill by a credit note.
+* **Known limit: a cancel that overtakes its order's rating.** The cancel of an order that has no charge yet is a no-op, as the task
+  requires (no tombstone). Order Management only cancels a completed order and publishes both events in order, so this needs the
+  `q.rating` delivery of `completed` to be delayed past the whole cancel (a retry loop on `q.rating` while the cancel is processed): then
+  the order is rated afterwards and stays charged. An operator replaying `q.rating.dlq` (section 5) should check the order is not cancelled first.
+* Tests: `TestReverseOrder_*` (use case), `TestReverseOrderCharges_*` and `TestMigration5_*` (repository),
+  `TestReverseOrder_*` in the publisher package (outbox, rollback together), `TestHandleOrderCancelled_*`,
+  `TestRun_ReversesTheChargesOfACancelledOrder` (end to end) and the topology tests in `cmd/server`.

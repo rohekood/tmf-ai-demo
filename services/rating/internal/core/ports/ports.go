@@ -4,6 +4,7 @@ package ports
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"tmf/services/rating/internal/core/domain"
 )
@@ -16,6 +17,13 @@ type Repository interface {
 	// replaced and not returned, so a redelivered order changes nothing.
 	CreateCharges(ctx context.Context, charges []domain.Charge) (inserted []domain.Charge, err error)
 	GetCharge(ctx context.Context, id string) (domain.Charge, error)
+	// OrderCharges returns the order's charges (reversed ones included, with ReversedAt), or none.
+	OrderCharges(ctx context.Context, orderID string) ([]domain.Charge, error)
+	// ReverseOrderCharges records a reversal, at the given time, of every charge of the order that
+	// has none and returns those charges (with ReversedAt set). A charge that is reversed already
+	// is skipped and not returned, so a redelivered cancel returns nothing. Nothing is deleted or
+	// changed on the charge.
+	ReverseOrderCharges(ctx context.Context, orderID string, at time.Time) ([]domain.Charge, error)
 	// ListCharges returns the customer's charges, newest first, and their total.
 	ListCharges(ctx context.Context, customerID string, offset, limit int) ([]domain.Charge, int64, error)
 	// OrderRated reports whether the order has any charge stored.
@@ -65,6 +73,8 @@ type UsageResult struct {
 type EventPublisher interface {
 	// PublishChargeCreated records evt.billing.charge.created for a charge that was just inserted.
 	PublishChargeCreated(ctx context.Context, c domain.Charge) error
+	// PublishChargeReversed records evt.billing.charge.reversed for a charge that was just reversed.
+	PublishChargeReversed(ctx context.Context, c domain.Charge) error
 }
 
 // TransactionManager runs fn in one database transaction.
@@ -86,6 +96,8 @@ type Rating interface {
 	RateOrderWithTaxRates(ctx context.Context, orderID string, rates map[string]json.Number) ([]domain.Charge, error)
 	GetCharge(ctx context.Context, id string) (domain.Charge, error)
 	ListCharges(ctx context.Context, customerID string, offset, limit int) ([]domain.Charge, int64, error)
+	// ReverseOrder reverses the charges of a cancelled order, once per charge.
+	ReverseOrder(ctx context.Context, e domain.OrderCancelled) error
 	// RateUsage rates one usage record into a usage charge, once per usage id.
 	RateUsage(ctx context.Context, u domain.UsageRecord) (UsageResult, error)
 }

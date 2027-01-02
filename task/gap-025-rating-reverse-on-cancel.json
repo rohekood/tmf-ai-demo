@@ -1,7 +1,7 @@
 {
   "title": "Rating reverses the charges of a cancelled product order",
   "description": "Decision of gap-025-product-order-cancel-followups (TMF622 cancelProductOrder): rating rates on evt.order.management.completed, so an order cancelled afterwards stays charged and invoicing bills it.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/rating, docs/interfaces",
   "depends_on": [
@@ -10,17 +10,49 @@
   "checklist": [
     {
       "step": "Consume evt.order.management.cancelled (result cancelled or already_cancelled) and record a reversal of every charge of the order: idempotent per order, never a delete; a cancel of an order with no charges (or a not_found result) is a no-op; the consumer is gated off by default until the topology has it",
-      "done": false
+      "done": true
     },
     {
       "step": "Decide with billing-invoicing how a charge already invoiced is corrected (credit note) versus one not yet invoiced (not billed); record it as a decision and document it in services/rating/docs/ARCHITECTURE.md (replace the s.6 limitation)",
-      "done": false
+      "done": true
     },
     {
       "step": "Tests for the consumer, redelivery and the reversal; full tests and the 100% coverage gate",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T01:13:42Z",
+      "recorded_by": "task-worker",
+      "decision": "A reversal is a row in a new charge_reversals table (charge_id primary key), never an update, a delete or a negative charge; the event is evt.billing.charge.reversed and the read API shows the characteristic reversedAt.",
+      "rationale": "TMF678 has no reversal resource: it keeps the AppliedCustomerBillingRate and corrects an issued bill by a later adjustment, so the charge stays as rated. Rejected: a negative charge row (every reader of the list would bill it as a new charge, and the table checks net > 0), a reversed flag on charges (an update of the charge, and it would have no time), deleting the charge (loses history, breaks the credit note)."
+    },
+    {
+      "timestamp": "2027-01-02T01:13:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Invoiced versus not yet invoiced: a reversed charge not on a bill is not billed (held, reason orderCancelled); one already on a bill is credited by one full credit note (net, VAT, gross), no pro-rata. Rating publishes the fact; billing-invoicing decides. Its half is the new task gap-025-invoicing-reverse-cancelled-charges.",
+      "rationale": "TMF678 corrects an issued bill by a credit/adjustment on a later bill and invoicing already does that for terminations (billing-invoicing s.9, credit notes). Rating is never told a charge was billed (isBilled stays false), so it cannot choose; invoicing owns the bills. A full credit, not pro-rata: TMF622 cancelProductOrder is refused once installed, so no service was used. Rejected: Rating choosing by a billed flag (it has none), and editing billing-invoicing here (other tasks are changing that service)."
+    },
+    {
+      "timestamp": "2027-01-02T01:13:42Z",
+      "recorded_by": "task-worker",
+      "decision": "The consumer is a separate queue q.rating.cancel, gated by RATING_ORDER_CANCEL_QUEUE (unset = off), not a second binding of q.rating; no chart change.",
+      "rationale": "Apps run with passive declare and Flux rolls images out, so a consumer of a queue the cluster lacks would stop the pod; rating is also not yet deployed (rating.enabled false). A new binding on q.rating would change a queue that exists and would be undeclared in old topologies. The env is set through the chart's existing env.extra, so no chart or umbrella bump (docs/KUBERNETES.md s.6 applies only to chart changes). raise-gitops-rating-cancel-queue carries the gitops side."
+    },
+    {
+      "timestamp": "2027-01-02T01:13:42Z",
+      "recorded_by": "task-worker",
+      "decision": "A cancel that arrives when the order has no charge is a no-op without a tombstone, as the checklist says; the race is documented in services/rating/docs/ARCHITECTURE.md s.9.",
+      "rationale": "Order Management publishes completed before it can cancel and the queues are separate, so the order is rated first unless q.rating is delayed past the whole cancel. A tombstone would need a table and a cleanup rule for a rare race and contradicts the checklist."
+    },
+    {
+      "timestamp": "2027-01-02T01:13:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Edited services/order-management/docs/ARCHITECTURE.md (two lines) and docs/interfaces/order-management.json, in an area other tasks are working in.",
+      "rationale": "Both said a cancelled order stays charged and Rating has no cancel consumer; that is false after this change. Only those sentences were changed."
+    }
+  ],
+  "stage": "implementing"
 }

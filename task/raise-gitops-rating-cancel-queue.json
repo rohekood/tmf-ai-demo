@@ -1,0 +1,37 @@
+{
+  "title": "Raise the Rating order-cancel queue on the tmf-gitops board",
+  "description": "services/rating can consume evt.order.management.cancelled from its own queue q.rating.cancel (gap-025-rating-reverse-on-cancel, scripts/rabbitmq/definitions.json). The consumer is off until RATING_ORDER_CANCEL_QUEUE names the queue. Deploying it is configuration in the tmf-gitops repository, which this board must not edit (gitops is on hold). This task tracks getting these items onto that board: it needs a PR on the tmf-gitops board, not a change here.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-rating-reverse-on-cancel"
+  ],
+  "checklist": [
+    {
+      "step": "RabbitMQ topology (clusters/dev/release/rabbitmq), exactly as in scripts/rabbitmq/definitions.json. Exchange: q.rating.cancel.dlx (fanout, durable). Queues: q.rating.cancel (durable, only argument x-dead-letter-exchange q.rating.cancel.dlx) and q.rating.cancel.dlq (durable, no arguments). Bindings: ex.domain.order -> q.rating.cancel for evt.order.management.cancelled, and q.rating.cancel.dlx -> q.rating.cancel.dlq (no routing key). Then run scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout>: nothing may be reported for rating",
+      "done": false
+    },
+    {
+      "step": "RabbitMQ user permissions: the rating user must read q.rating.cancel (and keep its publish right on ex.domain.billing); extend the configure/write/read patterns where they list names explicitly",
+      "done": false
+    },
+    {
+      "step": "Only after the topology is in the broker: set RATING_ORDER_CANCEL_QUEUE=q.rating.cancel in the rating release (chart env.extra, with RABBITMQ_PASSIVE_DECLARE=true already there). The pod fails to start with the variable set and the queue missing",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T01:13:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Own raise-gitops task for the order-cancel queue of Rating.",
+      "rationale": "Same pattern as raise-gitops-appointment-order-cancel: this board must not edit tmf-gitops. No chart change was needed: the variable is set through env.extra, which keeps the chart and umbrella versions as they are."
+    }
+  ]
+}

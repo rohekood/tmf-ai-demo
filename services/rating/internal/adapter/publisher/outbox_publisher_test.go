@@ -106,10 +106,14 @@ func TestPublishChargeCreated_ARolledBackTransactionLeavesNoEvent(t *testing.T) 
 	assert.Zero(t, count(t, db, &repository.OutboxEventModel{}))
 }
 
-func count(t *testing.T, db *gorm.DB, model any) int64 {
+func count(t *testing.T, db *gorm.DB, model any, where ...any) int64 {
 	t.Helper()
 	var n int64
-	require.NoError(t, db.Model(model).Count(&n).Error)
+	q := db.Model(model)
+	if len(where) > 0 {
+		q = q.Where(where[0], where[1:]...)
+	}
+	require.NoError(t, q.Count(&n).Error)
 	return n
 }
 
@@ -170,6 +174,126 @@ func (f *failOn) PublishChargeCreated(ctx context.Context, c domain.Charge) erro
 	}
 	f.n--
 	return f.inner.PublishChargeCreated(ctx, c)
+}
+
+func (f *failOn) PublishChargeReversed(ctx context.Context, c domain.Charge) error {
+	if f.n == 0 {
+		return errors.New("outbox down")
+	}
+	f.n--
+	return f.inner.PublishChargeReversed(ctx, c)
+}
+
+// reversedEvents returns the charge ids of the evt.billing.charge.reversed rows.
+func reversedEvents(t *testing.T, db *gorm.DB) map[string]bool {
+	t.Helper()
+	var rows []repository.OutboxEventModel
+	require.NoError(t, db.Where("routing_key = ?", "evt.billing.charge.reversed").Find(&rows).Error)
+	ids := map[string]bool{}
+	for _, r := range rows {
+		var p struct {
+			Rate struct {
+				ID string `json:"id"`
+			} `json:"appliedCustomerBillingRate"`
+		}
+		require.NoError(t, json.Unmarshal(r.Payload, &p))
+		ids[p.Rate.ID] = true
+	}
+	return ids
+}
+
+func cancelOf(orderID string) domain.OrderCancelled {
+	return domain.OrderCancelled{OrderID: orderID, Result: domain.CancelResultCancelled}
+}
+
+// The whole path with the real repository: a cancel reverses and announces each charge of the order
+// once, in one transaction, and a redelivery (either result) announces nothing more.
+func TestReverseOrder_AnnouncesEachReversedChargeExactlyOnce(t *testing.T) {
+	db := newDB(t)
+	svc := newService(db, publisher.NewOutboxPublisher(), nil)
+	e := orderEvent()
+	require.NoError(t, svc.RateOrder(context.Background(), e))
+	var stored []repository.ChargeModel
+	require.NoError(t, db.Find(&stored).Error)
+	require.Len(t, stored, 2)
+
+	require.NoError(t, svc.ReverseOrder(context.Background(), cancelOf(e.OrderID)))
+	want := map[string]bool{stored[0].ID: true, stored[1].ID: true}
+	assert.Equal(t, want, reversedEvents(t, db))
+
+	require.NoError(t, svc.ReverseOrder(context.Background(), cancelOf(e.OrderID)))
+	require.NoError(t, svc.ReverseOrder(context.Background(), domain.OrderCancelled{OrderID: e.OrderID, Result: domain.CancelResultAlreadyCancelled}))
+	assert.Equal(t, want, reversedEvents(t, db))
+	assert.EqualValues(t, 2, count(t, db, &repository.OutboxEventModel{}, "routing_key = ?", "evt.billing.charge.reversed"), "one row per charge")
+	assert.EqualValues(t, 2, count(t, db, &repository.ChargeModel{}), "the charges are kept")
+
+	var row repository.OutboxEventModel
+	require.NoError(t, db.Where("routing_key = ?", "evt.billing.charge.reversed").First(&row).Error)
+	assert.Contains(t, string(row.Payload), `"name": "reversedAt"`)
+}
+
+// The reversals and their outbox rows commit or roll back together: when the second announcement
+// fails nothing is reversed or announced, and the retry reverses and announces both.
+func TestReverseOrder_ReversalsAndOutboxRowsRollBackTogether(t *testing.T) {
+	db := newDB(t)
+	e := orderEvent()
+	require.NoError(t, newService(db, publisher.NewOutboxPublisher(), nil).RateOrder(context.Background(), e))
+
+	failing := newService(db, &failOn{inner: publisher.NewOutboxPublisher(), n: 1}, nil)
+	require.Error(t, failing.ReverseOrder(context.Background(), cancelOf(e.OrderID)))
+	assert.Empty(t, reversedEvents(t, db))
+	assert.Zero(t, count(t, db, &reversalRow{}), "no reversal without its announcement")
+
+	require.NoError(t, newService(db, publisher.NewOutboxPublisher(), nil).ReverseOrder(context.Background(), cancelOf(e.OrderID)))
+	assert.Len(t, reversedEvents(t, db), 2)
+	assert.EqualValues(t, 2, count(t, db, &reversalRow{}))
+}
+
+type reversalRow struct{}
+
+func (reversalRow) TableName() string { return "charge_reversals" }
+
+// The reversed event is the created event's resource for the same charge plus reversedAt, on its
+// own routing key, and the document describes it (same checks as the created event).
+func TestChargeReversedPayloadMatchesTheInterfaceDocument(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "..", "docs", "interfaces", "billing.json"))
+	require.NoError(t, err)
+	var iface map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(raw, &iface))
+	entry, ok := iface[publisher.RoutingKeyChargeReversed]
+	require.True(t, ok)
+	assert.Equal(t, "evt.billing.charge.reversed", publisher.RoutingKeyChargeReversed)
+	var doc struct {
+		Description string         `json:"description"`
+		Payload     map[string]any `json:"payload"`
+	}
+	require.NoError(t, json.Unmarshal(entry, &doc))
+	assert.Contains(t, doc.Description, "services/rating")
+	assert.Contains(t, doc.Description, "credit note")
+
+	db := newDB(t)
+	c := orderCharge()
+	c.AccountID = uuid.NewString()
+	c.ReversedAt = time.Date(2026, 12, 26, 8, 30, 0, 0, time.FixedZone("x", 7200))
+	require.NoError(t, repository.NewTransactionManager(db).Run(context.Background(), func(ctx context.Context) error {
+		return publisher.NewOutboxPublisher().PublishChargeReversed(ctx, c)
+	}))
+	var row repository.OutboxEventModel
+	require.NoError(t, db.First(&row).Error)
+	assert.Equal(t, "evt.billing.charge.reversed", row.RoutingKey)
+
+	dec := json.NewDecoder(strings.NewReader(string(row.Payload)))
+	dec.UseNumber()
+	var body any
+	require.NoError(t, dec.Decode(&body))
+	checkValues(t, "", any(doc.Payload), body)
+	published, documented := map[string]bool{}, map[string]bool{}
+	flatten("", body, published)
+	flatten("", any(doc.Payload), documented)
+	assert.Equal(t, documented, published)
+	rate := body.(map[string]any)["appliedCustomerBillingRate"].(map[string]any)
+	assert.Contains(t, rate["characteristic"], map[string]any{"name": "reversedAt", "value": "2026-12-26T06:30:00Z"})
+	assert.Equal(t, false, rate["isBilled"])
 }
 
 // The charges and their outbox rows commit or roll back together: when the second announcement

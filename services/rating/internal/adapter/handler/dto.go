@@ -103,6 +103,10 @@ func fromCharge(c domain.Charge) chargeDTO {
 			{Name: "quantity", Value: strconv.FormatInt(c.Quantity, 10)},
 		}
 	}
+	if !c.ReversedAt.IsZero() {
+		// The order was cancelled: the charge stays as it was rated, and this says it is reversed.
+		d.Characteristic = append(d.Characteristic, characteristic{Name: "reversedAt", Value: c.ReversedAt.UTC().Format(time.RFC3339)})
+	}
 	return d
 }
 

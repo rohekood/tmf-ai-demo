@@ -28,6 +28,7 @@ var charged = time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
 // fakeSvc is a ports.Rating that records what it was asked and answers from its fields.
 type fakeSvc struct {
 	rated       []domain.OrderEvent
+	cancelled   []domain.OrderCancelled
 	err         error
 	charge      domain.Charge
 	calls       int
@@ -63,6 +64,10 @@ func (f *fakeSvc) RateUsage(ctx context.Context, u domain.UsageRecord) (ports.Us
 
 func (f *fakeSvc) RateOrder(_ context.Context, e domain.OrderEvent) error {
 	f.rated = append(f.rated, e)
+	return f.err
+}
+func (f *fakeSvc) ReverseOrder(_ context.Context, e domain.OrderCancelled) error {
+	f.cancelled = append(f.cancelled, e)
 	return f.err
 }
 func (f *fakeSvc) GetCharge(context.Context, string) (domain.Charge, error) {
@@ -282,6 +287,46 @@ func TestHandleOrderCompleted_PermanentVersusTransientFailures(t *testing.T) {
 	err := ev.HandleOrderCompleted(ctx, []byte(`{}`))
 	require.Error(t, err)
 	assert.False(t, rabbitmq.IsPermanent(err), "a transient failure is retried")
+}
+
+func TestHandleOrderCancelled_DecodesAndRoutes(t *testing.T) {
+	svc := newSvc()
+	ev := handler.NewEvents(svc)
+
+	require.NoError(t, ev.HandleOrderCancelled(context.Background(),
+		[]byte(`{"sagaId":"s","orderId":"o-2","customerId":"c-2","result":"already_cancelled"}`)))
+
+	require.Len(t, svc.cancelled, 1)
+	assert.Equal(t, domain.OrderCancelled{OrderID: "o-2", Result: "already_cancelled"}, svc.cancelled[0])
+}
+
+func TestHandleOrderCancelled_PermanentVersusTransientFailures(t *testing.T) {
+	svc := newSvc()
+	ev := handler.NewEvents(svc)
+	ctx := context.Background()
+
+	assert.True(t, rabbitmq.IsPermanent(ev.HandleOrderCancelled(ctx, []byte(`not json`))), "undecodable")
+	assert.Empty(t, svc.cancelled)
+
+	svc.err = domain.ErrInvalidEvent
+	assert.True(t, rabbitmq.IsPermanent(ev.HandleOrderCancelled(ctx, []byte(`{}`))), "an invalid event is dead-lettered")
+
+	svc.err = errors.New("database down")
+	err := ev.HandleOrderCancelled(ctx, []byte(`{}`))
+	require.Error(t, err)
+	assert.False(t, rabbitmq.IsPermanent(err), "a transient failure is retried")
+}
+
+// A reversed charge keeps its amounts and says when it was reversed, in the read API and (same
+// code path as the created event) in the announcement.
+func TestGetCharge_AReversedChargeNamesWhenItWasReversed(t *testing.T) {
+	svc := newSvc()
+	svc.charge.ReversedAt = charged.Add(time.Hour)
+	rec := get(serve(svc), handler.ChargePath+"/ch-1")
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), `{"name":"reversedAt","value":"2026-12-25T11:00:00Z"}`)
+	assert.Contains(t, rec.Body.String(), `"taxIncludedAmount":{"unit":"EUR","value":119.98}`, "the charge is not changed")
 }
 
 func TestMiddleware_EchoesTheCorrelationIdAndNeverLogsTheQuery(t *testing.T) {

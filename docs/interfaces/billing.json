@@ -95,5 +95,47 @@
         ]
       }
     }
+  },
+  "evt.billing.charge.reversed": {
+    "description": "Published by services/rating to ex.domain.billing (declared in scripts/rabbitmq/definitions.json) once per charge it reverses because its product order was cancelled (gap-025-rating-reverse-on-cancel; TMF622 cancelProductOrder): Rating consumes evt.order.management.cancelled (result cancelled or already_cancelled) from q.rating.cancel and records, for every charge of the order, a reversal record beside the charge (table charge_reversals; the charge is never changed or deleted), in the same transaction as the outbox row of this event. Idempotent per charge: a redelivered cancel, a duplicate or a second replica reverses and announces nothing more; an order with no charges, a not_found result and usage charges (they belong to no order) are never reversed or announced. Its body is the same TMF678 AppliedCustomerBillingRate as evt.billing.charge.created (the charge as it was rated: its amounts are the positive amounts to give back, and isBilled is as in the created event) with one more characteristic, reversedAt. Meaning for a consumer (decision): a charge that is not on a bill yet must not be billed; a charge already on a bill is corrected by a credit note for its net, VAT and gross (services/billing-invoicing/docs/ARCHITECTURE.md; built by gap-025-invoicing-reverse-cancelled-charges). Rating cannot tell which of the two applies (it is never told a charge was billed: isBilled stays false), so the event and the reversedAt characteristic of the read API carry the fact and the invoicing service decides. Written to the outbox_events table in the transaction of the reversal (at-least-once on the wire: consumers must be idempotent on appliedCustomerBillingRate.id). No queue is bound for this key yet: the broker drops the message; the consumer that needs it declares its queue and binding in scripts/rabbitmq/definitions.json (and tmf-gitops). Personal data as in evt.billing.charge.created.",
+    "payload": {
+      "appliedCustomerBillingRate": {
+        "id": "uuid (the charge record; the idempotency key)",
+        "href": "string (the charge in Rating's read API: /tmf-api/customerBillManagement/v4/appliedCustomerBillingRate/<id>)",
+        "@type": "string: AppliedCustomerBillingRate",
+        "type": "string: recurring | oneTime | usage",
+        "date": "date-time (RFC 3339, UTC; when the charge was rated)",
+        "isBilled": "boolean (always false: Rating is never told that a charge was billed)",
+        "description": "string (order <orderId> item <itemKey>, or usage <usageId>)",
+        "taxExcludedAmount": {
+          "unit": "string (ISO 4217, three capital letters)",
+          "value": "decimal number with two fraction digits (the charge without VAT)"
+        },
+        "taxIncludedAmount": {
+          "unit": "string (ISO 4217, three capital letters)",
+          "value": "decimal number with two fraction digits (net plus tax)"
+        },
+        "appliedTax": [
+          {
+            "taxRate": "decimal number (VAT rate as a fraction with four decimals, 0.2000)",
+            "taxAmount": {
+              "unit": "string (ISO 4217, three capital letters)",
+              "value": "decimal number with two fraction digits (the VAT)"
+            }
+          }
+        ],
+        "billingAccount": {
+          "id": "string (the uuid of the customer's TMF666 billing account in Account Payment; the opaque customer id, 1-128 characters, only when Rating has no Account Payment configured)",
+          "href?": "string (/tmf-api/accountManagement/v4/billingAccount/<id>; absent when the customer id is named)",
+          "@referredType": "string: BillingAccount"
+        },
+        "characteristic": [
+          {
+            "name": "string (order charges: orderId, itemId, offeringId, quantity, reversedAt)",
+            "value": "string (the name's value; reversedAt is the RFC 3339 UTC time of the reversal)"
+          }
+        ]
+      }
+    }
   }
 }

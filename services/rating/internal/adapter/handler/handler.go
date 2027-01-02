@@ -332,6 +332,28 @@ func (e *Events) HandleOrderCompleted(ctx context.Context, payload []byte) error
 	return err
 }
 
+// cancelledEvent is the part of evt.order.management.cancelled (docs/interfaces/order-management.json)
+// the service reads.
+type cancelledEvent struct {
+	OrderID string `json:"orderId"`
+	Result  string `json:"result"`
+}
+
+// HandleOrderCancelled handles evt.order.management.cancelled: the charges of the cancelled order
+// are reversed. An event that can never be processed (not JSON, an orderId that is no UUID) is
+// dead-lettered; any other failure is returned and retried (reversing is idempotent per charge).
+func (e *Events) HandleOrderCancelled(ctx context.Context, payload []byte) error {
+	var evt cancelledEvent
+	if err := json.Unmarshal(payload, &evt); err != nil {
+		return rabbitmq.Permanent(err)
+	}
+	err := e.svc.ReverseOrder(ctx, domain.OrderCancelled{OrderID: evt.OrderID, Result: evt.Result})
+	if errors.Is(err, domain.ErrInvalidEvent) {
+		return rabbitmq.Permanent(err)
+	}
+	return err
+}
+
 // Middleware carries the request's correlation id into its context and logs it. The API only
 // reads, so there is no audit user to carry (the event consumer's writes keep the event's user).
 // X-Correlation-ID is echoed (or generated when absent); the probe paths are not logged.
