@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Test-only. insertWhenMigrated retries any error for 30s and fails with require.NoError(lastErr, 'the <table> insert kept failing for 30s'), so a permanent error (bad column) fails in bounded time naming the real SQL error. Item wording allows keep-and-report-last-error. Decision to retry on any error is justified (42703 during start-up). 3x -race -count=1 runs pass, coverage gate 100%, golangci-lint 0 issues, gofmt/vet clean. No visible surface. Minor: the 30s deadline and 100ms sleep are hard-coded in the helper (acceptable)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T07:20:10Z",
+    "verdict": "merge",
+    "notes": "Rebased onto origin/main. Skimmed diff (test-only insertWhenMigrated helper). Mutation: bad column in erased_customers insert fails in 30.5s naming the SQL error (42703), reverted. TestRun_PrunesAbandonedCartsAndTheOldLedger -race -count=1 passes; golangci-lint 0 issues; board validator clean."
   }
 }
