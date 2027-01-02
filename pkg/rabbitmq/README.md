@@ -17,6 +17,11 @@ Spec: `docs/design/01_architecture_eda.md` s.5.1-5.2.
 Options: `WithMaxRetries(n)` (default 3), `WithRetryBackoff(base)` (default 500ms, doubles per retry),
 `WithDeadLetterExchange(name)`, `WithMessageTimeout(d)`.
 
+`EffectiveRetryPolicy(opts ...ConsumerOption) RetryPolicy` returns the `MaxRetries` and `Backoff` a
+consumer built with those options really applies (the defaults unless `WithMaxRetries` /
+`WithRetryBackoff` override them). Options are opaque functions, so a service uses it in a test to
+assert what its consumer retries with, e.g. when a cool-down is derived from the defaults.
+
 Retry is in-process (the message stays unacked and the consumer is blocked for the backoff) rather
 than a TTL retry queue or a republish with an attempt header: it needs no extra topology and cannot
 lose or reorder the message. Handlers must stay idempotent (at-least-once delivery).

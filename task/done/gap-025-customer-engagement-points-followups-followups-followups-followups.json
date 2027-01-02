@@ -1,0 +1,36 @@
+{
+  "title": "Follow-ups from gap-025-customer-engagement-points-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-025-customer-engagement-points-followups-followups-followups (PR #1247).",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/customer-engagement",
+  "depends_on": [
+    "gap-025-customer-engagement-points-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "pkg/rabbitmq/README.md (options list, line ~17) does not mention the new EffectiveRetryPolicy(opts ...ConsumerOption) RetryPolicy: document it next to WithMaxRetries / WithRetryBackoff",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [],
+  "git": {
+    "branch": "task/gap-025-customer-engagement-points-followups-followups-followups-followups",
+    "pr_number": 1302,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1302",
+    "pushed_at": "2027-01-02T03:53:54Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T03:54:27Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1302",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs-only. README signature and behaviour match pkg/rabbitmq/consumer.go EffectiveRetryPolicy (defaults DefaultMaxRetries/DefaultRetryBackoff, overridden by WithMaxRetries/WithRetryBackoff; returns RetryPolicy{MaxRetries,Backoff}). Placed directly after the options list in the Consumer section, matching the checklist request. Board validator clean."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T03:54:54Z",
+    "verdict": "merge",
+    "notes": "Docs-only. Diff is README + this task file move only. README text matches pkg/rabbitmq/consumer.go EffectiveRetryPolicy (defaults 3 / 500ms, overridden by WithMaxRetries/WithRetryBackoff, returns RetryPolicy{MaxRetries,Backoff}). Board validator clean (1310 files)."
+  }
+}
