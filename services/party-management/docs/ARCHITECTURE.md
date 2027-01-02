@@ -226,8 +226,24 @@ id columns are foreign keys to the canonical parent.
 (`EraseDeletedParties`, keyset pages of 100, each party its own transaction; a failure is counted and
 logged, never fatal); a restart retries the rest.
 
-**Attachments of `ref_type` S3** are a URL only: the object in the external bucket is not deleted by this
-service (task `real-gdpr-erasure-party-management-s3-attachments`).
+**Attachments of `ref_type` S3** are a reference only (a URL, an `s3://` URI or a key); the bytes are in an
+external object store. The erase transaction queues each such object in `attachment_deletions` (migration
+`000022`: `customer_ref`, `ref_type`, `ref_id`, `attempts`, `next_attempt_at`, `deleted_at`; not audited, like
+`outbox_events`, because an audit copy would keep the reference the queue exists to delete) instead of logging it.
+The worker `AttachmentDeletionWorker` (a database poller, on by default; 20 rows every 30 seconds, `FOR UPDATE SKIP
+LOCKED`) calls the port `domain.AttachmentStore.Delete` for each row and records the answer in the same transaction:
+success sets `deleted_at` and nulls `ref_id`; a failure adds an attempt and reschedules with backoff (1 minute,
+doubling, at most 1 hour), forever: a deletion is never dropped. The confirmation of the erase is **held**: `eraseRows`
+writes it only when no queued object of the person is left; otherwise the worker writes it (outcome `erased`,
+`external_attachments_deleted`, `external_attachments_left` 0) under the person's advisory lock, in its own
+transaction after the batch committed (so replicas that each deleted part of the objects still see the whole),
+and removes the person's queue rows. A rerun of the erase while objects are pending does not confirm. Until the
+confirmation the completion ledger of Customer Management is pending and its 72 hour alert fires.
+Adapters (`internal/infrastructure/attachmentstore`): the mock (logs the type of the object, deletes nothing) and a
+store that refuses every deletion. Only a development `APP_ENV` (`dev`, `development`, `test`, `local`) selects the mock; an unset, `prod`, `production` or `staging` value selects the refusing store unless
+`PARTY_MANAGEMENT_ATTACHMENT_STORE_ALLOW_MOCK=true`, so no erasure is confirmed on the mock's word.
+No real adapter exists yet. Contract: `docs/interfaces/external/attachment-storage.md`;
+operator steps: `docs/ERASURE_RUNBOOK.md` section 8.3.
 
 **Audited tables.** `parties`, `individuals`, `organizations` (migration `000004`) and, since migration
 `000021`, the child tables `party_contact_mediums`, `identifications`, `related_parties`,

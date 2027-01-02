@@ -302,12 +302,21 @@ func TestErasePerson_AuditRowsKeepOnlyTheWhitelist(t *testing.T) {
 	assert.Zero(t, countOf(t, db, `SELECT count(*) FROM audit.logged_actions WHERE table_name IN ('parties','individuals') AND (original_data ->> 'id' = ? OR new_data ->> 'id' = ?)`, ind.ID, ind.ID))
 }
 
-// Migrations 000017, 000019, 000020 and 000021 walk down and up again.
+// Migrations 000017, 000019, 000020, 000021 and 000022 walk down and up again.
 func TestMigrations17And19RoundTrip(t *testing.T) {
 	db, m := newMigrationDB(t)
 	require.NoError(t, m.Up())
 	has := func(q string) bool { return countOf(t, db, q) == 1 }
 
+	tableThere := func() bool {
+		return countOf(t, db, `SELECT count(*) FROM information_schema.tables WHERE table_name = 'attachment_deletions'`) == 1
+	}
+	require.True(t, tableThere())
+	require.NoError(t, m.Steps(-1)) // 22: the queue of external attachment objects goes
+	assert.False(t, tableThere())
+	require.NoError(t, m.Steps(1))
+	assert.True(t, tableThere())
+	require.NoError(t, m.Migrate(21))
 	require.NoError(t, m.Steps(-1)) // 21: the child tables leave the audit
 	assert.Zero(t, countOf(t, db, `SELECT count(*) FROM pg_trigger WHERE tgname = 'audit_trigger' AND tgrelid = 'party_contact_mediums'::regclass`))
 	assert.EqualValues(t, 3, countOf(t, db, `SELECT count(*) FROM pg_trigger WHERE tgname = 'audit_trigger' AND tgrelid IN ('parties'::regclass, 'individuals'::regclass, 'organizations'::regclass)`))

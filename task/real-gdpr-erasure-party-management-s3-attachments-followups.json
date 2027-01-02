@@ -1,0 +1,40 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-party-management-s3-attachments review",
+  "description": "Non-blocking findings from the review of PR 1363 (task real-gdpr-erasure-party-management-s3-attachments).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/party-management",
+  "depends_on": [
+    "real-gdpr-erasure-party-management-s3-attachments"
+  ],
+  "checklist": [
+    {
+      "step": "A store that hangs: a batch of 20 calls at 30 s each (10 min) exceeds attachmentBatchTxTimeout (5 min), so the transaction is rolled back, the attempts and backoff of the calls already answered are lost and the same rows are asked again at the next 30 s tick, with row locks and a transaction held open across network calls. Record each outcome in its own short transaction (or cap the batch so that batch size x call timeout stays under the transaction timeout) and test a store that blocks until its context ends.",
+      "done": false
+    },
+    {
+      "step": "attachment-storage.md, the runbook and the release notes say a refused or failed deletion keeps the erase pending and raises the 72 hour alert, but tmf-gitops expectedServices does not list party-management (its confirmation carries the party ref, ERASURE_RUNBOOK 8.1), so the ledger of customer-management does not wait on it. Check which ledger and alert apply to the held party-management confirmation and correct the wording, or add a real alert on attachment_deletions rows older than 72 h.",
+      "done": false
+    },
+    {
+      "step": "Open a tmf-gitops PR (owner merges) that sets PARTY_MANAGEMENT_ATTACHMENT_STORE_ALLOW_MOCK=true for party-management in the dev cluster, or decide to let erasures with attachments stay held there until a real adapter exists.",
+      "done": false
+    },
+    {
+      "step": "TestLoadConfig_AttachmentStoreMockIsAllowedInDevelopmentOnly sets APP_ENV to the empty string but never leaves it truly unset, so changing the default in config.go getEnv(\"APP_ENV\", \"\") to \"dev\" (the round-1 bug) still passes all tests. Add a case that calls os.Unsetenv(\"APP_ENV\") and expects AttachmentStoreAllowMock false.",
+      "done": true
+    },
+    {
+      "step": "config_test.go uses os.Clearenv (TestLoadConfig, TestLoadConfig_OutboxRetention, the allow-mock table test and the new unset-APP_ENV test) without restoring the environment afterwards, so later tests in the package inherit an empty env. Benign today because every test sets what it needs, but wrap it in a helper that snapshots os.Environ and restores it via t.Cleanup.",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T08:12:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Ticked the 'APP_ENV never truly unset' item: it was done in round 2 of the parent task (PR 1363) as TestLoadConfig_AttachmentStoreMockDefaultsOffWhenAppEnvIsTrulyUnset, with a mutation check (default changed to dev fails the test).",
+      "rationale": "pr-decision made it blocking for PR 1363 instead of a follow-up. The item is kept, not deleted."
+    }
+  ]
+}

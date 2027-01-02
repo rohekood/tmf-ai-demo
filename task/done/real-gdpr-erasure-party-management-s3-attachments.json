@@ -1,0 +1,97 @@
+{
+  "title": "GDPR erasure: delete the external (S3) attachment objects of an erased party",
+  "description": "Priority: P2. party-management erases the rows of an attachment with ref_type S3 (a URL or key) but cannot delete the object in the external bucket, so after a party erasure the object (a scan of a passport, for example) can remain. Today the confirmation evt.privacy.customer.erased carries counts.external_attachments_left and the service logs the references once at erase time, and docs/ERASURE_RUNBOOK.md (party-management section) gives the operator a manual step; this task replaces the manual step. Evidence: services/party-management/internal/infrastructure/postgres/erase.go (noteExternalObjects), docs/architecture/PERSONAL_DATA.md section 3.2. Owner decision 2026-12-28: an erasure sends a delete request to every external provider by default; failures are retried and reported (see real-gdpr-erasure-external-systems, which does not cover attachment storage).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/party-management, docs/interfaces/external",
+  "skill": "harness:spec-review",
+  "depends_on": [
+    "real-gdpr-erasure-party-management"
+  ],
+  "checklist": [
+    {
+      "step": "Attachment storage port: a documented contract in docs/interfaces/external for deleting an external attachment object by reference (credentials, bucket, idempotency, what is kept), listed in the README index",
+      "done": true
+    },
+    {
+      "step": "party-management deletes each external object of an erased party through the port by default (no opt-in flag); a failure is retried with backoff and reported, the erase stays pending in the completion ledger (or another durable record) and raises the 72 hour alert, never silently dropped",
+      "done": true
+    },
+    {
+      "step": "The confirmation reports deleted and failed external objects (counts.external_attachments_left becomes the number still left), and the references are no longer logged in clear once the deletion is automatic; docs/interfaces/customer-erasure.json and docs/ERASURE_RUNBOOK.md party-management section updated, the manual step removed",
+      "done": true
+    },
+    {
+      "step": "Tests including the failure and retry paths; 100% coverage kept for services/party-management",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T07:43:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The erase queues each external object in a new table attachment_deletions (migration 000034) and the confirmation is held until the last object is deleted; a worker (database poller, on by default, 20 rows every 30 s) deletes through the new port domain.AttachmentStore. A failed deletion is retried forever with backoff (1 min doubling to 1 h) and is never dropped.",
+      "rationale": "The completion ledger completes on any confirmation, so 'stays pending until deletion succeeds' means no confirmation until then; the queue is the durable record. Rejected: confirming at erase time with a left count (completes the ledger prematurely); keeping the references in the log (runbook trade-off, personal data in logs); giving up after N attempts (would leave personal data behind silently). TMF has no say in GDPR plumbing; this follows the owner policy of 2026-12-28 (delete request at every external provider by default, retries and reporting)."
+    },
+    {
+      "timestamp": "2027-01-02T07:43:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The confirmation that is sent carries only counts.external_attachments_deleted (n) and external_attachments_left (0), not the table counts of the erase transaction; a failure is reported as a warning log (customerRef hash, queue row id, attempts) and as the pending ledger request with its 72 h alert, not as a count in a confirmation.",
+      "rationale": "A confirmation is sent once, after the last deletion, so 'failed' can never be non-zero in it; the ledger ignores counts. Carrying the erase counts would need a copy per queue row. Rejected: a second, early confirmation (completes the ledger)."
+    },
+    {
+      "timestamp": "2027-01-02T07:43:00Z",
+      "recorded_by": "task-worker",
+      "decision": "No real S3 adapter is built. APP_ENV=production selects a store that refuses every deletion (erase stays pending, alert fires) unless PARTY_MANAGEMENT_ATTACHMENT_STORE_ALLOW_MOCK=true; any other APP_ENV selects the mock. The service still starts in production.",
+      "rationale": "Owner policy: real object store mocked behind the interface, no real credentials. Refusing to start (as other services do) would break the Flux-rolled deployment, and a mock that reports success would make the ledger lie about an erasure. No chart change is needed (no new required value), so no chart bump."
+    },
+    {
+      "timestamp": "2027-01-02T07:43:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Migration number 000034: main's latest is 000021 but open PR 1173 holds 000022-000033 for party-management.",
+      "rationale": "Taking 000022 would collide with that PR; per docs/architecture/MIGRATIONS.md s.2 gaps are fine and duplicates are not. The migration is a new table only (the older image keeps working), starts with SET LOCAL lock_timeout, and its down carries a LOSSY marker. If PR 1173 merges first nothing changes; if this one merges first, 1173 must renumber above 000034 or its files would be skipped on databases that ran 34 (s.2). TestMigrations17And19RoundTrip now steps down 34 and migrates to 21 explicitly so it does not depend on the latest number."
+    },
+    {
+      "timestamp": "2027-01-02T07:43:00Z",
+      "recorded_by": "task-worker",
+      "decision": "docs/architecture/PERSONAL_DATA.md section 3.2 (lines about external_attachments_left and the manual step) is left as is; follow-up task real-gdpr-erasure-party-management-s3-attachments-personal-data-doc created for that edit. The root docs/ARCHITECTURE.md is also untouched (another task's area); the 'ARCHITECTURE doc' updated is services/party-management/docs/ARCHITECTURE.md section 8.",
+      "rationale": "The task limits forbid editing PERSONAL_DATA.md; the text there is now stale and the follow-up fixes it."
+    },
+    {
+      "timestamp": "2027-01-02T07:55:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Supersedes the store-selection part of decision 3: the mock is allowed only when erasure.IsDevEnvironment(APP_ENV) (dev, development, test, local) or PARTY_MANAGEMENT_ATTACHMENT_STORE_ALLOW_MOCK=true. Unset APP_ENV, prod, production, Production and staging get the refusing store.",
+      "rationale": "Reviewer round 1: the repo convention is that an unset APP_ENV means production (chart values.yaml), and the deployed party-management pod sets none, so the old 'anything but production' rule gave the deployed cluster the mock, which confirms erasures without deleting. Rejected: keeping the exact-match production test (fails open for unset/prod). Staging/dev gitops must set the ALLOW_MOCK env until a real adapter exists (release notes; gitops follow-up exists)."
+    },
+    {
+      "timestamp": "2027-01-02T07:55:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Migration renumbered from 000034 to 000022 (main's latest is 000021); supersedes decision 4. Open PR 1173 (000022-000033) must renumber its migrations if it merges second (MIGRATIONS.md s.2); that PR is not touched here.",
+      "rationale": "Reviewer round 1 / owner rule: no gap for another open PR. Rejected: keeping 000034, which leaves a gap and was only defensible by the 'gaps are fine' reading."
+    },
+    {
+      "timestamp": "2027-01-02T08:12:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Round 2: added TestLoadConfig_AttachmentStoreMockDefaultsOffWhenAppEnvIsTrulyUnset, which calls os.Clearenv, never sets APP_ENV or PARTY_MANAGEMENT_ATTACHMENT_STORE_ALLOW_MOCK, asserts via os.LookupEnv that both are absent, and expects AttachmentStoreAllowMock == false. Mutation proof: changing the default in config.go to getEnv(\"APP_ENV\", \"dev\") made the new test FAIL (AttachmentStoreAllowMock = true with APP_ENV unset, want false); reverted and it passes.",
+      "rationale": "getEnv uses os.LookupEnv, so an empty-but-set APP_ENV differs from an unset one and the table test never reached the default; the deployed cluster has APP_ENV unset. Rejected: t.Setenv then os.Unsetenv (the existing tests already use os.Clearenv, and the new test asserts absence explicitly, which is simpler)."
+    }
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-party-management-s3-attachments",
+    "pr_number": 1363,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1363",
+    "pushed_at": "2027-01-02T07:43:42Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T08:22:01Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1363",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3 re-review at 44999317f. Unset-APP_ENV blocker resolved: TestLoadConfig_AttachmentStoreMockDefaultsOffWhenAppEnvIsTrulyUnset clears the env and asserts both vars absent. Mutation getEnv(\"APP_ENV\",\"dev\") makes it FAIL, reverted. Follow-up item ticked (not deleted) with a decision. Tests -race ./internal/config ./cmd/server pass; coverage gate 100.0% (first run showed health.go ServeHTTP 90% under host load, an unchanged file, second run 100%); golangci-lint 0 issues; gofmt clean; board validator run before push. Round 1 and 2 findings still hold. New non-blocking finding tracked on the follow-ups task: os.Clearenv in config tests is never restored (pre-existing pattern, benign today). GitHub CI: only CodeQL jobs queued at review time."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T08:23:45Z",
+    "verdict": "merge",
+    "notes": "Rebased onto origin/main (party-management latest migration 000021; this PR adds 000022, no clash). Mutation getEnv(APP_ENV,\"dev\") fails TestLoadConfig_AttachmentStoreMockDefaultsOffWhenAppEnvIsTrulyUnset; reverted. go test -race -p 1 config, cmd/server, attachmentstore pass; golangci-lint 0 issues; board validator clean; followups JSON checked. Skimmed full diff: refusing store, migration 000022, poller, held confirmation."
+  }
+}

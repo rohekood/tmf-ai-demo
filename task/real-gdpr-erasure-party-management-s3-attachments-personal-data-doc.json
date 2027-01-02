@@ -1,0 +1,17 @@
+{
+  "title": "PERSONAL_DATA.md 3.2: describe the automatic deletion of external attachment objects",
+  "description": "Priority: P3. docs/architecture/PERSONAL_DATA.md section 3.2 (party-management) still says an attachment of ref_type S3 is a URL only, that the confirmation carries counts.external_attachments_left, that the references are logged once and that the operator deletes the objects by hand. Task real-gdpr-erasure-party-management-s3-attachments replaced that: the erase queues the objects in attachment_deletions, a worker deletes them through the AttachmentStore port (docs/interfaces/external/attachment-storage.md), the confirmation is held until the last object is deleted, then carries external_attachments_deleted and external_attachments_left 0. That task could not edit PERSONAL_DATA.md (another task was changing it). Also update the party-management row of the section 7 table if it lists the manual step.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "docs/architecture",
+  "skill": "harness:spec-review",
+  "depends_on": [
+    "real-gdpr-erasure-party-management-s3-attachments"
+  ],
+  "checklist": [
+    {
+      "step": "PERSONAL_DATA.md section 3.2 (and the party-management row that mentions it) describes the queue attachment_deletions, the port, the held confirmation and its counts, and no longer the manual step or the log of references; checked against services/party-management/docs/ARCHITECTURE.md section 8 and docs/ERASURE_RUNBOOK.md section 8.3",
+      "done": false
+    }
+  ]
+}

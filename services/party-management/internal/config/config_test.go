@@ -98,3 +98,56 @@ func TestLoadConfig_RejectsInvalidOutboxRetention(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadConfig_AttachmentStoreMockIsAllowedInDevelopmentOnly(t *testing.T) {
+	for _, tc := range []struct {
+		name, appEnv, allow string
+		want                bool
+	}{
+		{"unset means production", "", "", false},
+		{"prod", "prod", "", false},
+		{"production", "production", "", false},
+		{"Production padded", " Production ", "", false},
+		{"staging", "staging", "", false},
+		{"dev", "dev", "", true},
+		{"development mixed case", "Development", "", true},
+		{"test", "test", "", true},
+		{"unset with opt-in", "", "true", true},
+		{"production with opt-in", "production", "true", true},
+		{"staging with opt-in", "staging", "true", true},
+		{"production with another value", "production", "yes", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			os.Clearenv()
+			t.Setenv("APP_ENV", tc.appEnv)
+			t.Setenv("PARTY_MANAGEMENT_ATTACHMENT_STORE_ALLOW_MOCK", tc.allow)
+			cfg, err := Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.AttachmentStoreAllowMock != tc.want {
+				t.Errorf("AttachmentStoreAllowMock = %v, want %v", cfg.AttachmentStoreAllowMock, tc.want)
+			}
+		})
+	}
+}
+
+// TestLoadConfig_AttachmentStoreMockDefaultsOffWhenAppEnvIsTrulyUnset leaves APP_ENV and the
+// opt-in variable absent from the environment (not set to an empty string), so it exercises the
+// getEnv("APP_ENV", "") default: an unset APP_ENV must mean production.
+func TestLoadConfig_AttachmentStoreMockDefaultsOffWhenAppEnvIsTrulyUnset(t *testing.T) {
+	os.Clearenv()
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := os.LookupEnv("APP_ENV"); ok {
+		t.Fatal("APP_ENV must be unset for this test")
+	}
+	if _, ok := os.LookupEnv("PARTY_MANAGEMENT_ATTACHMENT_STORE_ALLOW_MOCK"); ok {
+		t.Fatal("PARTY_MANAGEMENT_ATTACHMENT_STORE_ALLOW_MOCK must be unset for this test")
+	}
+	if cfg.AttachmentStoreAllowMock {
+		t.Error("AttachmentStoreAllowMock = true with APP_ENV unset, want false (unset means production)")
+	}
+}
