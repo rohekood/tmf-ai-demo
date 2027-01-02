@@ -116,6 +116,11 @@ func main() {
 // only one) with APP_ENV and APPOINTMENT_WFM_ALLOW_STANDIN, plus the stand-in's
 // APPOINTMENT_STANDIN_SEED_CREW and APPOINTMENT_STANDIN_CLOCK_OFFSET (see readWorkforceConfig).
 func run(ctx context.Context, getEnv func(string) string) error {
+	return runWith(ctx, getEnv, defaultProviders())
+}
+
+// runWith is run over an explicit table of workforce providers.
+func runWith(ctx context.Context, getEnv func(string) string, providers providerTable) error {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
 
 	dbURL := getEnv("DB_URL")
@@ -130,7 +135,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if err != nil {
 		return err
 	}
-	wfm, err := readWorkforceConfig(getEnv)
+	wfm, err := readWorkforceConfig(getEnv, providers)
 	if err != nil {
 		return err
 	}
@@ -183,7 +188,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	// the stand-in runs over the technician tables of the service's own database and is the only
 	// one that lets the technician admin API write the crew (the others answer 501 notSupported).
 	repo := repository.NewRepo(db)
-	wfAdapter, localCrew := workforceAdapters[wfm.provider](repo)
+	wfAdapter, localCrew := providers[wfm.provider](repo)
 	offset := wfm.clockOffset
 	if offset != 0 {
 		slog.Warn("the clock of the stand-in is moved forward: for smoke runs only", "offset", offset.String())

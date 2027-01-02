@@ -230,6 +230,12 @@ func jumpTo(t *testing.T, at time.Time) {
 // its own too, to run on a database a run before it left).
 func startRunWith(t *testing.T, extra map[string]string) (addr string, stopRun func(), done chan error, fake *fakePublisher) {
 	t.Helper()
+	return startRunProviders(t, extra, defaultProviders())
+}
+
+// startRunProviders is startRunWith over an explicit table of workforce providers.
+func startRunProviders(t *testing.T, extra map[string]string, providers providerTable) (addr string, stopRun func(), done chan error, fake *fakePublisher) {
+	t.Helper()
 	fake = useFakePublisher(t)
 	bound := porttest.NewBound()
 	orig := listen
@@ -252,7 +258,7 @@ func startRunWith(t *testing.T, extra map[string]string) (addr string, stopRun f
 	for k, v := range extra {
 		env[k] = v
 	}
-	go func() { done <- run(ctx, envOf(env)) }()
+	go func() { done <- runWith(ctx, envOf(env), providers) }()
 	return "127.0.0.1:" + bound.Wait(t, "http server"), cancel, done, fake
 }
 

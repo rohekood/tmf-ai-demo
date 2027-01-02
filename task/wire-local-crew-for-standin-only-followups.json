@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from wire-local-crew-for-standin-only review",
   "description": "Non-blocking findings from the review of wire-local-crew-for-standin-only (PR https://github.com/rohekood/tmf-ai-demo/pull/1080).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/appointment",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "services/appointment/cmd/server/workforce.go: workforceAdapters is a mutable package-level map that production code never writes and tests mutate (registerProvider); when the first real adapter lands, replace it with an explicit provider table passed into readWorkforceConfig/run (or remove the 'variable so a test can register' seam) so tests do not mutate global state",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "in_review",
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T05:08:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Replaced the mutable package-level workforceAdapters map with providerTable, built fresh by defaultProviders() and passed explicitly to readWorkforceConfig and a new runWith(ctx, getEnv, providers); run(ctx, getEnv) stays as the wrapper main calls. main.go and main_test.go (startRunProviders helper) got the minimal edits needed for this, beyond workforce.go.",
+      "rationale": "The checklist item offers an explicit table passed into readWorkforceConfig/run. Rejected keeping a global with a registration seam (tests mutate global state) and changing run's signature (every existing test calls run(ctx, getEnv))."
     }
   ]
 }

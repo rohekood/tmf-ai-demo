@@ -55,7 +55,7 @@ func TestReadWorkforceConfig(t *testing.T) {
 			workforceConfig{}, "APPOINTMENT_STANDIN_CLOCK_OFFSET is refused with APP_ENV=production"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, err := readWorkforceConfig(envOf(tc.env))
+			got, err := readWorkforceConfig(envOf(tc.env), defaultProviders())
 			if tc.wantErr != "" {
 				require.Error(t, err)
 				assert.Contains(t, err.Error(), tc.wantErr)
@@ -73,12 +73,12 @@ func TestReadWorkforceConfig(t *testing.T) {
 // The erase's time for one cancel is derived from the timeout, so the timeout and a second of
 // transaction must fit in the consumer's message timeout.
 func TestReadWorkforceConfig_TheTimeoutMustFitTheMessageTimeout(t *testing.T) {
-	got, err := readWorkforceConfig(envOf(map[string]string{"APPOINTMENT_WFM_TIMEOUT": "28s"}))
+	got, err := readWorkforceConfig(envOf(map[string]string{"APPOINTMENT_WFM_TIMEOUT": "28s"}), defaultProviders())
 	require.NoError(t, err)
 	assert.Equal(t, 28*time.Second, got.timeout)
 
 	for _, v := range []string{"29s", "30s", "2m"} {
-		_, err = readWorkforceConfig(envOf(map[string]string{"APPOINTMENT_WFM_TIMEOUT": v}))
+		_, err = readWorkforceConfig(envOf(map[string]string{"APPOINTMENT_WFM_TIMEOUT": v}), defaultProviders())
 		require.Error(t, err, v)
 		assert.Contains(t, err.Error(), "message timeout")
 	}
@@ -90,7 +90,7 @@ func TestReadWorkforceConfig_RunningTheStandInInProductionIsLoggedAsAWarning(t *
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
 	defer slog.SetDefault(orig)
 
-	_, err := readWorkforceConfig(envOf(map[string]string{"APP_ENV": "production", "APPOINTMENT_WFM_ALLOW_STANDIN": "true"}))
+	_, err := readWorkforceConfig(envOf(map[string]string{"APP_ENV": "production", "APPOINTMENT_WFM_ALLOW_STANDIN": "true"}), defaultProviders())
 	require.NoError(t, err)
 	var line struct{ Level, Msg string }
 	require.NoError(t, json.Unmarshal(buf.Bytes(), &line))
@@ -98,7 +98,7 @@ func TestReadWorkforceConfig_RunningTheStandInInProductionIsLoggedAsAWarning(t *
 	assert.Contains(t, line.Msg, "stand-in field workforce system in production")
 
 	buf.Reset()
-	_, err = readWorkforceConfig(envOf(nil))
+	_, err = readWorkforceConfig(envOf(nil), defaultProviders())
 	require.NoError(t, err)
 	assert.Empty(t, buf.String(), "no warning outside production")
 }
@@ -256,12 +256,12 @@ func TestRun_FailsWhenTheCrewCannotBeSeeded(t *testing.T) {
 	assert.ErrorContains(t, err, "seed refused")
 }
 
-// registerProvider makes name a provider whose crew is the service's own table but which is not
-// the stand-in (no local crew), as a real WFM adapter's would be; restored when the test ends.
-func registerProvider(t *testing.T, name string) {
-	t.Helper()
-	workforceAdapters[name] = func(repo *repository.Repo) (ports.Workforce, bool) { return standin.New(repo), false }
-	t.Cleanup(func() { delete(workforceAdapters, name) })
+// providersWith is the default table plus name, a provider whose crew is the service's own table
+// but which is not the stand-in (no local crew), as a real WFM adapter's would be.
+func providersWith(name string) providerTable {
+	p := defaultProviders()
+	p[name] = func(repo *repository.Repo) (ports.Workforce, bool) { return standin.New(repo), false }
+	return p
 }
 
 func TestWorkforceOptions_LocalCrewOnlyForTheStandIn(t *testing.T) {
@@ -269,27 +269,26 @@ func TestWorkforceOptions_LocalCrewOnlyForTheStandIn(t *testing.T) {
 	otherOpts := workforceOptions(false, time.Second)
 	assert.Len(t, standInOpts, len(otherOpts)+1, "the stand-in adds WithLocalCrew")
 
-	_, localCrew := workforceAdapters[wfmStandIn](nil)
+	_, localCrew := defaultProviders()[wfmStandIn](nil)
 	assert.True(t, localCrew)
-	registerProvider(t, "acme")
-	_, localCrew = workforceAdapters["acme"](nil)
+	_, localCrew = providersWith("acme")["acme"](nil)
 	assert.False(t, localCrew)
 }
 
 func TestReadWorkforceConfig_ARegisteredProviderIsAcceptedWithoutTheStandInSettings(t *testing.T) {
-	registerProvider(t, "acme")
-	cfg, err := readWorkforceConfig(envOf(map[string]string{"APPOINTMENT_WFM_PROVIDER": "Acme", "APP_ENV": "production"}))
+	providers := providersWith("acme")
+	cfg, err := readWorkforceConfig(envOf(map[string]string{"APPOINTMENT_WFM_PROVIDER": "Acme", "APP_ENV": "production"}), providers)
 	require.NoError(t, err)
 	assert.Equal(t, "acme", cfg.provider)
 
 	for _, env := range []map[string]string{{"APPOINTMENT_STANDIN_SEED_CREW": "true"}, {"APPOINTMENT_STANDIN_CLOCK_OFFSET": "1h"}} {
 		env["APPOINTMENT_WFM_PROVIDER"] = "acme"
-		_, err = readWorkforceConfig(envOf(env))
+		_, err = readWorkforceConfig(envOf(env), providers)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "for the stand-in only")
 	}
 
-	_, err = readWorkforceConfig(envOf(map[string]string{"APPOINTMENT_WFM_PROVIDER": "nope"}))
+	_, err = readWorkforceConfig(envOf(map[string]string{"APPOINTMENT_WFM_PROVIDER": "nope"}), providers)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `the providers are "acme", "standin"`)
 }
@@ -297,8 +296,7 @@ func TestReadWorkforceConfig_ARegisteredProviderIsAcceptedWithoutTheStandInSetti
 // With a provider that is not the stand-in the crew is the workforce system's: the technician
 // admin API reads it but answers 501 notSupported to a write, while the stand-in's writes it.
 func TestRun_TheTechnicianAdminAPIAnswers501WithARealAdapter(t *testing.T) {
-	registerProvider(t, "acme")
-	addr, stop, done, _ := startRunWith(t, map[string]string{"APPOINTMENT_WFM_PROVIDER": "acme"})
+	addr, stop, done, _ := startRunProviders(t, map[string]string{"APPOINTMENT_WFM_PROVIDER": "acme"}, providersWith("acme"))
 	base := "http://" + addr + "/tmf-api/workOrderManagement/v4/technician"
 	hdr := map[string]string{"Content-Type": "application/json"}
 	tech := `{"id":"TECH-9","name":"Nine","shift":[],"coverageArea":["*"]}`
