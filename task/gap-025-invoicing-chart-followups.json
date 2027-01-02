@@ -30,5 +30,11 @@
       "rationale": "Default stays off and `to` still merges in, so existing releases render unchanged. Rejected pinning by default: the chart cannot know the rating release name or that rating is deployed in the same release outside the umbrella. Rejected deriving ports from ratingUrl: a URL without a port (default 80/443) would silently widen or break the rule; a cross-check fails loudly instead. Chart bump billing-invoicing 0.5.0 to 0.6.0 (new value, minor), umbrella 0.57.0 to 0.63.0 (next free version; open PRs claim 0.57.1 to 0.62.0), Chart.lock refreshed from a temp copy. Item 2: the umbrella negative tests now capture stderr and assert the refusal names the setting; doing so exposed that the 'without env.ratingUrl' test was vacuous (it failed on the missing rating.tokenUrl guard first), so its arguments now supply everything else."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-invoicing-chart-followups",
+    "pr_number": 1279,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1279",
+    "pushed_at": "2027-01-02T00:51:47Z"
+  }
 }
