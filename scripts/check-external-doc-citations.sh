@@ -13,7 +13,14 @@
 # guard still pass, so a source-file name followed by ':' or '#L' and a digit that the extractor did
 # not take is an error. And a range can drift onto a neighbouring function with both ends still code,
 # so when a citation is written as `Identifier` (`file:N-M`), the identifier (the last part of
-# `pkg.Name`) must occur in the cited lines.
+# `pkg.Name`) must occur in the cited lines. A citation written as `Name`, path:line (the symbol, a
+# comma, then the path) must hold that symbol on its first line: the line-only check cannot see a line
+# that moved onto different code. The doc is joined into one line first, so a citation wrapped across
+# a line break is still read as one.
+#
+# Backticks inside single quotes are literal on purpose: the citations and the grep pattern match
+# Markdown code spans.
+# shellcheck disable=SC2016
 #
 # Usage: check-external-doc-citations.sh [--self-test | --files] [docs-dir] [repo-root]
 #   --files  print the repository files the docs cite (one per line, sorted) and check nothing; the CI
@@ -43,19 +50,29 @@ if [ "${1:-}" = "--self-test" ]; then
   expect blank-end fail pkg/a.go:1-2
   expect lone-brace fail pkg/a.go:5
   expect reversed fail pkg/a.go:4-3
-  # shellcheck disable=SC2016 # literal backticks in the fixture
   expect symbol-in-range pass '`F` (`pkg/a.go:3-5`)'
-  # shellcheck disable=SC2016 # literal backticks in the fixture
   expect symbol-qualified pass '`a.F` (`pkg/a.go:3-5`)'
-  # shellcheck disable=SC2016 # literal backticks in the fixture
   expect symbol-outside-range fail '`G` (`pkg/a.go:3-5`)'
-  # shellcheck disable=SC2016 # literal backticks in the fixture
   expect symbol-not-identifier pass '`look up: ...` (`pkg/a.go:3-5`)'
   expect anchor-style fail pkg/a.go#L3
   expect unparsed-extension fail pkg/a.json:3
   expect unparsed-alongside-parsed fail 'pkg/a.go:3 and pkg/b.json:4'
   expect plain-port-not-a-citation pass 'pkg/a.go:3 and host.example:8080'
-  # shellcheck disable=SC2016 # literal backticks in the fixture
+  expect symbol-match pass '`F`, pkg/a.go:3'
+  expect symbol-match-backticked pass '(`F`, `pkg/a.go:3`)'
+  expect symbol-drifted fail '`G`, pkg/a.go:3'
+  expect symbol-partial-word fail '`unc`, pkg/a.go:3'
+  expect symbol-partial-word-end fail '`fun`, pkg/a.go:3'
+  # A citation wrapped across a line break must still be read as one (the doc is joined first).
+  wrapped() {
+    printf '%s\n' "See" "$3" "$4" >"$tmp/docs/x.md"
+    if "$0" "$tmp/docs" "$tmp/repo" >/dev/null 2>&1; then got=pass; else got=fail; fi
+    if [ "$got" != "$2" ]; then echo "self-test $1: want $2, got $got"; fails=$((fails + 1)); fi
+  }
+  wrapped wrapped-symbol-match pass '`F`,' 'pkg/a.go:3'
+  wrapped wrapped-symbol-drifted fail '`G`,' 'pkg/a.go:3'
+  wrapped wrapped-symbol-in-range pass '`F`' '(`pkg/a.go:3-5`)'
+  wrapped wrapped-symbol-outside-range fail '`G`' '(`pkg/a.go:3-5`)'
   printf 'See `pkg/a.go:3` and `pkg/gone.go:1`.\n' >"$tmp/docs/x.md"
   if [ "$("$0" --files "$tmp/docs" "$tmp/repo")" != "pkg/a.go" ]; then
     echo "self-test files: want only pkg/a.go"; fails=$((fails + 1))
@@ -86,10 +103,14 @@ for doc in "$docs"/*.md; do
     [ "$mode" = files ] || { echo "$doc: $odd: a citation shape the guard does not parse (use file:N or file:N-M)"; bad=$((bad + 1)); }
   done < <(grep -oE "$anyshape" "$doc" | grep -vE "^[A-Za-z0-9_./-]+\.($parsed):[0-9]+\$" || true)
   while IFS= read -r match; do
-    # match is `Identifier` (`file:N-M` or just file:N-M; the identifier, if any, must be in the range.
+    # match is `Identifier` (`file:N-M` (the identifier, if any, must be in the range), `Name`, file:N
+    # (the symbol must be on line N) or just file:N-M.
     cite="${match##*\`}"
+    cite="${cite#, }"
     ident=""
+    sym=""
     case "$match" in
+      \`*\`,\ *) sym="${match#\`}"; sym="${sym%%\`*}" ;;
       \`*) ident="${match#\`}"; ident="${ident%%\`*}" ;;
     esac
     total=$((total + 1))
@@ -120,6 +141,9 @@ for doc in "$docs"/*.md; do
     if [ -z "${line//[[:space:]\{\}\(\)\[\],;]/}" ]; then
       echo "$doc: $cite: line $start of $file is blank or only a brace: '$line'"; bad=$((bad + 1))
     fi
+    if [ -n "$sym" ] && ! grep -qE "(^|[^A-Za-z0-9_])${sym}([^A-Za-z0-9_]|\$)" <<<"$line"; then
+      echo "$doc: $cite: line $start of $file does not hold symbol $sym: '$line'"; bad=$((bad + 1))
+    fi
     line="$(sed -n "${end}p" "$file")"
     if [ "$end" != "$start" ] && [ -z "${line//[[:space:]]/}" ]; then
       echo "$doc: $cite: last line $end of $file is blank"; bad=$((bad + 1))
@@ -128,7 +152,7 @@ for doc in "$docs"/*.md; do
     if [[ "$ident" =~ ^[A-Za-z_][A-Za-z0-9_.]*$ ]] && ! grep -qwF -- "${ident##*.}" <<<"$span"; then
       echo "$doc: $cite: '$ident' does not occur in the cited lines of $file"; bad=$((bad + 1))
     fi
-  done < <(grep -oE "(\`[^\`]+\` ?\(\`)?[A-Za-z0-9_./-]+\.($parsed):[0-9]+(-[0-9]+)?" "$doc")
+  done < <(tr '\n' ' ' <"$doc" | grep -oE "(\`[A-Za-z0-9_]+\`, \`?|\`[^\`]+\` ?\(\`)?[A-Za-z0-9_./-]+\.($parsed):[0-9]+(-[0-9]+)?")
 done
 
 if [ "$mode" = files ]; then exit 0; fi

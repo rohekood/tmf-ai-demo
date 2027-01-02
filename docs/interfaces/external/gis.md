@@ -53,7 +53,7 @@ normalized (surrounding whitespace trimmed by `Normalize`, `services/geo-address
 | street | string | yes | 1-200 characters (`maxFieldLen`, `services/geo-address/internal/core/domain/address.go:16`) |
 | number | string | no | at most 200 characters; free text such as `12`, `12a`, `12-14`; empty when the caller gave none |
 | city | string | yes | 1-200 characters |
-| zip | string | no | 3-10 characters, letters, digits, space, hyphen (`zipPattern`, `services/geo-address/internal/core/domain/address.go:20`) |
+| zip | string | no | 3-10 characters, letters, digits, space, hyphen (`zipPattern`, `services/geo-address/internal/core/domain/address.go:21`) |
 | country | string | no | at most 200 characters; free text as supplied, not an ISO 3166 code |
 
 The stand-in decides on city, street and number only. A provider may use every field, and must

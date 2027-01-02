@@ -238,8 +238,8 @@ error stores nothing (`services/account-payment/internal/usecase/usecase.go:213`
 
 Decline reasons are the provider's codes, short and free of personal data; they are stored and
 sent to the saga and the shop, so the adapter should map a provider's detailed code to a small
-stable set. The mock's two (`AmountAboveThreshold`, `PaymentMethodDeclined`,
-`services/account-payment/internal/core/domain/saga.go:32`) are examples, not the list. A refusal must never be
+stable set. The mock's two (`AmountAboveThreshold`,
+`services/account-payment/internal/core/domain/saga.go:32`; `PaymentMethodDeclined`, `services/account-payment/internal/core/domain/saga.go:33`) are examples, not the list. A refusal must never be
 turned into an error and an outage never into a refusal: declining a customer for the provider's
 outage loses a sale, and approving on a timeout captures nothing.
 

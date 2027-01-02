@@ -35,7 +35,7 @@ known to either source is a debt): a bureau that says clean never improves what 
 knows, and the other way round.
 
 The bureau is asked **only for a request that will be scored**. `Scored`
-(`services/credit-check/internal/core/domain/credit.go:247`) refuses an invalid request or a
+(`services/credit-check/internal/core/domain/credit.go:267`) refuses an invalid request or a
 currency without limits first, and tells an exempt customer (approved without scoring) from a
 scored one, so a refused or exempt customer costs no bureau call (a call is billed and some
 bureaus record it on the subject's file) and an exempt customer cannot be touched by a bureau
@@ -44,7 +44,7 @@ policy, whoever asks).
 
 Limits are per currency: the three amount thresholds of the rules are configured per ISO 4217 code
 and there is no exchange rate (`NormalizeCurrency`,
-`services/credit-check/internal/core/domain/credit.go:267`; the policy is in
+`services/credit-check/internal/core/domain/credit.go:288`; the policy is in
 `services/credit-check/docs/ARCHITECTURE.md` section 4, "Currency policy"). That is why the bureau
 is asked for arrears in the request's currency (section 2.1).
 
@@ -141,7 +141,7 @@ about 3 days with the reason "review expired". **That reminder and expiry are no
 are the open task `gap-025-credit-referral-review-sla`. Until it lands, a held order waits for an
 operator, and the operator notification is the log record
 `Credit referral: order held, operator review needed`
-(`OperatorReviewLogMessage`, `services/pocv/internal/core/domain/credit.go:115`), whose reasons list
+(`OperatorReviewLogMessage`, `services/pocv/internal/core/domain/credit.go:112`), whose reasons list
 `BUREAU_UNAVAILABLE`.
 
 What every caller of Credit Check does with the outcome (all three already handle `referred` and
