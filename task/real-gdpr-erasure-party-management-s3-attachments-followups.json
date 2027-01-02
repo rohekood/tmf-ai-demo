@@ -22,7 +22,15 @@
     },
     {
       "step": "TestLoadConfig_AttachmentStoreMockIsAllowedInDevelopmentOnly sets APP_ENV to the empty string but never leaves it truly unset, so changing the default in config.go getEnv(\"APP_ENV\", \"\") to \"dev\" (the round-1 bug) still passes all tests. Add a case that calls os.Unsetenv(\"APP_ENV\") and expects AttachmentStoreAllowMock false.",
-      "done": false
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T08:12:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Ticked the 'APP_ENV never truly unset' item: it was done in round 2 of the parent task (PR 1363) as TestLoadConfig_AttachmentStoreMockDefaultsOffWhenAppEnvIsTrulyUnset, with a mutation check (default changed to dev fails the test).",
+      "rationale": "pr-decision made it blocking for PR 1363 instead of a follow-up. The item is kept, not deleted."
     }
   ]
 }

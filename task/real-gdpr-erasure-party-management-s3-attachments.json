@@ -68,6 +68,12 @@
       "recorded_by": "task-worker",
       "decision": "Migration renumbered from 000034 to 000022 (main's latest is 000021); supersedes decision 4. Open PR 1173 (000022-000033) must renumber its migrations if it merges second (MIGRATIONS.md s.2); that PR is not touched here.",
       "rationale": "Reviewer round 1 / owner rule: no gap for another open PR. Rejected: keeping 000034, which leaves a gap and was only defensible by the 'gaps are fine' reading."
+    },
+    {
+      "timestamp": "2027-01-02T08:12:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Round 2: added TestLoadConfig_AttachmentStoreMockDefaultsOffWhenAppEnvIsTrulyUnset, which calls os.Clearenv, never sets APP_ENV or PARTY_MANAGEMENT_ATTACHMENT_STORE_ALLOW_MOCK, asserts via os.LookupEnv that both are absent, and expects AttachmentStoreAllowMock == false. Mutation proof: changing the default in config.go to getEnv(\"APP_ENV\", \"dev\") made the new test FAIL (AttachmentStoreAllowMock = true with APP_ENV unset, want false); reverted and it passes.",
+      "rationale": "getEnv uses os.LookupEnv, so an empty-but-set APP_ENV differs from an unset one and the table test never reached the default; the deployed cluster has APP_ENV unset. Rejected: t.Setenv then os.Unsetenv (the existing tests already use os.Clearenv, and the new test asserts absence explicitly, which is simpler)."
     }
   ],
   "git": {
@@ -87,5 +93,5 @@
     ],
     "notes": "Round 2. Store selection: AttachmentStoreAllowMock = erasure.IsDevEnvironment(APP_ENV) || ALLOW_MOCK==true; table test covers empty, prod, production, Production, staging, dev, development, test and opt-ins. Migration renamed to 000022 (main latest 000021, no gap), no stale 000034 in code/docs (only in superseded decision 4 history), round-trip test passes. Coverage gate services/party-management 100.0% (local), golangci-lint 0 issues, citations ok (253), board validator clean. Mutation: changing the APP_ENV default to dev did NOT fail any config test (test sets empty string, never unsets); tracked as follow-up. Other follow-ups (hung store, 72h alert wording, gitops ALLOW_MOCK) still present. GitHub CI was still pending at review time. pr-decision override: the missing unset-APP_ENV guard is blocking, not a follow-up: it is the regression guard for the fix the round-1 review demanded, and the mutation survives. Fix it in this PR; drop the matching item from the followups task."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
