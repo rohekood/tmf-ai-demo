@@ -79,11 +79,44 @@
       "rationale": "The chart change needs the umbrella bump and Chart.lock refresh and the Secret goes through SOPS in enercon-gitops (owner merges); both are useless until the provider is chosen. The compose stack could not be brought up on this loaded host, and the claim is not made that it was smoked. Three follow-up tasks carry them: gap-025-customer-engagement-smtp-chart, raise-gitops-customer-engagement-smtp, gap-025-customer-engagement-smtp-compose-smoke."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-025-customer-engagement-real-channel",
     "pr_number": 1275,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1275",
     "pushed_at": "2027-01-02T00:35:50Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T00:53:02Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1275",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Board: the compose-smoke hand-off is not in the required form. The original item 'Failing tests first, 100% coverage of touched files; compose smoke; service docs and docs/ANALYSIS.md row updated; harness:run-checks passes' was rewritten (compose smoke cut out) instead of kept verbatim, the MOVED entry carries a paraphrase ('compose smoke (original text: ...)') rather than 'MOVED to <id>: <original verbatim>', it is ticked although its deliverable is not in the change, and the target gap-025-customer-engagement-smtp-compose-smoke does not carry the original text. Restore the original item verbatim, add 'MOVED to gap-025-customer-engagement-smtp-compose-smoke: <original item verbatim>' unticked, and put the verbatim text in the target.",
+        "file": "task/gap-025-customer-engagement-real-channel.json",
+        "line": 0
+      },
+      {
+        "summary": "Board: the second MOVED entry ('MOVED to ...smtp-chart ... and raise-gitops...: ... not part of the original checklist') moves nothing from the original checklist and is ticked without a deliverable. A task may not add a ticked item for work it did not do; remove it (the hand-off is already in the decisions entry and the follow-up tasks). Also the original item 1 text 'Decide channel and provider; record the decision' was extended with a parenthetical: keep the original text and record the detail in the decision.",
+        "file": "task/gap-025-customer-engagement-real-channel.json",
+        "line": 0
+      },
+      {
+        "summary": "Unverified external claim in the no-consent decision: 'consent in TM Forum's model belongs to Party Privacy (TMF632 partyPrivacyProfile)'. The repo uses TMF644 for Policy Management, and the TM Forum privacy API is, as far as the reviewer knows, not TMF632; check the source and append a corrective decision (decisions are append-only) citing the right API, or drop the claim.",
+        "file": "task/gap-025-customer-engagement-real-channel.json",
+        "line": 0
+      },
+      {
+        "summary": "The no-consent choice is a legal-policy call (lawful basis for mailing a customer: performance of the contract, and the owner's consent-first stance for bill collection) that TMF681 does not settle (it has no consent field, which only shows it is silent). Keep the transactional default, but record it as a question on the task (owner confirms the lawful basis for transactional notices and a future opt-out), not only as a decision.",
+        "file": "task/gap-025-customer-engagement-real-channel.json",
+        "line": 0
+      },
+      {
+        "summary": "Doc contradicts the code: docs/interfaces/external/notification-channel.md section 2.2 says a customer with no usable address is 'a definite failure (see section 4), not a retry', but section 4's table, services/customer-engagement/docs/ARCHITECTURE.md section 3.1 and the code (no typed fail-at-once) retry it up to MaxSendAttempts and then mark it failed. Correct section 2.2.",
+        "file": "docs/interfaces/external/notification-channel.md",
+        "line": 59
+      }
+    ],
+    "notes": "Code, security and privacy review found no blocking defect: full tests of customer-engagement and customer-management pass with -race, coverage gate 100% for both modules, golangci-lint clean, gofmt clean, external-doc citations ok; mutations (STARTTLS requirement dropped, claim skipped before send) were caught by the tests. Blocking items are the board hand-off form, an unverified TMF citation, the missing owner question and one doc contradiction. Non-blocking findings are in gap-025-customer-engagement-real-channel-followups."
   }
 }
