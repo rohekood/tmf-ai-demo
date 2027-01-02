@@ -16,13 +16,13 @@ dependencies:
   version: 0.11.0
 - name: billing-invoicing
   repository: file://../billing-invoicing
-  version: 0.5.0
+  version: 0.6.0
 - name: credit-check
   repository: file://../credit-check
   version: 0.5.0
 - name: customer-engagement
   repository: file://../customer-engagement
-  version: 0.1.1
+  version: 0.2.0
 - name: customer-management
   repository: file://../customer-management
   version: 0.5.0
@@ -94,6 +94,6 @@ dependencies:
   version: 0.1.1
 - name: shopping-cart
   repository: file://../shopping-cart
-  version: 0.7.0
-digest: sha256:432d76c0881c979cbc101f82a40fbada8535c8f33d3962b98f766b78a2feb6ad
-generated: "2027-01-02T07:44:15.614486808Z"
+  version: 0.7.1
+digest: sha256:6f36f09ab5a39297a337edf89f0fe8ab3f8a33f6a02225249d887897eade24ca
+generated: "2027-01-02T08:55:51.930278899Z"

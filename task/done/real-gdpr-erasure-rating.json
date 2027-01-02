@@ -131,6 +131,12 @@
       "recorded_by": "orchestrator",
       "decision": "Rebased on main (tmf-platform umbrella 0.80.0 after #1258, service-ordering chart 0.1.1). Umbrella moves from 0.77.0 to 0.85.0 (0.81.0 to 0.84.0 go to the other open chart PRs rebased in the same pass). Rating chart moves from 0.3.0 to 0.5.0: #1299 (gap-025-pricing-usage-price-api-followups) sets rating to 0.4.0, and main's rating chart is still 0.2.0, so 0.5.0 keeps the rating version rising whichever of the two merges second. The open split task raise-gitops-rating-erasure-items now names rating chart 0.5.0. Main bumped no other sub-chart this PR touches. No migration renumbering: main's rating migrations still end at 000004, so 000005_erased_customers and 000006_audit_redact stay free. Chart.lock refreshed with the docs/KUBERNETES.md section 6 temp-copy recipe; scripts/check-helm-charts.sh and the default umbrella helm template render pass. The coverage gate was not re-run: the rebase resolved only umbrella Chart.yaml/Chart.lock conflicts and main changed no file in services/rating.",
       "rationale": "Main's umbrella moved to 0.80.0, so this PR takes the next free umbrella version; the rating chart must stay above #1299's 0.4.0 so neither PR takes it backwards."
+    },
+    {
+      "timestamp": "2027-01-02T09:00:38Z",
+      "recorded_by": "orchestrator",
+      "decision": "Rebased on main (umbrella 0.84.0 after #1248, plus #1366/#1370/#1375); umbrella now 0.85.0, rating sub-chart stays 0.5.0, migrations stay 000005/000006.",
+      "rationale": "Main's umbrella moved to 0.84.0; umbrella Chart.yaml/Chart.lock taken from main with only this PR's version bump, lock refreshed with the docs/KUBERNETES.md section 6 temp-copy recipe. Main's latest rating migration is still 000004, so no renumbering. One Go conflict, in services/rating/cmd/server/main.go run(): kept main's orderSource/WithOrders wiring (manual order rating, #1370) and this PR's NewRepo(WithErasureKeys) and NewEraser; the manual order-rating path stores through CreateCharges, which already checks the erasure ledger inside the transaction. Checks: rating coverage gate 100%, golangci-lint 0 issues, check-helm-charts.sh OK, default umbrella helm template render OK."
     }
   ],
   "git": {
