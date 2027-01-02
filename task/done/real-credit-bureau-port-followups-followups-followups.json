@@ -47,5 +47,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "TMF622 held vs inProgress confirmed and matches docs/design/04_order_capture_saga.md s.7 (held -> inProgress on review); decision recorded. UI has no i18n layer (hardcoded strings like other pages). Smoke wait is a real Playwright waitFor on the third radio. Mutation (held=false) fails the HELD unit test. coverage-gate ui 100%, eslint clean, smoke checkout|held|review passed and held screenshot shows 'Order Under Review' with no step tracker. No non-blocking findings. CodeQL jobs still pending at review time; change is UI-only."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T05:27:52Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff (OrderStatusPage held heading/no tracker, test, smoke wait + moved comments). Re-ran OrderStatusPage tests (49 pass) and UI lint (clean). Own mutation: held forced false -> held-order test failed; reverted. TMF622 held-vs-inProgress decision recorded on the task; board validator passes."
   }
 }
