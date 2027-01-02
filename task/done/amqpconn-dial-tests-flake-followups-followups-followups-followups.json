@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from amqpconn-dial-tests-flake-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #1156 (task amqpconn-dial-tests-flake-followups-followups-followups).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/qualification",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T21:39:00Z",
@@ -61,21 +60,10 @@
     "pushed_at": "2027-01-01T21:41:00Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T21:40:18Z",
+    "reviewed_at": "2027-01-02T11:29:18Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1229",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Item 3 mixes the two allowed states: it carries the 'MOVED to moved-item-tick-revisit:' prefix but is unticked. Either it is moved (tick it as a hand-off, target carries it unticked) or it is not (drop the prefix, keep it unticked, task stays open).",
-        "file": "task/amqpconn-dial-tests-flake-followups-followups-followups-followups.json",
-        "line": 21
-      },
-      {
-        "summary": "The target task moved-item-tick-revisit does not carry the original item text verbatim; it rewrites it into a different step. A MOVED item's target must carry the original text verbatim and unticked.",
-        "file": "task/moved-item-tick-revisit.json",
-        "line": 12
-      }
-    ],
-    "notes": "Board-only PR; CI not awaited per orchestrator. Items 1-2 (corrections appended as new decisions, append-only respected) are fine. Non-blocking: moved-item-tick-revisit overlaps the topic of open task owner-board-moved-item-tick-policy; consider folding it into that task or keeping it only if the verbatim item is carried."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Fresh review. Earlier needs_work findings resolved: item 3 has no MOVED prefix and the moved-item-tick-revisit task is gone (no file on branch). All three items have their deliverable (two superseding/correction decisions appended, append-only respected; item 3 closed by the owner's 2027-01-02 decision recorded as a decision). Board-only diff (one task JSON), no Go code so tests/coverage gate do not apply; validate-task-board clean. No visible surface. CI checks were still pending at review time. No non-blocking findings."
   }
 }
