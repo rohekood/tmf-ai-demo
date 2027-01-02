@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Only decisions were appended on the two closed tasks (checklists, review and earlier decisions byte-identical per git diff origin/main). Facts verified: db-init.sql has only CREATE DATABASE tmf_customer_engagement_db (no CREATE ROLE); definitions.json has 5 order + 1 billing + 2 dead-letter bindings; pkg/rabbitmq consumer.go/publisher.go honour RABBITMQ_PASSIVE_DECLARE=true. customer-engagement 0.1.1 and umbrella 0.57.4 are a correct patch bump (comment-only) and 0.57.4 is claimed by no other open PR; Chart.lock consistent. scripts/check-helm-charts.sh OK. No Go code changed; CI only had CodeQL jobs, pending at review time."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T01:04:06Z",
+    "verdict": "merge",
+    "notes": "Re-ran scripts/check-helm-charts.sh (OK) and the board validator (no violations). git diff origin/main on the two closed tasks shows only one appended decision each. Verified db-init.sql has no role, definitions.json has 5+1+2 bindings, pkg/rabbitmq honours RABBITMQ_PASSIVE_DECLARE. customer-engagement 0.1.1 and umbrella 0.57.4 are patches per docs/KUBERNETES.md s.6; no other open PR claims umbrella 0.57.4; Chart.lock shows 0.1.1. Checklist items met as worded."
   }
 }
