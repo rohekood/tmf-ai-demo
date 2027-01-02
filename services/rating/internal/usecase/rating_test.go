@@ -2,6 +2,7 @@ package usecase_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"strings"
@@ -246,4 +247,78 @@ func TestListCharges(t *testing.T) {
 	assert.Len(t, got, 1)
 	assert.EqualValues(t, 1, total)
 	assert.Equal(t, "c1", repo.listed)
+}
+
+const unrated = `[{"id":"i1","offeringId":"o","quantity":2,"itemPrice":[
+	{"priceType":"recurring","unitPrice":10,"currency":"EUR"}]}]`
+
+var rates = map[string]json.Number{"i1": "0.2"}
+
+func TestRateOrderWithTaxRates_RatesAndAnnouncesTheOrderLikeTheConsumer(t *testing.T) {
+	svc, repo, tm, pub := setupPub()
+	e := order("cust-1", unrated)
+
+	got, err := svc.RateOrderWithTaxRates(context.Background(), e, rates)
+
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.EqualValues(t, 2400, got[0].Gross, "20.00 + 20%")
+	assert.Equal(t, "0.2000", got[0].TaxRate)
+	assert.Equal(t, 1, tm.runs)
+	assert.Equal(t, repo.created[0], pub.charges, "announced like a consumed order")
+	assert.Equal(t, []bool{true}, pub.inTx)
+}
+
+func TestRateOrderWithTaxRates_ARepeatInsertsNothing(t *testing.T) {
+	svc, repo, _, pub := setupPub()
+	repo.skip = map[string]bool{domain.TypeRecurring: true}
+
+	got, err := svc.RateOrderWithTaxRates(context.Background(), order("cust-1", unrated), rates)
+
+	require.NoError(t, err)
+	assert.Empty(t, got)
+	assert.Empty(t, pub.charges)
+}
+
+func TestRateOrderWithTaxRates_NamesTheAccountOnTheCharges(t *testing.T) {
+	repo := &fakeRepo{}
+	pub := &fakePub{repo: repo}
+	svc := usecase.New(repo, &fakeTM{repo: repo}, nil, pub, usecase.WithAccounts(&fakeAccounts{byCustomer: map[string]string{"cust-1": "acc-1"}}))
+
+	got, err := svc.RateOrderWithTaxRates(context.Background(), order("cust-1", unrated), rates)
+
+	require.NoError(t, err)
+	assert.Equal(t, "acc-1", got[0].AccountID)
+	assert.Equal(t, "acc-1", pub.charges[0].AccountID)
+	assert.Empty(t, repo.created[0][0].AccountID, "the repository's slice is not changed")
+}
+
+func TestRateOrderWithTaxRates_Refuses(t *testing.T) {
+	svc, repo, _ := setup()
+	ctx := context.Background()
+
+	_, err := svc.RateOrderWithTaxRates(ctx, domain.OrderEvent{OrderID: "nope", CustomerID: "c", Items: []byte(unrated)}, rates)
+	assert.ErrorIs(t, err, domain.ErrInvalidEvent, "an orderId that is no UUID")
+
+	_, err = svc.RateOrderWithTaxRates(ctx, order("", unrated), rates)
+	assert.ErrorIs(t, err, domain.ErrInvalidRating, "an order without a customer is refused, not skipped")
+
+	_, err = svc.RateOrderWithTaxRates(ctx, order("c", unrated), map[string]json.Number{"zz": "0.2"})
+	assert.ErrorIs(t, err, domain.ErrInvalidRating, "rates that fit no item")
+
+	_, err = svc.RateOrderWithTaxRates(ctx, order("c", `[{"id":"i1","itemPrice":[{"priceType":"recurring","unitPrice":-1}]}]`), rates)
+	assert.ErrorIs(t, err, domain.ErrInvalidEvent, "an order that cannot be rated even with a rate")
+	assert.Empty(t, repo.created)
+}
+
+func TestRateOrderWithTaxRates_FailuresOfTheStoreAndOfAccountsPassThrough(t *testing.T) {
+	svc, repo, _ := setup()
+	repo.insertErr = errors.New("db down")
+	_, err := svc.RateOrderWithTaxRates(context.Background(), order("c", unrated), rates)
+	assert.ErrorIs(t, err, repo.insertErr)
+
+	repo2 := &fakeRepo{}
+	svc = usecase.New(repo2, &fakeTM{repo: repo2}, nil, &fakePub{}, usecase.WithAccounts(&fakeAccounts{err: domain.ErrAccountUnavailable}))
+	_, err = svc.RateOrderWithTaxRates(context.Background(), order("c", unrated), rates)
+	assert.ErrorIs(t, err, domain.ErrAccountUnavailable)
 }

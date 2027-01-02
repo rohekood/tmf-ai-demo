@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-rating-quote-order-tax-rate review",
   "description": "Non-blocking findings from the review of PR #780 (https://github.com/rohekood/tmf-ai-demo/pull/780), parent task gap-025-rating-quote-order-tax-rate.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/quote, services/pocv, services/rating",
   "depends_on": [
@@ -10,9 +10,23 @@
   "checklist": [
     {
       "step": "Decide and build a real path for orders of quotes accepted before the rate existed (they dead-letter in q.rating.dlq and an operator must rate them by hand; replay cannot help): e.g. a Rating operator endpoint/procedure that takes the rate from the catalog tax category, or a one-off quote items backfill via Pricing; record the decision",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T08:04:45Z",
+      "recorded_by": "task-worker",
+      "decision": "Orders of quotes accepted before the VAT rate existed are rated through an operator endpoint in Rating, POST /tmf-api/rating/v1/orderRating (scope order:rate): the body is the dead-lettered evt.order.management.completed payload plus taxRates {itemKey: rate} for the recurring prices. Rating fills only recurring entries that carry no rate, then rates, stores and announces exactly like the consumer (idempotent per order/item/type, audited to the operator). No migration, no new consumer, no change to quote or pocv.",
+      "rationale": "TMF648 QuoteItem prices and TMF622 ProductOrderItem prices carry the tax rate with the price, so the honest place for the rate is the price of the order, and a stored quote is not rewritten after the customer accepted it: rejected a one-off quote items backfill via Pricing. VAT is due at the rate in force when the supply is billed, so the catalog tax category read at rating time is a valid source; the owner rule is never to default to 0%, so the operator supplies the rate explicitly and a rate is never overridden when an entry carries one. Rejected: Rating asking Pricing by offering (Pricing has no such endpoint; adding one touches services/pricing, recorded as follow-up gap-025-rating-order-tax-rate-from-pricing); a DLQ-side auto-fix (the order carries no rate, replay cannot help)."
+    },
+    {
+      "timestamp": "2027-01-02T08:04:45Z",
+      "recorded_by": "task-worker",
+      "decision": "The order:rate scope is enforced in Rating only; granting it to operators in the token issuer is configuration outside this task (same as usage:write). The endpoint answers 403 to every token until then, so nothing changes for existing callers.",
+      "rationale": "scripts/, pkg/ and charts are out of scope for this task; the endpoint is additive and off for everyone without the scope."
+    }
+  ],
+  "stage": "implementing"
 }

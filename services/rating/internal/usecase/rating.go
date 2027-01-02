@@ -3,8 +3,11 @@ package usecase
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -79,36 +82,68 @@ func (s *Service) RateOrder(ctx context.Context, e domain.OrderEvent) error {
 		slog.WarnContext(ctx, "order completed event without a customerId: nothing rated", "orderId", e.OrderID)
 		return nil
 	}
+	_, err := s.rateOrder(ctx, e)
+	return err
+}
+
+// RateOrderWithTaxRates rates an order whose recurring entries carry no VAT rate, with the rates
+// the operator named (domain.WithTaxRates). The order is the dead-lettered event's payload. It
+// stores and announces exactly as RateOrder does, so it is idempotent too: the same request twice
+// inserts nothing the second time, and an order the consumer rated meanwhile is not charged twice.
+// A body that is not an order is domain.ErrInvalidEvent.
+func (s *Service) RateOrderWithTaxRates(ctx context.Context, e domain.OrderEvent, rates map[string]json.Number) ([]domain.Charge, error) {
+	if err := e.Validate(); err != nil {
+		return nil, err
+	}
+	if e.CustomerID == "" {
+		return nil, fmt.Errorf("%w: the order has no customerId", domain.ErrInvalidRating)
+	}
+	items, err := domain.WithTaxRates(e.Items, rates)
+	if err != nil {
+		return nil, err
+	}
+	e.Items = items
+	inserted, err := s.rateOrder(ctx, e)
+	if err == nil {
+		slog.InfoContext(ctx, "order rated by hand with operator tax rates", "orderId", e.OrderID, "created", len(inserted))
+	}
+	return inserted, err
+}
+
+// rateOrder rates the order (one with a customer) and returns the charges it inserted.
+func (s *Service) rateOrder(ctx context.Context, e domain.OrderEvent) ([]domain.Charge, error) {
 	charges, err := domain.Rate(e, s.now())
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if len(charges) == 0 {
 		slog.InfoContext(ctx, "order has nothing to charge", "orderId", e.OrderID)
-		return nil
+		return nil, nil
 	}
 	accountID, err := s.accountFor(ctx, e.CustomerID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var inserted []domain.Charge
 	if err := s.tm.Run(ctx, func(ctx context.Context) (err error) {
 		if inserted, err = s.repo.CreateCharges(ctx, charges); err != nil {
 			return err
 		}
-		for _, c := range inserted {
-			c.AccountID = accountID
-			if err := s.pub.PublishChargeCreated(ctx, c); err != nil {
+		// A copy: the repository's slice is not ours to change.
+		inserted = slices.Clone(inserted)
+		for i := range inserted {
+			inserted[i].AccountID = accountID
+			if err := s.pub.PublishChargeCreated(ctx, inserted[i]); err != nil {
 				return err
 			}
 		}
 		return nil
 	}); err != nil {
-		return err
+		return nil, err
 	}
 	slog.InfoContext(ctx, "order rated", "orderId", e.OrderID, "customerId", e.CustomerID,
 		"charges", len(charges), "created", len(inserted))
-	return nil
+	return inserted, nil
 }
 
 func (s *Service) GetCharge(ctx context.Context, id string) (domain.Charge, error) {

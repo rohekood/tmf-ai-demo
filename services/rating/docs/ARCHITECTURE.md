@@ -144,8 +144,8 @@ row; the order consumer's writes keep their own audit user (`system.rating`), th
      fixed and deployed, such as a free item without `taxRate`, which is rated since this change). **Not fixable
      by replay:** the order carries no VAT rate (quote-started orders priced before the quote kept the rate,
      pre-migration carts, section 6) or is malformed: the event stays invalid and is dead-lettered again.
-     There is no tool to rate such an order by hand yet; record the order id, tell the Pricing/cart owner,
-     and only then purge the message.
+     Rate it with the operator endpoint (section 6, "Orders without a VAT rate"): copy the message body, add
+     `taxRates`, post it, and only then purge the message. Malformed orders stay dead-lettered.
   3. Replay goes **through the default exchange to the consumer's own queue** (routing key `q.rating`), never
      through `ex.domain.order`, which would fan the event out to every other consumer of
      `evt.order.management.completed` a second time. Use the shovel ("Move messages" in the management UI, or
@@ -187,7 +187,29 @@ row; the order consumer's writes keep their own audit user (`system.rating`), th
   one-time fee entry always had its own `taxRate`. A quote created from a cart priced before that rate
   existed, or accepted before the quote carried it, has an unknown rate: its order still omits `taxRate`
   and is dead-lettered. VAT comes from the catalog's tax category and is never defaulted to 0%, and a
-  replay cannot fix it (the order carries no rate): an operator has to rate that order by hand.
+  replay cannot fix it (the order carries no rate): an operator rates that order through
+  `POST /tmf-api/rating/v1/orderRating` (next item).
+* **Orders without a VAT rate: the operator endpoint (`gap-025-rating-quote-order-tax-rate-followups`).**
+  `POST /tmf-api/rating/v1/orderRating`, scope `order:rate` (an operator's; no customer token carries it, `403`
+  otherwise). The body is the payload of the dead-lettered `evt.order.management.completed` (`orderId`,
+  `customerId`, `items`; other fields are ignored) plus `taxRates`, an object from item key (the item's `id`, or
+  `#<position>` for an item without one) to the rate, a fraction from 0 to 1, for that item's **recurring** price.
+  Rating fills the entry and rates the order exactly as the consumer does (same charges, same
+  `evt.billing.charge.created` through the outbox, same account lookup), attributed in the audit trail to the
+  operator's token subject. `201` with the charges it stored; `200` with `[]` when the order is rated already (it
+  is idempotent per order, item and type, so repeating the call or racing the consumer charges nothing twice);
+  `400` for rates that do not fit (an item key that matches no item, an item without a recurring price, a rate
+  outside 0 to 1, a recurring entry that carries a rate already, no `customerId`: the rate of an order is never
+  overridden); `422` when the order still cannot be rated.
+  Decision: the rate is the **operator's reading of the catalog tax category of the offering** (Pricing's rate
+  table), supplied explicitly; Rating never guesses it and never defaults to 0%. Rejected: a one-off backfill of
+  the quote items (the price the customer accepted is not re-derived afterwards: TMF648 quote and TMF622 order
+  item prices carry `taxRate` with the price, and a stored quote is not rewritten); a Pricing lookup by offering
+  (Pricing has no such endpoint, and VAT is due at the rate in force when the supply is billed, so a current catalog
+  reading by the operator is as right as one Pricing would give). Follow-up
+  `gap-025-rating-order-tax-rate-from-pricing` makes Rating ask Pricing for the offering's rate so the operator need
+  not supply it. The `order:rate` scope is granted to operators in the token issuer (Auth0, like `usage:write`);
+  no migration and no new consumer.
 * **Carts priced before** the cart migration 000006 have an unknown (NULL) rate on their items
   until repriced (any cart change reprices): the cart omits `taxRate` from their recurring entry
   (a real 0% rate is emitted as 0 and rated), so an order of such a cart is dead-lettered rather

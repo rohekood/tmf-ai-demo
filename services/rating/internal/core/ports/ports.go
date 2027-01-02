@@ -3,6 +3,7 @@ package ports
 
 import (
 	"context"
+	"encoding/json"
 
 	"tmf/services/rating/internal/core/domain"
 )
@@ -65,6 +66,12 @@ type TransactionManager interface {
 type Rating interface {
 	// RateOrder rates a completed order into charge records, once per order item and charge type.
 	RateOrder(ctx context.Context, e domain.OrderEvent) error
+	// RateOrderWithTaxRates rates an order that carries no VAT rate (its recurring entries lack
+	// taxRate) with the rates an operator read off the catalog, keyed by item key (domain.WithTaxRates),
+	// and returns the charges it inserted: none for an order that is rated already. Like RateOrder it
+	// is idempotent per (order, item, type). An order without a customer is refused
+	// (domain.ErrInvalidRating), not skipped.
+	RateOrderWithTaxRates(ctx context.Context, e domain.OrderEvent, rates map[string]json.Number) ([]domain.Charge, error)
 	GetCharge(ctx context.Context, id string) (domain.Charge, error)
 	ListCharges(ctx context.Context, customerID string, offset, limit int) ([]domain.Charge, int64, error)
 	// RateUsage rates one usage record into a usage charge, once per usage id.
