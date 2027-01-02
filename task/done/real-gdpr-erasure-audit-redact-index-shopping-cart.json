@@ -41,5 +41,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Files equal the kit rendering for the 000010 config (five indexes: cart_id and customer_id on original/new data, user_name); 000017 down equals 000010 up byte for byte. No lock_timeout prefix on 000017 is correct: MIGRATIONS.md s.3 exempts CREATE OR REPLACE FUNCTION plus GRANT files and single-statement CONCURRENTLY files, and 000010 has none. Mutation of 000013 up made the rendering test fail. Tests, 100% coverage for every package but cmd/server (known flake TestRun_PrunesAbandonedCartsAndTheOldLedger failed in the gate run; no Go code changed), lint, standalone and citations checks pass."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T05:24:09Z",
+    "verdict": "merge",
+    "notes": "Re-ran shopping-cart repository tests (-race -p 1, pass) and golangci-lint (0 issues); mutation of 000016 up (user_name->user_nam) fails the kit-rendering and erase-result tests; structure matches sibling #1309 (agreement); board validator clean. cmd/server TestRun_PrunesAbandonedCartsAndTheOldLedger fails identically on origin/main (7c727ca22) and on this branch: its ledger insert has no retry and races the service's startup migration (main_test.go:1440); pre-existing, not caused by this PR."
   }
 }
