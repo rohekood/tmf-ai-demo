@@ -9,6 +9,10 @@ name: Mock providers CI/CD
 # On pull_request the images are built (so a broken Dockerfile or CMD_PATH fails before merge) but
 # never pushed or released: the template skips the registry login and sets push: false.
 #
+# Permissions: a job-level `permissions` block cannot take an expression, so each mock has two
+# caller jobs: a read-only one for pull_request (nothing is pushed or released there) and a write
+# one for every other event, so a same-repo PR never gets a write-scoped GITHUB_TOKEN.
+#
 # Releases: semantic-release-monorepo only cuts a version when a commit touches the service_path
 # (services/*/cmd/mock-*/). A change to the Dockerfile, go.mod/go.sum or pkg/** runs this workflow
 # but releases nothing; run it with workflow_dispatch on main to force a patch release (see
@@ -48,11 +52,26 @@ name: Mock providers CI/CD
       - '.github/workflows/_service-ci-template.yml'
 
 permissions:
-  contents: write
-  packages: write
+  contents: read
 
 jobs:
+  mock-gis-pr:
+    if: github.event_name == 'pull_request'
+    uses: ./.github/workflows/_service-ci-template.yml
+    permissions:
+      contents: read
+      packages: read
+    with:
+      service_name: mock-gis
+      service_path: services/qualification/cmd/mock-gis
+      dockerfile_path: services/qualification/Dockerfile
+      docker_context_path: .
+      image_name: mock-gis
+      build_args: CMD_PATH=./cmd/mock-gis/main.go
+    secrets: inherit
+
   mock-gis:
+    if: github.event_name != 'pull_request'
     uses: ./.github/workflows/_service-ci-template.yml
     permissions:
       contents: write
@@ -66,7 +85,23 @@ jobs:
       build_args: CMD_PATH=./cmd/mock-gis/main.go
     secrets: inherit
 
+  mock-billing-pr:
+    if: github.event_name == 'pull_request'
+    uses: ./.github/workflows/_service-ci-template.yml
+    permissions:
+      contents: read
+      packages: read
+    with:
+      service_name: mock-billing
+      service_path: services/pocv/cmd/mock-billing
+      dockerfile_path: services/pocv/Dockerfile
+      docker_context_path: .
+      image_name: mock-billing
+      build_args: CMD_PATH=./cmd/mock-billing/main.go
+    secrets: inherit
+
   mock-billing:
+    if: github.event_name != 'pull_request'
     uses: ./.github/workflows/_service-ci-template.yml
     permissions:
       contents: write
