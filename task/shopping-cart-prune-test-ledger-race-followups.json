@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T07:13:29Z",
@@ -21,5 +21,11 @@
       "decision": "Retry the inserts on any error and report the last insert error on timeout, rather than retrying only on SQLSTATE 42P01.",
       "rationale": "Tried 42P01-only first: the test failed at once with SQLSTATE 42703 (column of carts does not exist), because carts is created first and its columns are added by later migrations, so transient errors other than 42P01 are expected during startup. A shared helper now keeps the last error and fails with it after 30s."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/shopping-cart-prune-test-ledger-race-followups",
+    "pr_number": 1352,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1352",
+    "pushed_at": "2027-01-02T07:13:51Z"
+  }
 }
