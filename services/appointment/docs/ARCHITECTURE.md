@@ -369,7 +369,7 @@ port: `/healthz` (liveness), `/readyz` and `/health` (readiness: database ping).
   would lock a technician slot until a timeout and need a compensation step in the saga), and booking automatically from
   `evt.order.management.completed` (the customer would not choose the time, and a taken slot has nobody to ask). Cost: the slot can be taken
   between the search and the booking, the BFF answers 409 and the UI shows the free slots again.
-* **Optional, for every order** (no offering is marked as needing an installation; the catalog holds no such rule): the order is complete
+* **Optional unless the service specification says otherwise** (no offering is marked as needing an installation yet): the order is complete
   without a visit. A held, cancelled or rejected order is offered no slot; one live appointment per order, decided by the database: migration
   000006 adds the partial unique index `appointments_order_live_key` on `order_id` over the appointments that are not cancelled (an empty
   `order_id` is not limited). The loser of two simultaneous bookings gets `domain.ErrOrderAlreadyBooked`: `409` with code `orderAlreadyBooked`
@@ -384,8 +384,9 @@ port: `/healthz` (liveness), `/readyz` and `/health` (readiness: database ping).
 * **Customers reschedule and cancel their own appointment**: the BFF exposes `POST /api/me/orders/{id}/appointment/reschedule` and `.../cancel`.
   It checks the order is the caller's, finds the appointment through the order and calls `PATCH appointment/{id}` as itself, which is why its
   credential now carries `appointment:update:any` (`docs/architecture/API_AUTH.md`).
-* **Not done:** letting the recorded installation gate or advance the service order (see the decision of the followups task: it needs a product
-  rule for which orders require an installation).
+* **The installation gates the service order (`gap-025-installation-gates-service-order`)** for an order that needs a visit: Service Ordering
+  completes such an order only when its activations passed and Order Management recorded the visit (`services/service-ordering/docs/ARCHITECTURE.md`,
+  "Installation gate"). Which orders need one is the service specification's word (`InstallationRequired`); the visit stays optional for every other order.
 * BFF: `/api/me/orders/{id}/appointment[/slots|/reschedule|/cancel]` (`services/self-service/docs`): ownership is checked against the order read from Order
   Management; the city and postcode the customer types go to this service only and are never logged.
 

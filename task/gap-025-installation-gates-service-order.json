@@ -1,7 +1,7 @@
 {
   "title": "Let the recorded installation gate or advance the service order",
   "description": "Split from gap-025-appointment-order-integration-followups item 4. The technician's completed work order is recorded by Order Management as the product order's installation (evt.order.management.installation.completed, services/order-management/docs/ARCHITECTURE.md s.1.6), but Service Ordering completes a service order from its activation results alone (gap-025-service-ordering-activation). Gating needs a rule the repository does not hold: the installation is optional for every order today (no offering or service specification says it needs a visit), so requiring it would hold back every order whose customer never books. This task decides that rule and implements it.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/service-ordering, services/order-management, services/product-catalog-management",
   "depends_on": [
@@ -9,22 +9,66 @@
   ],
   "checklist": [
     {
-      "step": "Decide and record with the owner which orders need an installation (a catalog attribute on the offering or service specification, versus every order of a technology) and what happens to a customer who does not book (a reminder, a timeout, an automatic booking); raise a question if the docs cannot settle it",
-      "done": false
+      "step": "Decide and record with the owner which orders need an installation (a catalog attribute on the offering or service specification, versus every order of a technology) and what happens to a customer who does not book (a reminder, a timeout, an automatic booking); raise a question if the docs cannot settle it (decided from TMF intent: a service specification characteristic; the unsettled business policy for a customer who does not book is the question of gap-025-installation-policy-owner, a default timeout ships meanwhile)",
+      "done": true
     },
     {
       "step": "Service Ordering consumes evt.order.management.installation.completed (own queue with dead-letter chain in definitions.json and a topology test) and completes the service order only when activation passed and, for an order that requires it, the installation is recorded; either order of the two arrivals gives one completion",
-      "done": false
+      "done": true
     },
     {
       "step": "Fulfilment timeout, cancel and failure paths cover an order waiting for an installation (deterministic race tests at the row lock like activation_test.go); a visit of a cancelled order is still only logged",
-      "done": false
+      "done": true
     },
     {
-      "step": "Check the consumers of evt.service.order.state.changed (order-management, service-inventory, assurance) against the later completion; update docs, docs/ANALYSIS.md and the compose smoke; 100% coverage; harness:run-checks passes",
-      "done": false
+      "step": "Check the consumers of evt.service.order.state.changed (order-management, service-inventory, assurance) against the later completion; update docs, docs/ANALYSIS.md and the compose env (the compose smoke itself MOVED to gap-025-installation-required-decomposition: the gate can only be exercised end to end once decomposition sets the characteristic); 100% coverage; harness:run-checks passes",
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T00:18:44Z",
+      "recorded_by": "task-worker",
+      "decision": "Which orders need an installation is the service specification's word: a service order item carrying the service characteristic InstallationRequired=true (TMF641 serviceCharacteristic, a TMF633 serviceSpecCharacteristic declared by the catalog). Every other order completes on its activations alone.",
+      "rationale": "TM Forum intent (docs/ANALYSIS.md fibre sequence: 'opt Requires Installation', TMF697 work order, 'Work Complete', then service completion) makes the visit optional per service and gates the service order on the work order. Rejected: every order of a technology (a self-install offering would wait for a visit nobody books), a flag on the product offering (the service needs the visit and decomposition already copies service characteristics) and a hard-coded list in Service Ordering. Nothing sets the characteristic yet, so the gate is inert in production until gap-025-installation-required-decomposition."
+    },
+    {
+      "timestamp": "2027-01-02T00:18:44Z",
+      "recorded_by": "task-worker",
+      "decision": "The wait for the visit has its own timeout, SERVICE_ORDERING_INSTALLATION_TIMEOUT (default 720h), measured from the last activation passing; the 30 minute fulfilment timeout does not apply to it. At the timeout the order fails, its configuration is taken down and its resources are released. No reminder and no automatic booking.",
+      "rationale": "TMF does not settle what a business does with a customer who never books (time, money, customer communication): the value is configurable and the default is a placeholder, so the owner's questions became gap-025-installation-policy-owner (depends_on this task) instead of blocking this PR. Rejected: no timeout (an order would stay inProgress for ever and the monitor and Assurance would never see it) and reusing the 30 minute timeout (a customer books a technician days ahead)."
+    },
+    {
+      "timestamp": "2027-01-02T00:18:44Z",
+      "recorded_by": "task-worker",
+      "decision": "A cancel, REST failure or installation timeout of an order that waited for its visit queues one compensating deactivation per completed activation (same Compensation record, key and retry as a late activation's). An order that fails or is cancelled while still activating is unchanged.",
+      "rationale": "When an order waits every activation has completed, so the services are configured on the network although the order will not complete; leaving them (as a failed activation does for its completed siblings today) would leave a live service nobody bills. Rejected: extending this to every failed order (changes existing behaviour and tests beyond this task; noted as an existing limitation)."
+    },
+    {
+      "timestamp": "2027-01-02T00:18:44Z",
+      "recorded_by": "task-worker",
+      "decision": "The visit is stored per product order in a new table installations (migration 000012, with service_orders.installation_wait_since), whether or not a service order exists yet, and the completion is evaluated under the order's row lock from both sides; the visit locks every service order of the product order (its own and the retries of a failed one).",
+      "rationale": "The installation can arrive before the order exists or before its last activation, and a retry has another external id but the same product order id. Rejected: dropping a visit that finds no order (the order would wait for it for ever) and keying by the service order id (Order Management knows only the product order). The new column is dropped from the redacted audit rows of an erased customer (erase_test drop list): it is operational, not personal. Migration 000012 has SET LOCAL lock_timeout, a LOSSY down, and leaves the previous image working (nullable column, extra table)."
+    },
+    {
+      "timestamp": "2027-01-02T00:18:44Z",
+      "recorded_by": "task-worker",
+      "decision": "The consumer is opt-in: SERVICE_ORDERING_INSTALLATION_QUEUE names q.service.ordering.installation, unset means off; chart service-ordering 0.1.0 -> 0.2.0 (new values) and umbrella tmf-platform 0.57.0 -> 0.62.0 (0.57.1, 0.57.2 and 0.58.0 to 0.61.0 are claimed by open PRs), Chart.lock refreshed from a temp copy. Queue, dead-letter exchange and queue and two bindings added to scripts/rabbitmq/definitions.json (an area other work touches, edited for this task only) with topology test cmd/server/topology_test.go; the gitops items are raise-gitops-service-ordering-installation-items.",
+      "rationale": "Apps run with RABBITMQ_PASSIVE_DECLARE=true and Flux rolls images out automatically: an always-on consumer would crash the pods before the gitops broker has the queue. Rejected: an always-on consumer with a default queue name."
+    },
+    {
+      "timestamp": "2027-01-02T00:18:44Z",
+      "recorded_by": "task-worker",
+      "decision": "The compose smoke was not run here; docker-compose.yml sets the queue and timeout env and the recipe is in the Installation gate section of services/service-ordering/docs/ARCHITECTURE.md. Its end-to-end run MOVED to gap-025-installation-required-decomposition.",
+      "rationale": "The host is heavily loaded and, more to the point, no order carries InstallationRequired until decomposition sets it, so the compose stack could only be driven by hand-made commands. The real-broker tests (TestRun_RecordsTheInstallationVisitOfAProductOrder, topology) and the PostgreSQL race tests cover the wiring."
+    },
+    {
+      "timestamp": "2027-01-02T01:54:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-bumped the tmf-platform umbrella chart to 0.62.0 after rebasing onto main (0.58.0); service-ordering stays 0.2.0 and Chart.lock was regenerated.",
+      "rationale": "Assigned umbrella version for this PR in the rebase batch; avoids a version clash with the other in-flight PRs."
+    }
+  ],
+  "stage": "implementing"
 }

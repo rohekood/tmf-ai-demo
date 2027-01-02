@@ -53,6 +53,8 @@ type fakeRepo struct {
 	actCreateErr, actFindErr, actListErr, actSaveErr error
 	// actSaveFailAfter, when set, lets that many SaveActivation calls work and fails the later ones.
 	actSaveFailAfter, actSaves int
+	// actListFailAfter, when set, lets that many ListActivations calls work and fails the later ones.
+	actListFailAfter, actLists int
 	// compensations are the compensating deactivation records in creation order; the err fields
 	// make one call fail.
 	compensations                                        []domain.Compensation
@@ -61,6 +63,85 @@ type fakeRepo struct {
 	compLocked int
 	// compStaleIDs, when set, is what ListStaleCompensations returns whatever the records are.
 	compStaleIDs []string
+	// installations are the recorded installation visits by product order; the err fields make one
+	// call fail, and instStaleIDs, when set, is what ListAwaitingInstallationSince returns.
+	installations                                         map[string]domain.Installation
+	instRecordErr, instFoundErr, instLockErr, instMarkErr error
+	instListErr, instAwaitLockErr                         error
+	instStaleIDs                                          []string
+	// instAwaitLockErrID, when set, limits instAwaitLockErr to that order.
+	instAwaitLockErrID string
+}
+
+func (r *fakeRepo) RecordInstallation(_ context.Context, i domain.Installation) (bool, error) {
+	if r.instRecordErr != nil {
+		return false, r.instRecordErr
+	}
+	if _, ok := r.installations[i.OrderID]; ok {
+		return false, nil
+	}
+	if r.installations == nil {
+		r.installations = map[string]domain.Installation{}
+	}
+	r.installations[i.OrderID] = i
+	return true, nil
+}
+
+func (r *fakeRepo) InstallationRecorded(_ context.Context, id string) (bool, error) {
+	_, ok := r.installations[id]
+	return ok, r.instFoundErr
+}
+
+func (r *fakeRepo) LockOrdersOfProduct(_ context.Context, id string) ([]domain.Order, error) {
+	if r.instLockErr != nil {
+		return nil, r.instLockErr
+	}
+	var out []domain.Order
+	for _, o := range r.orders {
+		if o.ProductOrderID() == id {
+			out = append(out, o)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
+}
+
+func (r *fakeRepo) MarkAwaitingInstallation(_ context.Context, id string, at time.Time) error {
+	if r.instMarkErr != nil {
+		return r.instMarkErr
+	}
+	o := r.orders[id]
+	o.AwaitingInstallationSince = &at
+	r.orders[id] = o
+	return nil
+}
+
+func (r *fakeRepo) ListAwaitingInstallationSince(_ context.Context, cutoff time.Time, _ int) ([]string, error) {
+	if r.instListErr != nil {
+		return nil, r.instListErr
+	}
+	if r.instStaleIDs != nil {
+		return r.instStaleIDs, nil
+	}
+	var ids []string
+	for _, o := range r.orders {
+		if o.State == domain.StateInProgress && o.AwaitingInstallationSince != nil && o.AwaitingInstallationSince.Before(cutoff) {
+			ids = append(ids, o.ID)
+		}
+	}
+	sort.Strings(ids)
+	return ids, nil
+}
+
+func (r *fakeRepo) LockAwaitingInstallationSince(_ context.Context, id string, cutoff time.Time) (domain.Order, error) {
+	if r.instAwaitLockErr != nil && (r.instAwaitLockErrID == "" || r.instAwaitLockErrID == id) {
+		return domain.Order{}, r.instAwaitLockErr
+	}
+	o, ok := r.orders[id]
+	if !ok || r.held[id] || o.State != domain.StateInProgress || o.AwaitingInstallationSince == nil || !o.AwaitingInstallationSince.Before(cutoff) {
+		return domain.Order{}, domain.ErrNotFound
+	}
+	return o, nil
 }
 
 func (r *fakeRepo) CreateCompensation(_ context.Context, c domain.Compensation) (bool, error) {
@@ -254,8 +335,11 @@ func (r *fakeRepo) FindActivation(_ context.Context, externalID string) (domain.
 }
 
 func (r *fakeRepo) ListActivations(_ context.Context, serviceOrderID string) ([]domain.Activation, error) {
-	if r.actListErr != nil {
+	if r.actLists++; r.actListErr != nil {
 		return nil, r.actListErr
+	}
+	if r.actListFailAfter > 0 && r.actLists > r.actListFailAfter {
+		return nil, errBoom
 	}
 	var out []domain.Activation
 	for _, a := range r.activations {
@@ -367,8 +451,8 @@ type fakePub struct {
 	// failEvent, when set, is the 1-based number of the only state-changed event that fails with err
 	// (every one fails when it is 0).
 	failEvent int
-	// cmdErr makes the resource commands fail.
-	cmdErr error
+	// cmdErr makes the resource commands fail, deactErr only the deactivations.
+	cmdErr, deactErr error
 	// alerts are the compensation alerts; alertErr makes that publish fail.
 	alerts   []domain.Compensation
 	alertErr error
@@ -409,6 +493,9 @@ func (p *fakePub) PublishActivationCreate(_ context.Context, a domain.Activation
 func (p *fakePub) PublishDeactivationCreate(_ context.Context, a domain.Activation) error {
 	if p.cmdErr != nil {
 		return p.cmdErr
+	}
+	if p.deactErr != nil {
+		return p.deactErr
 	}
 	p.commands = append(p.commands, command{routingKey: domain.CmdServiceDeactivationCreate, activation: a})
 	return nil

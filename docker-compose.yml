@@ -934,6 +934,9 @@ services:
       # (from the activation request) the results of its activations, fails (with a reason) and releases them; the monitor looks every _INTERVAL.
       - SERVICE_ORDERING_FULFILMENT_TIMEOUT=${SERVICE_ORDERING_FULFILMENT_TIMEOUT:-30m}
       - SERVICE_ORDERING_FULFILMENT_INTERVAL=${SERVICE_ORDERING_FULFILMENT_INTERVAL:-30s}
+      # The installation visit of Order Management gates an order whose item says InstallationRequired=true.
+      - SERVICE_ORDERING_INSTALLATION_QUEUE=q.service.ordering.installation
+      - SERVICE_ORDERING_INSTALLATION_TIMEOUT=${SERVICE_ORDERING_INSTALLATION_TIMEOUT:-720h}
       # The erasure consumer (customer.erased, docs/architecture/PERSONAL_DATA.md s.4) needs
       # ERASURE_REF_KEY and the service refuses to start without it unless APP_ENV is dev,
       # development, test or local, so compose defaults to local (a public development key and a

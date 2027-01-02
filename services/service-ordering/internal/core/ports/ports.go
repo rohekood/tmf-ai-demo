@@ -69,6 +69,23 @@ type Repository interface {
 	// ListStaleCompensations returns the external ids of at most limit compensations still
 	// requested whose last send was before cutoff, oldest first (candidates, read without a lock).
 	ListStaleCompensations(ctx context.Context, cutoff time.Time, limit int) ([]string, error)
+	// RecordInstallation stores the completed installation of a product order unless one is stored
+	// (the first visit stands) and reports whether it was inserted.
+	RecordInstallation(ctx context.Context, i domain.Installation) (inserted bool, err error)
+	// InstallationRecorded reports whether the installation of the product order was recorded.
+	InstallationRecorded(ctx context.Context, productOrderID string) (bool, error)
+	// LockOrdersOfProduct locks and returns every service order of the product order (its own and
+	// the retries of a failed one), whatever their state.
+	LockOrdersOfProduct(ctx context.Context, productOrderID string) ([]domain.Order, error)
+	// MarkAwaitingInstallation stores when the order started to wait for its installation.
+	MarkAwaitingInstallation(ctx context.Context, serviceOrderID string, at time.Time) error
+	// ListAwaitingInstallationSince returns the ids of at most limit inProgress orders that have
+	// waited for their installation since before cutoff, oldest first (candidates, no lock).
+	ListAwaitingInstallationSince(ctx context.Context, cutoff time.Time, limit int) ([]string, error)
+	// LockAwaitingInstallationSince returns the order locked until the transaction ends when it is
+	// still inProgress and waiting for its installation since before cutoff, domain.ErrNotFound when
+	// it is not or another transaction holds its lock.
+	LockAwaitingInstallationSince(ctx context.Context, id string, cutoff time.Time) (domain.Order, error)
 }
 
 // TransactionManager runs fn in one database transaction.
@@ -124,6 +141,11 @@ type Ordering interface {
 	// that did not fail, and a product order that was cancelled, are left alone; an order this
 	// service does not know is domain.ErrNotFound.
 	RetryFailedOrder(ctx context.Context, cmd domain.RetryCommand) error
+	// RecordInstallation notes that the installation visit of the product order was completed
+	// (evt.order.management.installation.completed) and completes the service order that waited for
+	// it with every activation passed; either order of the two arrivals completes it once. The visit
+	// of a cancelled order is only logged. Idempotent.
+	RecordInstallation(ctx context.Context, cmd domain.InstallationCommand) error
 	GetOrder(ctx context.Context, id string) (domain.Order, error)
 	ListOrders(ctx context.Context, f domain.OrderFilter) ([]domain.Order, int64, error)
 }
@@ -138,6 +160,10 @@ type FulfilmentTimeout interface {
 	// timeout (at most domain.MaxCompensationAttempts sends each) and abandons, with an alert, those
 	// still unanswered after the last one; it returns how many it resent and abandoned.
 	RetryCompensations(ctx context.Context, timeout time.Duration) (retried, abandoned int, err error)
+	// ExpireAwaitingInstallation fails the orders whose activations all passed and that have waited
+	// longer than timeout for their installation visit, taking their configuration down; it returns
+	// how many it failed.
+	ExpireAwaitingInstallation(ctx context.Context, timeout time.Duration) (int, error)
 }
 
 // ErasureGuard answers whether a customer was erased (docs/architecture/PERSONAL_DATA.md 4.5), for

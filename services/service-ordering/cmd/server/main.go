@@ -114,6 +114,13 @@ const (
 	defaultFulfilmentInterval = 30 * time.Second
 )
 
+// defaultInstallationTimeout is how long an order whose services are activated waits for its
+// installation visit, unless SERVICE_ORDERING_INSTALLATION_TIMEOUT says otherwise. The wait is on a
+// customer who books a technician slot and a visit that takes place: weeks, not minutes, so it is
+// not the fulfilment timeout. 30 days is a default for the owner to confirm (task
+// gap-025-installation-policy-owner), not a business rule.
+const defaultInstallationTimeout = 30 * 24 * time.Hour
+
 // defaultPort is the HTTP port unless HTTP_PORT says otherwise; a variable so tests can point it
 // at their sentinel port.
 var defaultPort = "8080"
@@ -132,7 +139,8 @@ func main() {
 // exiting so every startup failure path is testable. Configuration comes from the environment:
 // DB_URL and RABBITMQ_URL (both required), AUTH_ISSUER_URL and AUTH_AUDIENCE (both required, see
 // pkg/apiauth: a service without them does not start), HTTP_PORT (default 8080), the fulfilment timeout
-// (SERVICE_ORDERING_FULFILMENT_TIMEOUT, _INTERVAL) and the DB_* pool settings of pkg/dbpool.
+// (SERVICE_ORDERING_FULFILMENT_TIMEOUT, _INTERVAL), the installation visit (SERVICE_ORDERING_INSTALLATION_QUEUE:
+// its consumer is off when unset, SERVICE_ORDERING_INSTALLATION_TIMEOUT) and the DB_* pool settings of pkg/dbpool.
 func run(ctx context.Context, getEnv func(string) string) error {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	slog.SetDefault(logger)
@@ -205,6 +213,15 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if q := getEnv("SERVICE_ORDERING_ERASURE_QUEUE"); q != "" {
 		erasureQueue = q
 	}
+	installationTimeout, err := envconfig.PositiveDuration("SERVICE_ORDERING_INSTALLATION_TIMEOUT", getEnv("SERVICE_ORDERING_INSTALLATION_TIMEOUT"), defaultInstallationTimeout, "720h")
+	if err != nil {
+		return err
+	}
+	// The installation consumer is opt-in: SERVICE_ORDERING_INSTALLATION_QUEUE names its queue
+	// (q.service.ordering.installation, bound to ex.domain.order in scripts/rabbitmq/definitions.json),
+	// unset it is off, so a rollout before the queue is provisioned (consumers declare passively) cannot
+	// crash the pods. An order needing an installation (InstallationRequired) waits for the visit either way.
+	installationQueue := getEnv("SERVICE_ORDERING_INSTALLATION_QUEUE")
 	tm := repository.NewTransactionManager(db)
 	erasureRepo := repository.NewErasureRepo(db, erasureKeys, retention)
 	uc := usecase.New(repository.NewRepo(db), tm, publisher.NewOutboxPublisher(),
@@ -308,7 +325,35 @@ func run(ctx context.Context, getEnv func(string) string) error {
 			_ = c.Close()
 			return nil, fmt.Errorf("failed to subscribe %s to %s: %w", erasureQueue, evtCustomerDeleted, err)
 		}
+		var installs rabbitmq.Consumer
+		if installationQueue != "" {
+			installs, err = newConsumerFunc(conn, orderExchange, installationQueue, rabbitmq.WithMessageTimeout(30*time.Second))
+			if err != nil {
+				_ = erasures.Close()
+				_ = tickets.Close()
+				_ = cancels.Close()
+				_ = results.Close()
+				_ = answers.Close()
+				_ = c.Close()
+				return nil, fmt.Errorf("failed to create consumer %s: %w", installationQueue, err)
+			}
+			// The recorded installation visit of a product order: completes the service order that
+			// waits for it, or is remembered for the one still activating.
+			if err := installs.Subscribe(domain.EvtOrderManagementInstallationCompleted, events.HandleInstallationCompleted); err != nil {
+				_ = installs.Close()
+				_ = erasures.Close()
+				_ = tickets.Close()
+				_ = cancels.Close()
+				_ = results.Close()
+				_ = answers.Close()
+				_ = c.Close()
+				return nil, fmt.Errorf("failed to subscribe %s to %s: %w", installationQueue, domain.EvtOrderManagementInstallationCompleted, err)
+			}
+		}
 		return func() {
+			if installs != nil {
+				_ = installs.Close()
+			}
 			_ = erasures.Close()
 			_ = tickets.Close()
 			_ = cancels.Close()
@@ -360,7 +405,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}()
 	go func() {
 		defer close(monitorDone)
-		worker.NewFulfilmentMonitor(uc, fulfilmentTimeout, fulfilmentInterval).Run(ctx)
+		worker.NewFulfilmentMonitor(uc, fulfilmentTimeout, fulfilmentInterval).WithInstallationTimeout(installationTimeout).Run(ctx)
 	}()
 	defer func() { <-outboxDone; <-prunerDone; <-monitorDone }()
 

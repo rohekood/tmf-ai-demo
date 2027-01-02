@@ -394,3 +394,34 @@ func TestDefinitionsBindTheResolvedTickets(t *testing.T) {
 	assert.Equal(t, map[string]string{assuranceQueue + ".dlx": "fanout", assuranceExchange: "topic"}, found,
 		"both exchanges are declared exactly once")
 }
+
+// With SERVICE_ORDERING_INSTALLATION_QUEUE set the service also consumes the installation visit of
+// Order Management from its own provisioned queue; without it that consumer is off (the test above
+// counts six).
+func TestRun_InstallationQueueMatchesDefinitionsWhenEnabled(t *testing.T) {
+	var rec topologytest.Recorder
+	orig := newConsumerFunc
+	newConsumerFunc = rec.NewConsumerWithConnection
+	defer func() { newConsumerFunc = orig }()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, envWith(map[string]string{"DB_URL": newDatabase(t, "ordering_topology_install"),
+			"SERVICE_ORDERING_INSTALLATION_QUEUE": "q.service.ordering.installation"}))
+	}()
+
+	require.True(t, rec.Await(7, 60*time.Second), "consumers recorded: %v", rec.Queues())
+	cancel()
+	require.NoError(t, <-done)
+
+	topologytest.AssertConsumes(t, &rec, "q.service.ordering", "q.service.ordering.resource", "q.service.ordering.activation", "q.service.ordering.cancel",
+		"q.service.ordering.assurance", "q.service-ordering.customer.erasure", "q.service.ordering.installation")
+	topologytest.AssertDefinitions(t, "q.service.ordering.installation")
+	assert.Contains(t, topologytest.Routes(t, "ex.domain.order", "evt.order.management.installation.completed"), "q.service.ordering.installation")
+	// Exactly that one key feeds the queue.
+	for _, key := range []string{"evt.order.management.cancelled", "evt.order.management.completed"} {
+		assert.NotContains(t, topologytest.Routes(t, "ex.domain.order", key), "q.service.ordering.installation", key)
+	}
+}

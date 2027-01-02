@@ -216,7 +216,8 @@ subject is the acting user the audit trigger records (the system user for a comm
   `pkg/dbpool`, `SERVICE_ORDERING_OUTBOX_RETENTION`, `SERVICE_ORDERING_RESOURCE_ALLOCATION` (default
   `true`; `false` leaves a new order `acknowledged` for REST to drive, as before section 9),
   `SERVICE_ORDERING_FULFILMENT_TIMEOUT` (default `30m`) and `SERVICE_ORDERING_FULFILMENT_INTERVAL`
-  (default `30s`), the fulfilment timeout of section 9 (it covers the wait for activation results too).
+  (default `30s`), the fulfilment timeout of section 9 (it covers the wait for activation results too),
+  `SERVICE_ORDERING_INSTALLATION_TIMEOUT` (default `720h`) and `SERVICE_ORDERING_INSTALLATION_QUEUE` (unset: the installation consumer is off), "Installation gate".
   Activation has **no switch**: it is always on after allocation (see "Completion"). The erasure
   consumer (section 10) needs `ERASURE_REF_KEY` (the service does not start without it unless `APP_ENV` is
   `dev`, `development`, `test` or `local`) and reads the queue name from `SERVICE_ORDERING_ERASURE_QUEUE`
@@ -671,6 +672,69 @@ Assurance opened a `fulfilmentFallout` ticket for it.
 **Why no switch.** `SERVICE_ORDERING_RESOURCE_ALLOCATION=false` stays (it is how an operator drives an order by hand over
 REST, and such an order has neither resource nor activation requests). Fulfilment itself, once started, always
 activates: a switch that completes an order that was never tested would only keep the old, wrong meaning of `completed`.
+
+### Installation gate (`gap-025-installation-gates-service-order`)
+An order whose services are activated is not always complete: some services need a technician's visit before they can be handed over
+(`docs/ANALYSIS.md`, the fibre sequence: `opt Requires Installation`, TMF697 work order, `Work Complete`, then service completion). Order
+Management records the visit as the product order's installation and publishes `evt.order.management.installation.completed`
+(`services/order-management/docs/ARCHITECTURE.md` s.1.6). This service lets that event gate the completion.
+
+* **Decision: which orders need a visit is the service specification's word, not a rule in this service (TMF633/TMF641 intent).** A service
+  order item carries the service characteristic `InstallationRequired=true` (TMF641 `serviceCharacteristic`, declared by the service
+  specification as a TMF633 `serviceSpecCharacteristic` and set on the item by Order Decomposition). An add order with such an item
+  (`Order.InstallationRequired`) needs the visit; every other order completes on its activations alone, exactly as before, so no
+  existing order is held back. Rejected: every order of a technology (the catalog then says nothing and a customer on a self-install
+  offering would wait for a visit that is never booked), a flag on the product offering (the service is what needs the visit, and
+  decomposition copies service characteristics anyway), and a hard-coded specification list in this service. Until the catalog declares
+  the characteristic and decomposition sets it (follow-up `gap-025-installation-required-decomposition`), no order carries it, so this
+  gate is inert in production.
+* **The visit is stored per product order** (table `installations`, migration 000012: `order_id` primary key, so the first visit stands;
+  ids and a date only, no personal data), whether or not a service order of it exists yet. The service order's product order id is
+  `Order.ProductOrderID()` (its `orderId`, else its `externalId`), so the retry of a failed order (`<orderId>:retry:<ticketId>`) finds the
+  same visit.
+* **Either order of the two arrivals gives one completion.** The last activation result, under the order's row lock, completes the order
+  when the visit is stored; else it marks the order waiting (`service_orders.installation_wait_since`, it stays `inProgress`). The visit
+  (`RecordInstallation`) stores itself, locks every service order of the product order (`FOR UPDATE`, in id order) and completes an
+  `inProgress` one that waits; an order still activating is left to its last result, which will find the stored visit. Both run in one
+  transaction under the same row lock, so they take turns, and `move` is guarded by the order's state, so the completion is announced once
+  (`internal/adapter/publisher/installation_test.go`, the race at the lock).
+* **The waiting order and the timeouts.** While it waits, the fulfilment timeout (30 minutes) does not apply: it is measured from the
+  request of a resource order or activation, and the waiting order has none open. It has its own, `SERVICE_ORDERING_INSTALLATION_TIMEOUT`
+  (default `720h`, 30 days, checked by the same monitor every `SERVICE_ORDERING_FULFILMENT_INTERVAL`, each order locked `SKIP LOCKED` and
+  re-checked like `ExpireStale`): the order fails with `fulfilment timed out: no installation visit was completed within 720h0m0s`, which
+  is announced like any failed order (an Assurance fallout ticket, fallout in Order Management, resources released). **The 30 days are a
+  default, not a business rule**: what happens to a customer who never books (a reminder, a shorter or longer wait, an automatic booking)
+  is the owner's, see `gap-025-installation-policy-owner`. TMF does not settle it.
+* **Cancel and failure of a waiting order take its configuration down.** Every activation has completed when an order waits, so the
+  services are configured on the network. A cancel (the product order's or REST), a REST failure and the installation timeout therefore
+  queue one compensating deactivation per completed activation in the transaction of the state change (`takeDownActivated`: the same
+  `Compensation` record, key and retry as a late activation's, section "Compensation"), besides releasing the resources. An order that
+  fails or is cancelled while still activating is unchanged (its completed siblings are not taken down, as before).
+* **A visit of an order that is not waiting.** A cancelled order: logged at Warn (`installation visit of a cancelled service order, only
+  logged`), nothing else (Order Management refuses a cancel once a visit is recorded, so this is the race only). A completed or failed
+  order, an order that needs no visit, and a product order with no service order yet: stored and nothing else.
+* **Consumer and rollout.** `q.service.ordering.installation` (bound to `ex.domain.order` for the event, dead-letter chain `.dlx`/`.dlq`,
+  `scripts/rabbitmq/definitions.json`, topology test `cmd/server/topology_test.go`). It is **opt-in**: the consumer runs only when
+  `SERVICE_ORDERING_INSTALLATION_QUEUE` names the queue (unset: off), because the consumers declare passively and Flux rolls the image out
+  before the gitops broker definitions may have the queue (`raise-gitops-service-ordering-installation-items`). The handler dead-letters
+  an event that is not JSON or names no order or work order and retries any other failure.
+* **Consumers of `evt.service.order.state.changed`.** Only the time of `completed` moves, and only for an order that needs a visit.
+  **Service Inventory** creates the services on `completed`, so they appear when the visit is recorded. **Order Management** records
+  `inProgress` meanwhile and refuses a cancel once the visit is recorded or the fulfilment is `completed`; a customer who cancels while
+  the order waits reaches the service order (cancelled, configuration taken down). **Assurance** opens its ticket on `failed`, and an
+  installation timeout is one (`fulfilmentFallout`). No consumer changes.
+* **Compose smoke.** `docker-compose.yml` sets `SERVICE_ORDERING_INSTALLATION_QUEUE` (the compose broker loads `definitions.json`). The
+  decomposition does not set the characteristic yet, so the gate is driven by hand: publish `cmd.service.order.create` with an item
+  `serviceCharacteristic {name: InstallationRequired, value: true}` on an RFS item, let Resource Allocation and Service Activation answer,
+  read the order `inProgress` (`installation_wait_since` set), publish `evt.order.management.installation.completed {orderId, workOrderId, date}`
+  to `ex.domain.order` and read it `completed`.
+* **Tests.** `internal/core/domain/installation_test.go` (the characteristic, the command), `internal/usecase/installation_test.go` (both
+  arrival orders, a visit before the order exists, an order without the characteristic, a cancelled order, cancel and failure taking the
+  configuration down, the timeout and what it skips, every failure path), `internal/adapter/repository/installation_repo_test.go`
+  (against PostgreSQL), `internal/adapter/publisher/installation_test.go` (against PostgreSQL: the flow, the compensation, the timeout, and
+  the deterministic races at the row lock: last result against visit, timeout against visit both ways, cancel against visit both ways),
+  `internal/adapter/handler/handler_test.go`, `internal/adapter/worker/fulfilment_monitor_test.go`, `cmd/server/main_test.go`
+  (`TestRun_RecordsTheInstallationVisitOfAProductOrder` through a real broker) and `cmd/server/topology_test.go`.
 
 ### The checkout hold is unchanged (decision)
 `cmd.inventory.resource.reserve` / `.release` (and, then, `mock-inventory`) stay as the checkout's capacity

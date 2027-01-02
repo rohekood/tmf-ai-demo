@@ -25,6 +25,17 @@ type fakeExpirer struct {
 	retried, abandoned int
 	retryErr           error
 	retryTimeouts      []time.Duration
+	// The installation timeout: what it returns, and the timeouts it was asked with.
+	waited       int
+	waitErr      error
+	waitTimeouts []time.Duration
+}
+
+func (f *fakeExpirer) ExpireAwaitingInstallation(_ context.Context, timeout time.Duration) (int, error) {
+	f.mu.Lock()
+	f.waitTimeouts = append(f.waitTimeouts, timeout)
+	f.mu.Unlock()
+	return f.waited, f.waitErr
 }
 
 func (f *fakeExpirer) RetryCompensations(_ context.Context, timeout time.Duration) (int, int, error) {
@@ -109,4 +120,24 @@ func TestFulfilmentMonitor_RunTicksEveryIntervalUntilTheContextEnds(t *testing.T
 		t.Fatal("the monitor did not stop with its context")
 	}
 	require.GreaterOrEqual(t, len(exp.timeouts), 2)
+}
+
+func TestFulfilmentMonitor_TickExpiresOrdersWaitingForTheirInstallationOnlyWhenAskedTo(t *testing.T) {
+	buf := logs(t)
+	exp := &fakeExpirer{waited: 2}
+
+	worker.NewFulfilmentMonitor(exp, time.Minute, time.Second).Tick(context.Background())
+	assert.Empty(t, exp.waitTimeouts, "no installation timeout, no look")
+
+	worker.NewFulfilmentMonitor(exp, time.Minute, time.Second).WithInstallationTimeout(720 * time.Hour).Tick(context.Background())
+	assert.Equal(t, []time.Duration{720 * time.Hour}, exp.waitTimeouts, "the installation timeout is its own, not the fulfilment one")
+	assert.Contains(t, buf.String(), "service orders timed out waiting for their installation")
+	assert.Contains(t, buf.String(), "count=2")
+
+	buf.Reset()
+	exp.waited, exp.waitErr = 0, errors.New("db down")
+	worker.NewFulfilmentMonitor(exp, time.Minute, time.Second).WithInstallationTimeout(time.Hour).Tick(context.Background())
+	assert.Contains(t, buf.String(), "installation timeout tick failed")
+	assert.Contains(t, buf.String(), "db down")
+	assert.NotContains(t, buf.String(), "timed out waiting")
 }

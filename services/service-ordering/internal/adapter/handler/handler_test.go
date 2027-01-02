@@ -60,6 +60,7 @@ type fakeSvc struct {
 	gotAnswer     domain.ResourceAnswer
 	gotResult     domain.ActivationResult
 	gotCancelled  []string
+	gotVisits     []domain.InstallationCommand
 	gotRetries    []domain.RetryCommand
 	gotRetryCtx   []context.Context
 	gotFilter     domain.OrderFilter
@@ -90,6 +91,10 @@ func (f *fakeSvc) ApplyActivationResult(_ context.Context, r domain.ActivationRe
 }
 func (f *fakeSvc) CancelForProductOrder(_ context.Context, id string) error {
 	f.gotCancelled = append(f.gotCancelled, id)
+	return f.err
+}
+func (f *fakeSvc) RecordInstallation(_ context.Context, c domain.InstallationCommand) error {
+	f.gotVisits = append(f.gotVisits, c)
 	return f.err
 }
 func (f *fakeSvc) RetryFailedOrder(ctx context.Context, c domain.RetryCommand) error {
@@ -476,6 +481,26 @@ func TestEvents_ProductOrderCancelled(t *testing.T) {
 
 	svc.err = errBoom
 	err := ev.HandleProductOrderCancelled(ctx, cancelledEvent("cancelled"))
+	assert.ErrorIs(t, err, errBoom)
+	assert.False(t, rabbitmq.IsPermanent(err), "any other failure is retried")
+}
+
+func TestHandleInstallationCompleted_RecordsTheVisitAndSortsFailuresIntoRetryOrDeadLetter(t *testing.T) {
+	ctx := context.Background()
+	svc := &fakeSvc{}
+	ev := handler.NewEvents(svc)
+	payload := `{"sagaId":"s","orderId":"po-1","customerId":"c","state":"completed","workOrderId":"wo-1","appointmentId":"ap-1","date":"2026-12-30T10:00:00Z"}`
+
+	require.NoError(t, ev.HandleInstallationCompleted(ctx, []byte(payload)))
+	assert.Equal(t, []domain.InstallationCommand{{OrderID: "po-1", WorkOrderID: "wo-1", CompletedAt: time.Date(2026, 12, 30, 10, 0, 0, 0, time.UTC)}}, svc.gotVisits)
+
+	assert.True(t, rabbitmq.IsPermanent(ev.HandleInstallationCompleted(ctx, []byte("not json"))), "not JSON is dead-lettered")
+
+	svc.err = domain.ErrInvalidRequest
+	assert.True(t, rabbitmq.IsPermanent(ev.HandleInstallationCompleted(ctx, []byte(`{"workOrderId":"wo-1"}`))), "a visit naming no order is dead-lettered")
+
+	svc.err = errBoom
+	err := ev.HandleInstallationCompleted(ctx, []byte(payload))
 	assert.ErrorIs(t, err, errBoom)
 	assert.False(t, rabbitmq.IsPermanent(err), "any other failure is retried")
 }

@@ -293,8 +293,9 @@ service-inventory:
 # deployment provides what it needs: enabling it REQUIRES service-ordering.env.authIssuerUrl and
 # authAudience (its API needs a bearer token; the render fails without them), its own database
 # (tmf_service_ordering_db and its role, the SERVICE_ORDERING_DB_URL secret key), the RABBITMQ_URL
-# secret key and the broker topology (q.service.ordering, .resource, .activation and .cancel, each
-# with its .dlx and .dlq, tmf-gitops). It has no ingress and no in-cluster HTTP caller: with its
+# secret key and the broker topology (q.service.ordering, .resource, .activation, .cancel and, once
+# service-ordering.env.installationQueue is set, .installation), each with its .dlx and .dlq
+# (tmf-gitops). It has no ingress and no in-cluster HTTP caller: with its
 # networkPolicy on, list a caller under service-ordering.networkPolicy.ingress.from.
 service-ordering:
   enabled: false

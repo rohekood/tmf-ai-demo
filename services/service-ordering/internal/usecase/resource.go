@@ -173,16 +173,24 @@ func (s *Service) move(ctx context.Context, order domain.Order, to, reason strin
 	slog.InfoContext(ctx, "service order state changed", "serviceOrderId", order.ID, "externalId", order.ExternalID,
 		"from", domain.StateInProgress, "to", order.State)
 	if to == domain.StateFailed {
-		return s.giveBack(ctx, order.ID, reason)
+		return s.giveBack(ctx, order, reason)
 	}
 	return nil
 }
 
 // giveBack undoes what a failed or cancelled order still has under way: its resources are released
 // and its activations that wait for a result are cancelled, so a result that arrives later is ignored.
-func (s *Service) giveBack(ctx context.Context, serviceOrderID, reason string) error {
-	if err := s.releaseResources(ctx, serviceOrderID, reason); err != nil {
+// An order that waited for its installation has every activation completed: their configuration is
+// taken down (takeDownActivated).
+func (s *Service) giveBack(ctx context.Context, order domain.Order, reason string) error {
+	if err := s.releaseResources(ctx, order.ID, reason); err != nil {
 		return err
 	}
-	return s.cancelActivations(ctx, serviceOrderID)
+	if err := s.cancelActivations(ctx, order.ID); err != nil {
+		return err
+	}
+	if order.AwaitingInstallationSince != nil {
+		return s.takeDownActivated(ctx, order)
+	}
+	return nil
 }

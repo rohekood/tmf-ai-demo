@@ -1,0 +1,30 @@
+{
+  "title": "Order Decomposition sets InstallationRequired from the service specification",
+  "description": "Follow-up of gap-025-installation-gates-service-order. Service Ordering now completes a service order with an add item carrying the service characteristic InstallationRequired=true only when its activations passed and Order Management recorded the installation visit; nothing sets that characteristic yet, so the gate is inert. Order Decomposition must copy it onto the item of a service specification that declares it (TMF633 serviceSpecCharacteristic named InstallationRequired), and the catalog must declare it on the service specifications that need a technician's visit. Which specifications those are is a product decision (see gap-025-installation-policy-owner for the owner's open points).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/order-decomposition, services/service-catalog",
+  "depends_on": [
+    "gap-025-installation-gates-service-order"
+  ],
+  "checklist": [
+    {
+      "step": "Order Decomposition: when the service specification of an add item declares a characteristic named InstallationRequired (the replica's ServiceSpec.Characteristics), the service order item carries serviceCharacteristic {name: InstallationRequired, value: true}; a specification that does not declare it gets none (like the matrix characteristics); unit tests and 100% coverage",
+      "done": false
+    },
+    {
+      "step": "Service catalog seed: declare InstallationRequired on the service specification(s) that need a visit (the owner names them, or the fibre customer-facing specification if the owner agrees), and document it in the service catalog docs",
+      "done": false
+    },
+    {
+      "step": "Compose smoke of the whole gate (moved here from gap-025-installation-gates-service-order because the gate can only be exercised end to end once decomposition sets the characteristic): order the fibre offering, read the service order inProgress with installation_wait_since set after Service Activation answered, book and complete the work order in Appointment, read the service order completed; and one without a booking stays inProgress",
+      "done": false
+    },
+    {
+      "step": "Update docs/interfaces/order-decomposition.json and services/order-decomposition/docs/ARCHITECTURE.md, and the Installation gate section of services/service-ordering/docs/ARCHITECTURE.md (it says the gate is inert until this lands)",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
