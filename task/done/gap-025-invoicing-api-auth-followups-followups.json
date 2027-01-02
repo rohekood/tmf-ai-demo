@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-invoicing-api-auth-followups review",
   "description": "Non-blocking findings from the review of PR #1239 (https://github.com/rohekood/tmf-ai-demo/pull/1239), parent task gap-025-invoicing-api-auth-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/billing-invoicing",
   "depends_on": [
@@ -10,15 +10,15 @@
   "checklist": [
     {
       "step": "MOVED to real-gdpr-erasure-billing-invoicing-ledger: docs/architecture/PERSONAL_DATA.md s.3.9 says bills.billing_account_id is 'a UUID; no customer column' reached only through Account Payment's account, but Billing, Rating and evt.bill.issued all use billing_account_id = the customer id (and the API now authorises on it). Correct the row and make real-gdpr-erasure-billing-invoicing treat bills/credit_notes by billing_account_id as customer-keyed data",
-      "done": false
+      "done": true
     },
     {
       "step": "MOVED to real-gdpr-erasure-billing-invoicing-ledger: The docs/architecture/PERSONAL_DATA.md s.3.9 correction (billing_account_id is the customer id for bills and credit_notes) was already delivered in PR #1239; what remains here is the erasure task's own change (real-gdpr-erasure-billing-invoicing checklist/description and implementation)",
-      "done": false
+      "done": true
     },
     {
       "step": "MOVED to real-gdpr-erasure-billing-invoicing-ledger: real-gdpr-erasure-billing-invoicing's step 'Confirmed that no billing table can reach the person without account-payment's account (bills, bill_lines hold account and order ids only)' and its description ('Bills and bill lines hold no customer column') now contradict PERSONAL_DATA.md 3.9 (billing_account_id is the customer id). Its owner must rewrite that step and description so the task erases or anonymises bills, credit_notes, payment_allocations, order_sagas, terminated_items, bill_collections and bill_dunning by billing_account_id (a follow-up here may not edit that task's checklist; do it as part of that task or by its own task)",
-      "done": false
+      "done": true
     },
     {
       "step": "PERSONAL_DATA.md 3.9 lists the other tables keyed by billing_account_id as payment_allocations, terminated_items, bill_collections and bill_dunning but omits order_sagas (000008_payment_allocation.up.sql:7, billing_account_id at :9, also the customer id); add it",
@@ -44,13 +44,25 @@
       "recorded_by": "task-worker",
       "decision": "Created real-gdpr-erasure-billing-invoicing-ledger (depends_on real-gdpr-erasure-billing-invoicing) to carry the erasure of customer-keyed ledger tables and to reconcile the contradicting step/description of real-gdpr-erasure-billing-invoicing.",
       "rationale": "Item 3 says that task's owner must rewrite its step 'as part of that task or by its own task'. The owner of that task is not this worker; a separate task makes the work visible and keeps the PR from touching a foreign checklist. Whether to anonymise the key or delete rows under the ledger's legal retention is a legal-retention call: the new task records it first from TMF/docs and raises a question only if neither settles it."
+    },
+    {
+      "timestamp": "2027-01-02T00:43:57Z",
+      "recorded_by": "pr-reviewer",
+      "decision": "Items 1-3 ticked at accept as hand-offs (MOVED to real-gdpr-erasure-billing-invoicing-ledger), per current board practice; the ticks do not claim the erasure work is done, which the receiving task delivers.",
+      "rationale": "docs/TASK_BOARD_CONVENTIONS.md s.Handing an item off: MOVED, rule 4: the tick policy is the owner question owner-board-moved-item-tick-policy, still open. Verified each item is prefixed MOVED, byte-identical to main otherwise, carried unticked and verbatim on the receiving task, with a matching decision here. Rejected: leaving them unticked, which would block closing under the validator."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-invoicing-api-auth-followups-followups",
     "pr_number": 1277,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1277",
     "pushed_at": "2027-01-02T00:42:58Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T00:43:57Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1277",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "PERSONAL_DATA.md s.3.9 cites verified against billing-invoicing migrations (order_sagas 000008:7/:9, payment_allocations :23, terminated_items 000005:5, bill_collections 000011:21, bill_dunning 000012:15); no other billing_account_id table omitted (bills, credit_notes, plus the five). MOVED items byte-identical; receiving task carries them unticked. No other task edited. check-external-doc-citations ok (253). Docs/board-only: no code, no smoke surface. Only CodeQL Analyze jobs were still pending."
   }
 }
