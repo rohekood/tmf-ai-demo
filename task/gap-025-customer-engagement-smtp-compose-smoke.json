@@ -18,6 +18,10 @@
     {
       "step": "Confirm the service log and the communication_messages table hold no address (grep)",
       "done": false
+    },
+    {
+      "step": "Failing tests first, 100% coverage of touched files; compose smoke; service docs and docs/ANALYSIS.md row updated; harness:run-checks passes",
+      "done": false
     }
   ],
   "status": "open",

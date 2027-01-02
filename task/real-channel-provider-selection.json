@@ -26,6 +26,12 @@
       "raised_by": "task-worker",
       "question": "Which e-mail (or SMS) provider should Customer Engagement send through, from which verified sender address, and under which credentials and budget?",
       "context": "The SMTP adapter is provider-neutral and ready (gap-025-customer-engagement-real-channel); the default stays the log channel. The provider, the sender identity, the credentials (delivered as a SOPS Secret in enercon-gitops, never in plain text) and the cost are the owner's to decide; a provider with only an HTTP API needs a second adapter."
+    },
+    {
+      "timestamp": "2027-01-02T00:54:56Z",
+      "raised_by": "task-worker",
+      "question": "Is it lawful to send transactional notices (order status, new bill) to customers without a consent record, and should a customer be able to opt out of them?",
+      "context": "Raised from gap-025-customer-engagement-real-channel review. The SMTP channel sends these as performance of the contract; TMF681 has no consent field and TM Forum's privacy API (TMF644 Privacy Management) defines a consent record but not the lawful basis, so it is legal policy. Bill collection has its own consent-first rule (owner 2026-12-31), which is a different message. Until answered the cluster keeps the log channel, so nothing is mailed."
     }
   ],
   "status": "open",

@@ -10,7 +10,7 @@
   ],
   "checklist": [
     {
-      "step": "Decide channel and provider; record the decision (channel: e-mail over SMTP, provider-neutral; the concrete provider, sender identity and credentials are the owner's, split to real-channel-provider-selection)",
+      "step": "Decide channel and provider; record the decision",
       "done": true
     },
     {
@@ -22,15 +22,15 @@
       "done": true
     },
     {
-      "step": "MOVED to gap-025-customer-engagement-smtp-compose-smoke: compose smoke (original text: 'compose smoke'): the host could not bring the compose stack up, so the channel is proven by in-process SMTP and real-Postgres tests only",
+      "step": "MOVED to gap-025-customer-engagement-smtp-compose-smoke: Failing tests first, 100% coverage of touched files; compose smoke; service docs and docs/ANALYSIS.md row updated; harness:run-checks passes",
       "done": true
     },
     {
-      "step": "MOVED to gap-025-customer-engagement-smtp-chart (chart values, version bumps) and raise-gitops-customer-engagement-smtp (Secret and env in tmf-gitops): the cluster settings of the new NOTIFICATION_CHANNEL/SMTP_* variables; not part of the original checklist, handed off so the channel can be enabled",
+      "step": "Delivered here from the moved item: failing tests first, 100% coverage of touched files (gate printed 100% for customer-engagement and customer-management), service docs and docs/ANALYSIS.md row updated, harness:run-checks passes",
       "done": true
     },
     {
-      "step": "Failing tests first, 100% coverage of touched files; service docs and docs/ANALYSIS.md row updated; harness:run-checks passes",
+      "step": "Delivered here: the provider-neutral SMTP channel is recorded as decided (e-mail over SMTP); the concrete provider, sender identity and credentials are split to real-channel-provider-selection",
       "done": true
     }
   ],
@@ -77,9 +77,33 @@
       "recorded_by": "task-worker",
       "decision": "Not built here, handed off: chart values and version bumps, the tmf-gitops Secret and env, the compose mail-catcher smoke.",
       "rationale": "The chart change needs the umbrella bump and Chart.lock refresh and the Secret goes through SOPS in enercon-gitops (owner merges); both are useless until the provider is chosen. The compose stack could not be brought up on this loaded host, and the claim is not made that it was smoked. Three follow-up tasks carry them: gap-025-customer-engagement-smtp-chart, raise-gitops-customer-engagement-smtp, gap-025-customer-engagement-smtp-compose-smoke."
+    },
+    {
+      "timestamp": "2027-01-02T00:54:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Corrective to the no-consent decision: TMF632 is Party Management, not the privacy API. TM Forum's privacy and consent API is TMF644 Privacy Management (resources PrivacyProfile and PrivacyAgreement, with their specifications). The earlier 'TMF632 partyPrivacyProfile' citation was wrong. No TM Forum spec file is in this repo (docs/ only names the APIs), so the TMF644 resource names come from TM Forum's Open API table and are not checked against the spec text here; the repo's docs (docs/ANALYSIS.md) label TMF644 'Policy Management', which is a separate inconsistency not touched by this task.",
+      "rationale": "Decisions are append-only, so the old entry stays and this one supersedes its citation. The conclusion is unchanged: TMF681 carries no consent field, and a per-customer consent record would be a TMF644 PrivacyAgreement or PrivacyProfile, not built here."
+    },
+    {
+      "timestamp": "2027-01-02T00:54:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Transactional notices (order status, new bill) stay sent without a consent record, as shipped. Whether that is lawful (performance of the contract) and whether a customer opt-out is needed is legal policy that neither TMF681 nor TMF644 settles, so it is raised as an owner question on real-channel-provider-selection (the question task this PR creates), not on this task.",
+      "rationale": "Keeping the question off this task means this PR is not blocked on it. Rejected: blocking the channel on consent (the log channel remains the cluster default until the provider is chosen, so nothing is mailed meanwhile); rejected: asking marketing-style opt-in for contract notices."
+    },
+    {
+      "timestamp": "2027-01-02T00:54:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Hand-off of the compose smoke is the MOVED item with the original text verbatim; the target gap-025-customer-engagement-smtp-compose-smoke carries that original item unticked. The chart and gitops follow-ups (gap-025-customer-engagement-smtp-chart, raise-gitops-customer-engagement-smtp) are new tasks created from this work, not moved checklist items, so they have no checklist entry here.",
+      "rationale": "Review found that a MOVED entry must quote an original item, and that a task may not add a ticked item for work it did not do."
+    },
+    {
+      "timestamp": "2027-01-02T00:54:56Z",
+      "recorded_by": "task-worker",
+      "decision": "notification-channel.md section 2.2 corrected to match the code: a customer with no usable address (domain.ErrNoContact) is retried up to MaxSendAttempts and then failed, like any other send failure.",
+      "rationale": "Rejected: adding a typed fail-at-once to the code; TMF681 and the owner have not asked for it, it is already listed as not built in section 11, and it would change behaviour in a rework round."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-customer-engagement-real-channel",
     "pr_number": 1275,

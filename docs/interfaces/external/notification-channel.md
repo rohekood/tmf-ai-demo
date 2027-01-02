@@ -31,7 +31,7 @@ Request (`domain.Message`, `services/customer-engagement/internal/core/domain/do
 | Field | Type | Meaning |
 |---|---|---|
 | ID | string (UUID) | message id; the **idempotency key** |
-| Type | string | `orderCreated`, `orderCompleted`, `orderHeld`, `orderCancelled`, `orderRejected`, `billIssued` (`domain.go:259-265`) |
+| Type | string | `orderCreated`, `orderCompleted`, `orderHeld`, `orderCancelled`, `orderRejected`, `billIssued` (`domain.go:261-269`) |
 | ChannelType | string | the channel the service was configured with: `log` or `email` (`domain.ChannelLog`, `domain.ChannelEmail`; set by `deliver`, shown to clients as `messageType`) |
 | Subject | string | short subject |
 | Content | string | plain-text body, for example `Your order <id> is completed.` (`domain.go:331-342`), or for a bill `Your bill <billId> for 2026-12 is ready. Total 349.78 EUR, amount due 217.80 EUR. Bill date 2026-12-25T10:00:00Z.` (`NewBillMessage`, `domain.go:395-400`) |
@@ -55,8 +55,10 @@ send time through `Contacts.Email`, implemented by the Customer Management clien
 (`query.customer.get` on `customer.events` with `"contact": "email"`; the reply carries `email`
 only when asked: the address of a contact medium of type Email that is valid now, the preferred one
 first). The address is held in memory for one `Send` and is never stored or logged. A customer with
-no usable address (none recorded, or one that is not a bare address) is `domain.ErrNoContact`, a
-**definite** failure (see section 4), not a retry. Consent: these are transactional notices (order
+no usable address (none recorded, or one that is not a bare address) is `domain.ErrNoContact`. It is
+not a typed fail-at-once: it is retried like any other failed send, up to `domain.MaxSendAttempts`, and
+then the message becomes `failed` (see section 4; a typed definite failure is listed in section 11).
+Consent: these are transactional notices (order
 status, a new bill) sent to perform the contract, so no marketing consent is asked for; a
 per-customer channel preference and a consent record are not built (TMF681 carries neither for a
 transactional message) and would be the place to opt a customer out of a channel.
