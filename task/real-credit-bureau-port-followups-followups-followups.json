@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-credit-bureau-port-followups-followups review",
   "description": "Non-blocking findings from the review of PR #1162 (https://github.com/rohekood/tmf-ai-demo/pull/1162), task real-credit-bureau-port-followups-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/self-service/ui",
   "depends_on": [
@@ -10,15 +10,30 @@
   "checklist": [
     {
       "step": "The pre-existing 'checkout' scenario in services/self-service/ui/smoke/run.mjs flaked once in two full smoke runs on a loaded host ('test card group does not hold the three test cards'; the second run passed). Make that check wait for the test cards to render (or otherwise deterministic) and prove it with repeated full runs",
-      "done": false
+      "done": true
     },
     {
       "step": "In services/self-service/ui/smoke/run.mjs the new heldSaga/checkUnderReview helpers were inserted between the 'DataTable on the customers list' comment and checkCustomersTable, detaching that comment from its function. Move the helpers above that comment",
-      "done": false
+      "done": true
     },
     {
       "step": "The held status page keeps the heading 'Processing Order' and three empty step circles above the 'Your order is under review' notice (seen in all three held screenshots). Decide whether a HELD order should show a different heading/steps, and if so change OrderStatusPage and the smoke assertion",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T05:24:10Z",
+      "recorded_by": "task-worker",
+      "decision": "A HELD order page gets the heading 'Order Under Review' and no step tracker (the under-review notice and HELD warning badge stay).",
+      "rationale": "TMF622 ProductOrder states separate 'held' (order is on hold pending a decision, e.g. approval) from 'inProgress' (being fulfilled); TMF641 likewise only starts service orders once released. A held order has started none of the inventory/payment/order steps, so 'Processing Order' and three empty circles misstate it. Rejected: keeping the tracker with a 'paused' marker (new visual state, still implies a process under way) and keeping the heading (contradicts held vs inProgress). Unheld/other statuses are unchanged."
+    },
+    {
+      "timestamp": "2027-01-02T05:24:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Checkout smoke waits for the third test-card radio to render (Playwright waitFor, 10s) before counting them.",
+      "rationale": "The cards render after /api/payment/config resolves, so the immediate count raced on a loaded host. Waiting on the real UI condition is deterministic; a sleep was rejected. Verified with one broader and four repeated filtered smoke runs (checkout*/held), all passing; the flake itself could not be reproduced on demand."
     }
   ]
 }
