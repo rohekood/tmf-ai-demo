@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-recommendation-chart review",
   "description": "Non-blocking findings from the review of PR #865 (https://github.com/rohekood/tmf-ai-demo/pull/865) of gap-025-recommendation-chart.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "releases/charts, tmf-gitops (separate repository)",
   "depends_on": [
@@ -10,9 +10,17 @@
   "checklist": [
     {
       "step": "tmf-platform guards: product-inventory.networkPolicy.ingress.recommendationPods=true with product-inventory.networkPolicy.enabled=false renders silently (the recommendationPods guard sits inside the policy-enabled block, as bffPods does); refuse a peer flag that has no policy to act on (both bffPods and recommendationPods), with a check-helm-charts.sh case",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T01:37:52Z",
+      "recorded_by": "task-worker",
+      "decision": "The new guard refuses bffPods, orderManagementPods and recommendationPods alike when product-inventory is enabled and its networkPolicy is disabled; the umbrella goes 0.57.0 to 0.64.0 (minor) with no Chart.lock change.",
+      "rationale": "The task names bffPods and recommendationPods, but orderManagementPods has the identical silent-render defect, so one loop over the three flags keeps them consistent. Rejected: guarding only when product-inventory is disabled too (a disabled service renders nothing, so preset flags there are harmless and refusing would break existing values files). Version: a new refusal changes what the umbrella accepts (docs/KUBERNETES.md section 6, minor); 0.57.1-0.57.5 and 0.58.0-0.63.0 are claimed by open PRs (checked with gh), 0.64.0 is free. No subchart changed, so Chart.lock is untouched."
+    }
+  ],
+  "stage": "implementing"
 }
