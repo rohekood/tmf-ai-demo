@@ -60,10 +60,10 @@
     "pushed_at": "2027-01-02T08:45:02Z"
   },
   "review": {
-    "reviewed_at": "2027-01-02T08:45:31Z",
+    "reviewed_at": "2027-01-02T11:25:00Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1374",
     "verdict": "accepted",
     "comments": [],
-    "notes": "Accepted, task stays inprogress: item 1 is MOVED to owner-board-moved-item-tick-policy and unticked, so the validator refuses closed. Waits on the owner's MOVED tick answer. Step 4 wording is neutral, items 2 and 3 have deliverables (no 1136 in the doc; step 4 reworded), no other checklist edited, no inconsistency in CLAUDE.md or other docs. Docs-only; CI only CodeQL pending at review."
+    "notes": "Re-review after the owner's 2027-01-02 MOVED tick decision. Step 4 of docs/TASK_BOARD_CONVENTIONS.md states the rule clearly and consistently with steps 1-3 and the reviewer paragraph. Receiving task owner-board-moved-item-tick-policy exists, open, with CLAUDE.md item unticked. Only ticks and an answer/decision were added there; no checklist wording changed. Validator: no violations (1361 files). Docs/board only; code CI jobs skipped, CodeQL passed. One non-blocking finding tracked in real-solution-gap-tasks-followups-followups-followups."
   }
 }

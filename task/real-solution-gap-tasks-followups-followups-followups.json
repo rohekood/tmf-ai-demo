@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from real-solution-gap-tasks-followups-followups review",
+  "description": "Non-blocking finding from the PR #1374 review of real-solution-gap-tasks-followups-followups.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "task",
+  "depends_on": [
+    "real-solution-gap-tasks-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "The moved item (decide MOVED tick rule in CLAUDE.md, then make the conventions doc match) is held by owner-board-moved-item-tick-policy only as a decomposed paraphrase (items 1-3), not verbatim as docs/TASK_BOARD_CONVENTIONS.md step 4 requires. Either accept the paraphrase in a decisions entry on that task or carry the original text",
+      "done": false
+    }
+  ]
+}
