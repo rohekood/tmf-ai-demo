@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-028-mock-images-ci-followups-followups-followups review",
   "description": "Non-blocking findings from the review of gap-028-mock-images-ci-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1378).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": ".github/workflows",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "In .github/workflows/mock-providers-ci.yml a skipped matrix caller job (the non-PR 'mock' job on pull_request) shows in the checks list with the unexpanded name 'matrix.mock.name'. Cosmetic and not a required check, but consider a name that also reads well when skipped (e.g. a static name plus matrix suffix) if a required check is ever added for these.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T09:22:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Use a static fallback in the job name expression (matrix.mock.name || 'mock' for mock-pr, || 'mock (push and release only)' for mock) rather than moving the event gate.",
+      "rationale": "A skipped job's name is evaluated without the matrix, so the fallback is what shows. Expanded jobs keep exactly mock-gis, mock-billing, mock-gis-pr, mock-billing-pr. Rejected moving the gate into the plan job (would change behaviour and add an empty-matrix edge case)."
     }
   ]
 }

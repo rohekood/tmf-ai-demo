@@ -75,8 +75,10 @@ jobs:
 
   # pull_request: build only. Read-only token, so a same-repo PR never gets write scopes.
   # `name` keeps the check names the jobs had before the matrix (mock-gis-pr, mock-billing-pr).
+  # The `|| 'mock'` fallback only shows when the job is skipped by its `if:` (push events): the
+  # matrix has not expanded then, so the name would otherwise read literally 'matrix.mock.name'.
   mock-pr:
-    name: ${{ matrix.mock.name }}-pr
+    name: ${{ matrix.mock.name || 'mock' }}-pr
     needs: plan
     if: github.event_name == 'pull_request'
     strategy:
@@ -98,7 +100,7 @@ jobs:
 
   # every other event: build, push and release.
   mock:
-    name: ${{ matrix.mock.name }}
+    name: ${{ matrix.mock.name || 'mock (push and release only)' }}
     needs: plan
     if: github.event_name != 'pull_request'
     strategy:
