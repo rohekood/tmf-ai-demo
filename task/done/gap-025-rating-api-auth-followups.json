@@ -50,5 +50,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Board-only diff (this task file only; periodic-run task untouched). Item 1 reconfirmed: tokenrefresh.Do drops the cached token on a 401 and retries once, wired via renewing(ratingTokens); mutation-verified last round. Item 2: the third decision accurately describes #1248's main.go (ratingCredential from RATING_CLIENT_*, ratingclient.New(..., renewing(ratingTokens)), worker.NewCycleWorker(uc, ...) on that usecase, no second credential). It is ticked while #1248 is open, but the decision says so openly, so it is honest as a conditional; #1366 must merge only after #1248 merges (orchestrator will order them). The second decision's claim that a note was appended on the periodic-run task is superseded by the third (append-only, so not edited). Board validator passes."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T07:56:53Z",
+    "verdict": "merge",
+    "notes": "Diff touches only this task's JSON (moved to done/). Mutation of tokenrefresh.Do (forced no retry on 401) made tokenrefresh and ratingclient tests fail (TestCharges_A401DropsTheTokenAndThePageIsRequestedOnceMoreWithANewOne and the 401-burst test); reverted. #1248 (open) branch main.go confirmed: ratingCredential from RATING_CLIENT_ID/SECRET, ratingclient.New(..., renewing(ratingTokens)), worker.NewCycleWorker(uc, ...) on that usecase. Board validator passes. Branch not behind origin/main. Merge #1366 only after #1248."
   }
 }
