@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-customer-engagement-unclassified-replay-followups review",
   "description": "Non-blocking findings from the review of PR 933 (https://github.com/rohekood/tmf-ai-demo/pull/933) of gap-025-customer-engagement-unclassified-replay-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/customer-engagement",
   "depends_on": [
@@ -10,15 +10,30 @@
   "checklist": [
     {
       "step": "TestReplay_ConcurrentReplaysCreditOnce: the new upper bound (lookups <= workers) is nearly vacuous; pin it more tightly (e.g. lookups <= credited+noop+inProgress is the same, so instead assert the winner's lookup happened and no call looked up twice via a per-order counter) and assert the balance equals one accrual",
-      "done": false
+      "done": true
     },
     {
       "step": "Add a usecase test for an erased customer: dead letter row deleted between the unlocked read and the lock gives ErrNotFound with no credit (guards the GDPR erasure tasks' assumption)",
-      "done": false
+      "done": true
     },
     {
       "step": "gap-025-customer-engagement-dead-letter-operator-ui and gap-025-customer-engagement-resend-operator-ui share one operator surface: consider merging them into one task or keeping the strict dependency order",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T00:03:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1: replaced the vacuous bound with a per-call lookup counter (call id in the context): every replay looks the customer up at most once, the sum of per-call lookups equals the total, and the winner's lookup happened; the single accrual (balance 120, one loyalty_accruals row) assertions were already in the test and are kept.",
+      "rationale": "A per-order counter is the same as the global count with one order; a per-call counter actually pins that the under-lock re-lookup is not redone when the customer is unchanged. Rejected a bound of lookups <= credited+noop+inProgress because it equals workers."
+    },
+    {
+      "timestamp": "2027-01-02T00:03:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3 resolved with no merge: the strict order already exists on main. gap-025-customer-engagement-dead-letter-operator-ui depends_on gap-025-customer-engagement-resend-operator-ui (and resend-operator-ui depends on resend-followups and bff-ui).",
+      "rationale": "Evidence: task/gap-025-customer-engagement-dead-letter-operator-ui.json depends_on list. Merging would rewrite two other tasks' checklists, which this task must not edit; the dependency order already prevents a clash on the shared operator surface."
     }
   ]
 }
