@@ -80,8 +80,8 @@ const saga = { id: 'saga-1', cartId: 'cart-1', status: 'PROCESSING', currentStep
 
 // path (no query) -> JSON body
 const cartItems = (unit1, unit2) => [
-    { id: 'ci-1', offeringId: 'off-1', name: 'Fibre 500', quantity: 1, price: { amount: unit1, currency: 'EUR' } },
-    { id: 'ci-2', offeringId: 'off-2', name: 'Static IP', quantity: 1, price: { amount: unit2, currency: 'EUR' } },
+    { id: 'ci-1', offeringId: 'off-1', name: 'Fibre 500', quantity: 1, price: { amount: unit1, currency: 'EUR' }, itemPrice: [{ priceType: 'recurring', taxRate: 0.2 }] },
+    { id: 'ci-2', offeringId: 'off-2', name: 'Static IP', quantity: 1, price: { amount: unit2, currency: 'EUR' }, itemPrice: [{ priceType: 'recurring', taxRate: 0.09 }] },
 ];
 const cartReply = (id, status, totals) => ({
     id, status, totalPriceCurrency: 'EUR', ...totals,
@@ -411,7 +411,7 @@ const plainSpaces = (text) => text.replace(/[\u00a0\u202f]/g, ' ');
 // Cart page: line prices and the total are formatted money (`€49.95`), not `49.95 EUR`.
 async function checkCart(page, problems, requests, shot) {
     const text = plainSpaces((await page.locator('main').textContent()) ?? '');
-    for (const want of ['€49.95', '€29.95', '€79.90', '€15.98', '€95.88', 'Tax (20%)']) if (!text.includes(want)) problems.push(`cart lacks ${want}`);
+    for (const want of ['€49.95', '€29.95', '€79.90', '€15.98', '€95.88', 'Tax (20%)', 'incl. 20% VAT', 'incl. 9% VAT']) if (!text.includes(want)) problems.push(`cart lacks ${want}`);
     if (/\bEUR\b/.test(text)) problems.push('cart still shows a raw currency code');
     const vp = page.viewportSize();
     if (vp.width <= 640) {

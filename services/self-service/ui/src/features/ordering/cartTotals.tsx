@@ -62,6 +62,20 @@ export function ItemFee({ item }: { item: CartItem }) {
     );
 }
 
+/**
+ * An item's own VAT rate under its monthly price, e.g. "incl. 9% VAT". Nothing when the rate is unknown
+ * or zero (never "0%"): the cart total's effective rate is informational, taxAmount is authoritative.
+ */
+export function ItemTaxRate({ item }: { item: CartItem }) {
+    const label = percent(item.taxRate);
+    if (!label) return null;
+    return (
+        <p className="cart-item__fee" data-testid="item-taxrate">
+            {`incl. ${label.slice(2, -1)} VAT`}
+        </p>
+    );
+}
+
 /** The id the disabled checkout buttons point at with aria-describedby. */
 export const PRICING_NOTICE_ID = 'cart-pricing-notice';
 
