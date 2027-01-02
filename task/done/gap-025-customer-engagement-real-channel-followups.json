@@ -75,5 +75,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1. Compose now passes CUSTOMER_CONTACT_QUERY_TOKEN to customer-management (main.go reads it via getEnvFn) and customer-engagement (getEnv), same name, same dev-only default; default appears only in docker-compose.yml (not charts or gitops) and is named dev-only. docker compose config ok. Coverage gate 100% for services/customer-management and services/customer-engagement; golangci-lint 0 issues both; board validator clean; round 0 findings still hold. Unit and contract tests prove the token path (asker presents token on contact query only, manager fails closed), so the unrun live smtp compose flow is non-blocking and tracked in the followups task. Open PRs also editing docker-compose.yml: 1299, 1296, 1269, 1234, 1110, 1107, 1091 (different hunks; textual conflict unlikely, non-blocking). CI: Go jobs not shown, only Analyze jobs pending at review time; PR still waits on #1301."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T08:46:58Z",
+    "verdict": "merge",
+    "notes": "Rebased onto origin/main (5 behind). Skimmed full diff. Only customer-engagement sends contact (grep across services, BFF, UI, scripts; no pocv dir). Token never logged (handler logs customerId and contact kind only). Mutation (accept empty token) killed by AnUnauthorisedAskerGetsNoAddress, reverted. Coverage gate 100% for customer-management and customer-engagement; golangci-lint 0 issues; board validator clean; both services tagged (customer-management-v0.6.9, customer-engagement-v1.0.3); no migration changes."
   }
 }
