@@ -51,7 +51,7 @@ func TestTheAuditLookupMigrationsAreTheKitsRendering(t *testing.T) {
 	assert.NotEqual(t, indexedUp, previousUp)
 	files, err := filepath.Glob(filepath.Join(migrationsDir, "*.up.sql"))
 	require.NoError(t, err)
-	assert.Len(t, files, fn, "no migration after the function one is expected here; extend this test when one is added")
+	assert.Len(t, files, fn+1, "one migration follows the function one (000014, the (text)-signature lookup, see erase_test.go); extend this test when another is added")
 }
 
 // The upgrade from the previous version with audit rows in place: the indexes are built valid, the
@@ -91,7 +91,7 @@ func TestTheAuditLookupMigrationsKeepTheEraseResult(t *testing.T) {
 	assert.NotZero(t, residue("bystander"), "another customer's audit rows are left alone")
 
 	// Rolling back past the function migration needs nothing: the older function works with the indexes.
-	require.NoError(t, m.Steps(-1))
+	require.NoError(t, m.Steps(-2), "000014 (the (text)-signature lookup) and 000013 (the indexed function)")
 	seedAgreement(t, db, "last", "signed")
 	erase(t, db, "last")
 	assert.Zero(t, residue("last"))

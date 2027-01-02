@@ -3,6 +3,7 @@ package repository_test
 import (
 	"context"
 	"encoding/json"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -465,6 +466,7 @@ func TestMigrations000005And000007RoundTrip(t *testing.T) {
 	db := openGorm(t, url)
 	has := func(q string) bool { return count(t, db, q) == 1 }
 
+	require.NoError(t, m.Steps(-1)) // 000014: the (text)-signature lookup, back to the name-only one
 	require.NoError(t, m.Steps(-4)) // 000013 (the indexed lookup function) and 000010 to 000012 (its indexes): see audit_index_migrations_test.go
 	require.NoError(t, m.Steps(-1)) // 000009: the pinned trigger function, back to the unpinned one
 	assert.EqualValues(t, 0, count(t, db, `SELECT count(*) FROM pg_proc WHERE proname = 'canonicalise_customer_id' AND proconfig IS NOT NULL`))
@@ -542,4 +544,48 @@ func TestMigration000009_TriggerIgnoresAHostileSearchPath(t *testing.T) {
 	var stored string
 	require.NoError(t, conn.QueryRowContext(context.Background(), `SELECT customer_id FROM public.agreements WHERE id = $1`, id).Scan(&stored))
 	assert.Equal(t, lower, stored, "the trigger called the real function, not the one first on the path")
+}
+
+// Migration 000014: the lookup resolves the (text) signature only. An overload with another signature in a
+// schema on the search_path (created before 000006, so it is the older row in the catalog) is not taken
+// for canonical_customer_id(text): the trigger still works afterwards.
+func TestMigration000014_IgnoresAnOverloadInAnotherSchema(t *testing.T) {
+	u, err := url.Parse(freshDBURL(t, "agreement_overload"))
+	require.NoError(t, err)
+	plain := openGorm(t, u.String())
+	require.NoError(t, plain.Exec(`CREATE SCHEMA other`).Error)
+	require.NoError(t, plain.Exec(`CREATE FUNCTION other.canonical_customer_id(id integer) RETURNS integer LANGUAGE sql AS $$ SELECT id $$`).Error)
+
+	q := u.Query()
+	q.Set("search_path", "public,other")
+	u.RawQuery = q.Encode()
+	m, err := migrate.New("file://"+migrationsDir, u.String())
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = m.Close() })
+	require.NoError(t, m.Up())
+
+	const upper, lower = "0A1B2C3D-0000-4000-8000-ABCDEF012345", "0a1b2c3d-0000-4000-8000-abcdef012345"
+	var stored string
+	require.NoError(t, plain.Raw(`INSERT INTO agreements (id, order_id, customer_id, name, agreement_type, valid_from, valid_until)
+		VALUES (?, ?, ?, 'n', 'customer', now(), now()) RETURNING customer_id`, newUUID(), newUUID(), upper).Scan(&stored).Error)
+	assert.Equal(t, lower, stored, "the trigger resolved the text function, not the integer overload")
+}
+
+// Migration 000014 names what is wrong when canonical_customer_id(text) is not visible.
+func TestMigration000014_MissingFunctionIsAClearError(t *testing.T) {
+	url := freshDBURL(t, "agreement_missing_fn")
+	m, err := migrate.New("file://"+migrationsDir, url)
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = m.Close() })
+	require.NoError(t, m.Migrate(13))
+	require.NoError(t, openGorm(t, url).Exec(`DROP FUNCTION canonical_customer_id(text) CASCADE`).Error)
+	err = m.Up()
+	require.Error(t, err)
+	// golang-migrate echoes the migration source in its error, and the source contains the RAISE
+	// text, so match only the server-side part ("(details: pq: <message> (<sqlstate>))"): it is
+	// there only when the database really raised it.
+	_, serverSide, found := strings.Cut(err.Error(), "(details: pq: ")
+	require.True(t, found, "error carries no server-side detail: %v", err)
+	assert.Contains(t, serverSide, "canonical_customer_id(text) is not visible on the search_path")
+	assert.Contains(t, serverSide, "(P0001)")
 }
