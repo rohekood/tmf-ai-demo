@@ -37,5 +37,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Comment-only code change matches MIGRATIONS.md s.3/s.5 item 5 and the 000006/000010 files (both start with SET LOCAL lock_timeout; 000007-9 are single-statement CONCURRENTLY files). Decision sound: applied 000006 is immutable. #1317 merged; Go (services/service-inventory) passed in its CI. Coverage gate 100% local, golangci-lint 0 issues, gofmt clean, board validator clean."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T06:26:40Z",
+    "verdict": "merge",
+    "notes": "Rebased onto origin/main. Skimmed diff (comment-only in erase_test.go plus task JSON). Comment checked against MIGRATIONS.md s.3 and s.5 item 5 and service-inventory migrations 000006-000010 (000006/000010 function-only with prefix, 000007-9 single-statement CONCURRENTLY). CI tick evidence matches gh pr checks 1317 (Go service-inventory pass, run 53253417920). golangci-lint 0 issues, go vet clean, board validator clean."
   }
 }
