@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from gap-025-service-ordering-termination-after-retry-followups-followups-followups review",
+  "description": "Non-blocking finding from the review of PR 1343 (https://github.com/rohekood/tmf-ai-demo/pull/1343) of gap-025-service-ordering-termination-after-retry-followups-followups-followups.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/service-ordering",
+  "depends_on": [
+    "gap-025-service-ordering-termination-after-retry-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "TestRetryFailedOrder_ConcurrentTicketsPlaceOneRetryThroughTheRepository can still pass without the advisory lock (mutation removing LockExternalID in RetryFailedOrder was missed in 1 of 6 runs; about 13-17% per test run even with the 5x loop). Force the overlap deterministically (e.g. a sync point inside the transaction via a wrapping repository that blocks after FindOrder until both callers have read the failed order, or holding the advisory lock from the test) so the test fails on every run without the lock, then drop the repeat loop",
+      "done": false
+    }
+  ]
+}

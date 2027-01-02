@@ -204,3 +204,42 @@ func TestTermination_OfRetriesCreatedInTheSameInstantIsDeterministicThroughTheRe
 		assert.Equal(t, s.activationOf(t, a), target, "the completed retry beats the running one created at the same instant")
 	}
 }
+
+// Two fallout tickets of one failed order resolved at once (two operators, or a redelivery beside a
+// second resolution) place exactly one retry: the product order's advisory lock serialises them, and
+// the second finds the first's live order.
+func TestRetryFailedOrder_ConcurrentTicketsPlaceOneRetryThroughTheRepository(t *testing.T) {
+	for run := 0; run < 5; run++ { // a race is not always lost: repeat it
+		concurrentRetries(t)
+	}
+}
+
+func concurrentRetries(t *testing.T) {
+	t.Helper()
+	s := newRetriedSale(t)
+	ctx := context.Background()
+	tickets := []string{ticketA, ticketB}
+	errs := make(chan error, len(tickets))
+	start := make(chan struct{})
+	for _, ticket := range tickets {
+		go func() {
+			<-start
+			errs <- s.svc.RetryFailedOrder(ctx, domain.RetryCommand{TicketID: ticket, ServiceOrderID: s.original.ID})
+		}()
+	}
+	close(start)
+	for range tickets {
+		require.NoError(t, <-errs)
+	}
+
+	orders, _, err := s.f.repo.ListOrders(ctx, domain.OrderFilter{OrderID: "ord-1", Limit: 100})
+	require.NoError(t, err)
+	retries := 0
+	for _, o := range orders {
+		if o.ID != s.original.ID {
+			retries++
+			assert.Equal(t, domain.StateInProgress, o.State)
+		}
+	}
+	assert.Equal(t, 1, retries, "exactly one retry beside the failed original")
+}

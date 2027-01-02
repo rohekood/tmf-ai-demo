@@ -736,8 +736,9 @@ REST `POST serviceOrder` takes the same body.
   Closing the window needs Order Management to ask this service before it accepts the termination, or a fulfilment lock a retry respects;
   neither exists and both are outside this service.
 * **Deactivate.** A completed original with a completed activation for the item gets a deactivation, stored in `activation_requests`
-  (externalId `<delete order id>:<item id>`; the original activation's externalId is the target of the `cmd.service.deactivation.create` payload, `target_external_id`, and is not stored: the table has no such column) and `cmd.service.deactivation.create` is
-  queued in the same transaction (docs/interfaces/service-activation.json). The order stays `inProgress`.
+  (externalId `<delete order id>:<item id>`; the original activation's externalId is the target of the
+  `cmd.service.deactivation.create` payload, `target_external_id`, and is not stored: the table has no such column)
+  and `cmd.service.deactivation.create` is queued in the same transaction (docs/interfaces/service-activation.json). The order stays `inProgress`.
 * **Results.** `evt.service.deactivation.completed|failed` arrive on `q.service.ordering.activation` (the two keys are bound there next to the
   activation results; same dead letters) and are applied under the order's row lock like an activation result. When every deactivation
   completed, `completeTermination` runs: it **releases the resources** (`releaseTargets`: each original resource request that is completed
