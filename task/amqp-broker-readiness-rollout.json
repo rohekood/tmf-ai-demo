@@ -159,5 +159,11 @@
       "rationale": "The host is heavily loaded; the orchestrator asked for -p 1 and one run per service. The new timeout test was mutation-checked on account-payment: removing the deadline check made TestAwaitBroker_TimesOutWhenUnreachable hang to the timeout instead of passing. Rejected: -count=3 per package (x22 packages of container-backed tests on a loaded host)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/amqp-broker-readiness-rollout",
+    "pr_number": 1297,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1297",
+    "pushed_at": "2027-01-02T02:34:31Z"
+  }
 }
