@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Mutation (LockExternalID removed), -race -count=20: 20/20 failed; real code 20/20 passed. Coverage gate 100%, full service-ordering suite, golangci-lint, go vet, gofmt, board validator pass. Gates cannot deadlock (first gate 30s, second 1s; both callers always reach the first since no lock precedes it). Non-blocking findings tracked in the -followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T07:43:42Z",
+    "verdict": "merge",
+    "notes": "Rebased onto origin/main (was 6 behind). Read the diff (test-only gate wrapper). Mutation: LockExternalID disabled, -race -count=10 failed 10 of 10; real code passed 10 of 10 (and once more singly). golangci-lint 0 issues; board validator no violations; follow-up task well-formed."
   }
 }
