@@ -58,6 +58,12 @@
       "recorded_by": "task-worker",
       "decision": "A periodic run whose bill run holds a charge for a transient reason (orderNotRecorded, checkoutPaymentNotFound; domain.HeldTransient) is not recorded in bill_cycle_runs, so the next pass runs the account again; it is counted in CycleResult.Deferred and logged. Holds for good (taxRateUnknown, malformedCharge, productTerminated) are still recorded. Also rebased onto main (#1147 took umbrella 0.57.0; #1244 is to take 0.58.0) and set the umbrella to 0.59.0 with Chart.lock refreshed from a temp copy; raise-gitops-billing-cycle-items now names 0.59.0.",
       "rationale": "A cycle row means done (migration, ARCHITECTURE s.4); recording a run with charges still to come would skip the account for the rest of the period. Rejected: a cap on retries of permanent-only holds (they are recorded, so no retry loop exists; the reviewer's follow-up stays out of scope) and marking transient holds as Failed (they are not errors). The earlier decision text naming umbrella 0.57.0 is append-only and superseded by this one."
+    },
+    {
+      "timestamp": "2027-01-02T02:03:19Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-bumped the tmf-platform umbrella chart to 0.59.0 after rebasing onto main (umbrella 0.58.0), and regenerated Chart.lock (billing-invoicing 0.6.0, bff 0.11.0 from main).",
+      "rationale": "Main moved the umbrella to 0.58.0 while this PR also targeted it; mechanical conflict resolution, no code change."
     }
   ],
   "git": {
