@@ -23,13 +23,19 @@ func NewRetention(db *gorm.DB) *Retention { return &Retention{db: db} }
 // (set once, 24 hours after the first add), updated_at and created_at, so a cart that is still being
 // edited after its valid_for_end is never taken; a cart with none of the three is kept. It works in
 // batches of at most batch carts, each in its own short transaction as the system user, and stops
-// when a batch comes back short or ctx ends. Rows another transaction holds are skipped and found
+// when a batch comes back short, maxCarts carts went in this pass (the rest is the next pass's, so a
+// first run on a large backlog cannot hold the pool for long) or ctx ends. Rows another transaction holds are skipped and found
 // on the next run. The audit copies of the deleted rows are the audit retention's (13 months).
-func (r *Retention) PruneCarts(ctx context.Context, cutoff time.Time, batch int) (carts, items int64, err error) {
+func (r *Retention) PruneCarts(ctx context.Context, cutoff time.Time, batch, maxCarts int) (carts, items int64, err error) {
 	for ctx.Err() == nil {
-		c, i, batchErr := r.pruneBatch(ctx, cutoff.UTC(), batch)
+		// The last batch of a pass is cut to what the cap leaves, so the cap is exact.
+		size := int64(batch)
+		if left := int64(maxCarts) - carts; left < size {
+			size = left
+		}
+		c, i, batchErr := r.pruneBatch(ctx, cutoff.UTC(), int(size))
 		carts, items = carts+c, items+i
-		if batchErr != nil || c < int64(batch) {
+		if batchErr != nil || c < size || carts >= int64(maxCarts) {
 			return carts, items, batchErr
 		}
 	}

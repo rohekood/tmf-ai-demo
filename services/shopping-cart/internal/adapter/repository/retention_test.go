@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	"tmf/services/shopping-cart/internal/adapter/repository"
+	"tmf/services/shopping-cart/internal/core/domain"
 )
 
 // insertCart writes a cart straight into the table with the three timestamps the pruner looks at
@@ -49,7 +50,7 @@ func TestPruneCarts_DeletesOnlyTheCartsPastTheCutoffWithTheirItems(t *testing.T)
 	justCreated := insertCart(t, db, nil, nil, tp(-time.Hour))
 	noTimestamps := insertCart(t, db, nil, nil, nil)
 
-	carts, items, err := repository.NewRetention(db).PruneCarts(context.Background(), cutoff, 100)
+	carts, items, err := repository.NewRetention(db).PruneCarts(context.Background(), cutoff, 100, 1000)
 
 	require.NoError(t, err)
 	assert.GreaterOrEqual(t, carts, int64(2))
@@ -75,12 +76,68 @@ func TestPruneCarts_WorksInBatchesUntilNothingIsLeft(t *testing.T) {
 		ids = append(ids, insertCart(t, db, tp(old), tp(old), tp(old)))
 	}
 
-	carts, items, err := repository.NewRetention(db).PruneCarts(context.Background(), time.Now().Add(-time.Hour), 2)
+	carts, items, err := repository.NewRetention(db).PruneCarts(context.Background(), time.Now().Add(-time.Hour), 2, 1000)
 
 	require.NoError(t, err)
 	assert.GreaterOrEqual(t, carts, int64(5))
 	assert.GreaterOrEqual(t, items, int64(5))
 	assert.Zero(t, count(t, db, `SELECT count(*) FROM carts WHERE id IN ?`, ids))
+}
+
+func TestPruneCarts_StopsAtThePerPassCapAndTheNextPassTakesTheRest(t *testing.T) {
+	db := setupDB(t)
+	store := repository.NewRetention(db)
+	cutoff := time.Now().Add(-time.Hour)
+	// Carts an earlier run left past the cutoff would take a share of the cap: clear them first.
+	_, _, err := store.PruneCarts(context.Background(), cutoff, 100, 1000000)
+	require.NoError(t, err)
+	old := -30 * 24 * time.Hour
+	var ids []string
+	for range 5 {
+		ids = append(ids, insertCart(t, db, tp(old), tp(old), tp(old)))
+	}
+	remaining := func() int64 { return count(t, db, `SELECT count(*) FROM carts WHERE id IN ?`, ids) }
+
+	// A cap of 3 with batches of 2 deletes 2, then only 1: exactly the cap, never a whole batch over.
+	carts, _, err := store.PruneCarts(context.Background(), cutoff, 2, 3)
+	require.NoError(t, err)
+	assert.EqualValues(t, 3, carts)
+	assert.EqualValues(t, 2, remaining())
+
+	// The next pass finds the rest; a backlog under the cap ends on the short batch.
+	carts, _, err = store.PruneCarts(context.Background(), cutoff, 2, 3)
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, carts)
+	assert.Zero(t, remaining())
+}
+
+func TestPruneCarts_TheAuditRowsOfAPrunedCartAreRedactedByALaterErasure(t *testing.T) {
+	db := setupDB(t)
+	customer := uuid.NewString()
+	c, e := personalCart(customer)
+	require.NoError(t, newRepo(t, db).Save(asUser(customer), c, []domain.OutboxEvent{e}))
+	old := time.Now().UTC().Add(-30 * 24 * time.Hour)
+	require.NoError(t, db.Exec(`UPDATE carts SET valid_for_end = ?, updated_at = ?, created_at = ? WHERE id = ?`, old, old, old, c.ID).Error)
+
+	carts, _, err := repository.NewRetention(db).PruneCarts(context.Background(), time.Now().Add(-time.Hour), 100, 1000)
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, carts, int64(1))
+	require.False(t, cartExists(t, db, c.ID))
+	// The pruned cart is gone, but its audit copies keep the customer (the 13 month audit retention).
+	named := `SELECT count(*) FROM audit.logged_actions WHERE (original_data->>'customer_id' = ? OR new_data->>'customer_id' = ?)`
+	require.NotZero(t, count(t, db, named, customer, customer))
+	require.NotZero(t, count(t, db, `SELECT count(*) FROM audit.logged_actions WHERE action = 'D' AND table_name = 'carts'
+		AND original_data->>'id' = ? AND original_data->>'customer_id' = ?`, c.ID, customer))
+
+	// The customer's erasure finds no cart, yet redacts those audit rows.
+	require.NoError(t, newEraser(t, db).EraseCustomer(asUser(customer), customer))
+
+	assert.Zero(t, count(t, db, named, customer, customer), "no audit row names the customer")
+	assert.Zero(t, count(t, db, `SELECT count(*) FROM audit.logged_actions WHERE original_data::text LIKE ? OR new_data::text LIKE ?`,
+		"%"+customer+"%", "%"+customer+"%"))
+	assert.NotZero(t, count(t, db, `SELECT count(*) FROM audit.logged_actions WHERE action = 'D' AND table_name = 'carts'
+		AND original_data->>'id' = ? AND original_data->>'customer_id' LIKE 'erased-%' AND (original_data->>'redacted')::boolean`, c.ID),
+		"the delete of the pruned cart is kept, redacted")
 }
 
 func TestPruneCarts_StopsWhenTheContextEnds(t *testing.T) {
@@ -89,7 +146,7 @@ func TestPruneCarts_StopsWhenTheContextEnds(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	carts, items, err := repository.NewRetention(db).PruneCarts(ctx, time.Now(), 10)
+	carts, items, err := repository.NewRetention(db).PruneCarts(ctx, time.Now(), 10, 1000)
 
 	assert.ErrorIs(t, err, context.Canceled)
 	assert.Zero(t, carts+items)
@@ -109,7 +166,7 @@ func TestPruneCarts_AFailedStatementRollsTheBatchBack(t *testing.T) {
 			id := insertCart(t, db, tp(-30*24*time.Hour), tp(-30*24*time.Hour), tp(-30*24*time.Hour))
 			failWhen(t, db, step.kind, step.needle)
 
-			carts, items, err := repository.NewRetention(db).PruneCarts(context.Background(), time.Now().Add(-time.Hour), 10)
+			carts, items, err := repository.NewRetention(db).PruneCarts(context.Background(), time.Now().Add(-time.Hour), 10, 1000)
 
 			require.ErrorIs(t, err, errInjected)
 			assert.Zero(t, carts+items)

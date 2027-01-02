@@ -2,6 +2,7 @@ package usecase_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"strings"
@@ -33,6 +34,23 @@ type fakeRepo struct {
 	racer *domain.Charge
 	// skip names the charge types the fake treats as stored already (ON CONFLICT DO NOTHING).
 	skip map[string]bool
+	// rated / ratedErr answer OrderRated.
+	rated    bool
+	ratedErr error
+}
+
+func (f *fakeRepo) OrderRated(context.Context, string) (bool, error) { return f.rated, f.ratedErr }
+
+// fakeOrders is Order Management: it answers the order it holds, or err, and records what was asked.
+type fakeOrders struct {
+	order domain.OrderEvent
+	err   error
+	asked []string
+}
+
+func (f *fakeOrders) CompletedOrder(_ context.Context, id string) (domain.OrderEvent, error) {
+	f.asked = append(f.asked, id)
+	return f.order, f.err
 }
 
 // fakePub records the announced charges; err fails every publish.
@@ -246,4 +264,113 @@ func TestListCharges(t *testing.T) {
 	assert.Len(t, got, 1)
 	assert.EqualValues(t, 1, total)
 	assert.Equal(t, "c1", repo.listed)
+}
+
+const unrated = `[{"id":"i1","offeringId":"o","quantity":2,"itemPrice":[
+	{"priceType":"recurring","unitPrice":10,"currency":"EUR"}]}]`
+
+var rates = map[string]json.Number{"i1": "0.2"}
+
+// setupHand is the service wired to Order Management holding the order.
+func setupHand(stored domain.OrderEvent, opts ...usecase.Option) (*usecase.Service, *fakeRepo, *fakePub, *fakeOrders) {
+	repo := &fakeRepo{}
+	pub := &fakePub{repo: repo}
+	om := &fakeOrders{order: stored}
+	return usecase.New(repo, &fakeTM{repo: repo}, nil, pub, append([]usecase.Option{usecase.WithOrders(om)}, opts...)...), repo, pub, om
+}
+
+func TestRateOrderWithTaxRates_RatesTheStoredOrderAndAnnouncesItLikeTheConsumer(t *testing.T) {
+	stored := order("cust-1", unrated)
+	svc, repo, pub, om := setupHand(stored)
+
+	got, err := svc.RateOrderWithTaxRates(context.Background(), stored.OrderID, rates)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{stored.OrderID}, om.asked)
+	require.Len(t, got, 1)
+	assert.EqualValues(t, 2400, got[0].Gross, "20.00 + 20%, the stored price")
+	assert.Equal(t, "cust-1", got[0].CustomerID, "the stored order's customer")
+	assert.Equal(t, "0.2000", got[0].TaxRate)
+	assert.Equal(t, repo.created[0], pub.charges, "announced like a consumed order")
+	assert.Equal(t, []bool{true}, pub.inTx)
+}
+
+func TestRateOrderWithTaxRates_ARaceWithTheConsumerInsertsNothingTwice(t *testing.T) {
+	stored := order("cust-1", unrated)
+	svc, repo, pub, _ := setupHand(stored)
+	repo.skip = map[string]bool{domain.TypeRecurring: true}
+
+	got, err := svc.RateOrderWithTaxRates(context.Background(), stored.OrderID, rates)
+
+	require.NoError(t, err)
+	assert.Empty(t, got)
+	assert.Empty(t, pub.charges)
+}
+
+func TestRateOrderWithTaxRates_NamesTheAccountOnTheCharges(t *testing.T) {
+	stored := order("cust-1", unrated)
+	svc, repo, pub, _ := setupHand(stored, usecase.WithAccounts(&fakeAccounts{byCustomer: map[string]string{"cust-1": "acc-1"}}))
+
+	got, err := svc.RateOrderWithTaxRates(context.Background(), stored.OrderID, rates)
+
+	require.NoError(t, err)
+	assert.Equal(t, "acc-1", got[0].AccountID)
+	assert.Equal(t, "acc-1", pub.charges[0].AccountID)
+	assert.Empty(t, repo.created[0][0].AccountID, "the repository's slice is not changed")
+}
+
+func TestRateOrderWithTaxRates_IsOffWithoutOrderManagement(t *testing.T) {
+	svc, repo, _ := setup()
+	_, err := svc.RateOrderWithTaxRates(context.Background(), order("c", unrated).OrderID, rates)
+	assert.ErrorIs(t, err, domain.ErrOrdersDisabled)
+	assert.Empty(t, repo.created)
+}
+
+func TestRateOrderWithTaxRates_Refuses(t *testing.T) {
+	ctx := context.Background()
+	stored := order("cust-1", unrated)
+	id := stored.OrderID
+
+	for name, tc := range map[string]struct {
+		id     string
+		stored domain.OrderEvent
+		setup  func(*fakeRepo, *fakeOrders)
+		rates  map[string]json.Number
+		want   error
+	}{
+		"an orderId that is no UUID":  {"nope", stored, nil, rates, domain.ErrInvalidRating},
+		"an order rated already":      {id, stored, func(r *fakeRepo, _ *fakeOrders) { r.rated = true }, rates, domain.ErrOrderRated},
+		"an unknown order":            {id, stored, func(_ *fakeRepo, o *fakeOrders) { o.err = domain.ErrNotFound }, rates, domain.ErrNotFound},
+		"an order not completed":      {id, stored, func(_ *fakeRepo, o *fakeOrders) { o.err = domain.ErrOrderNotCompleted }, rates, domain.ErrOrderNotCompleted},
+		"order management down":       {id, stored, func(_ *fakeRepo, o *fakeOrders) { o.err = domain.ErrOrdersUnavailable }, rates, domain.ErrOrdersUnavailable},
+		"a stored order w/o customer": {id, order("", unrated), nil, rates, domain.ErrInvalidRating},
+		"rates that fit no item":      {id, stored, nil, map[string]json.Number{"zz": "0.2"}, domain.ErrInvalidRating},
+		"an order unratable still": {id, order("c", `[{"id":"i1","itemPrice":[{"priceType":"recurring","unitPrice":-1}]}]`), nil,
+			rates, domain.ErrInvalidEvent},
+	} {
+		svc, repo, _, om := setupHand(tc.stored)
+		if tc.setup != nil {
+			tc.setup(repo, om)
+		}
+		_, err := svc.RateOrderWithTaxRates(ctx, tc.id, tc.rates)
+		assert.ErrorIs(t, err, tc.want, name)
+		assert.Empty(t, repo.created, name)
+	}
+}
+
+func TestRateOrderWithTaxRates_FailuresOfTheStoreAndOfAccountsPassThrough(t *testing.T) {
+	stored := order("c", unrated)
+	svc, repo, _, _ := setupHand(stored)
+	repo.insertErr = errors.New("db down")
+	_, err := svc.RateOrderWithTaxRates(context.Background(), stored.OrderID, rates)
+	assert.ErrorIs(t, err, repo.insertErr)
+
+	svc, repo, _, _ = setupHand(stored)
+	repo.ratedErr = errors.New("count failed")
+	_, err = svc.RateOrderWithTaxRates(context.Background(), stored.OrderID, rates)
+	assert.ErrorIs(t, err, repo.ratedErr)
+
+	svc, _, _, _ = setupHand(stored, usecase.WithAccounts(&fakeAccounts{err: domain.ErrAccountUnavailable}))
+	_, err = svc.RateOrderWithTaxRates(context.Background(), stored.OrderID, rates)
+	assert.ErrorIs(t, err, domain.ErrAccountUnavailable)
 }

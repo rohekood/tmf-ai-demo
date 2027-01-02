@@ -68,6 +68,11 @@ func (s *Service) forgetUnseen(seen map[string]struct{}) {
 // workOpenCases plans and moves every open case, one page of dunPage at a time by bill id, and
 // notes each bill in seen. The scan always runs to the end of the open set, so the order of the
 // pages (bill id, not overdue_at) decides nothing about which bills a pass works.
+//
+// NOTE: do not cap the work of a pass here without changing the paging: a cap would starve the
+// later bill ids, so it must order and page by (overdue_at, bill_id) with an index on them (decision
+// of real-dunning-overdue-bills-followups-followups). TestDunningPass_TheOpenCasesScanIsNotCappedPerPass
+// guards it.
 func (s *Service) workOpenCases(ctx context.Context, now time.Time, seen map[string]struct{}) (int, error) {
 	moved, after := 0, ""
 	for {

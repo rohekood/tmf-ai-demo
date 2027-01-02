@@ -210,6 +210,7 @@ func run() error {
 	slog.Info("rate limiting", "enabled", cfg.RateLimit.Enabled, "user", cfg.RateLimit.User, "ip", cfg.RateLimit.IP,
 		"ws_connect", cfg.RateLimit.WSConnect, "ws_message", cfg.RateLimit.WSMessage,
 		"max_keys", cfg.RateLimit.MaxKeys, "trusted_proxies", len(cfg.RateLimit.TrustedProxies))
+	cfg.RateLimit.LogTrustedProxies(slog.Default())
 	// 4a. Debug consumer: runs only while a /ws/debug client is connected. The hub
 	// calls Reconcile when its first client arrives or its last one leaves. The
 	// hook is set before Run starts; the seam is read here so a goroutine does not
@@ -324,10 +325,11 @@ func run() error {
 	authMiddleware := auth.EnsureValidToken(authValidator, cfg.Auth0Domain, cfg.Auth0Audience)
 	optionalAuth := auth.OptionalToken(authValidator)
 
-	// Every /api request also passes limiter.PreAuth before authentication: a coarse
-	// per-address ceiling that bounds failed authentication.
-	// /api requests are rate limited after authentication, so the limiter sees the
-	// caller's identity: per user for a valid token, per client address otherwise.
+	// Every /api request passes three stages in order: limiter.PreAuth (a coarse
+	// per-address ceiling, counted before the token is checked so failed
+	// authentication is bounded), then authentication, then limiter.API (after
+	// authentication, so it sees the caller's identity: per user for a valid
+	// token, per client address otherwise).
 	apiMux := limiter.API(mux)
 	publicAPI := limiter.PreAuth(optionalAuth(apiMux))
 	protectedAPI := limiter.PreAuth(authMiddleware(apiMux))

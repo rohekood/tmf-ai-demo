@@ -1,0 +1,42 @@
+{
+  "title": "Follow-ups from gap-023-vat-rate-overrides-followups-ui-line-tax-followups review",
+  "description": "Non-blocking findings from the review of gap-023-vat-rate-overrides-followups-ui-line-tax-followups (PR #1344, https://github.com/rohekood/tmf-ai-demo/pull/1344).",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/self-service",
+  "depends_on": [
+    "gap-023-vat-rate-overrides-followups-ui-line-tax-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Smoke flake: the checkout-malformed scenario once failed with 'test card group does not hold the three test cards' during a full yarn smoke run under heavy host load, and passes alone and in a later full run; find the race (the radio group is probably counted before the card list has rendered) and wait for the three radios before counting, so the run is stable",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T07:56:44Z",
+      "recorded_by": "task-worker",
+      "decision": "In the smoke's checkCheckout, wait for the Test card group (30s) and for its third radio (30s), then poll the radio count until it is exactly three (5s) before asserting, instead of a single immediate count after a 10s wait.",
+      "rationale": "The card list renders after the payment config loads, which is slow on a loaded host; a one-shot count can read a render in progress. Rejected: a fixed sleep (slow and still racy) and relaxing the assertion to at-least-three (would hide extra radios)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-023-vat-rate-overrides-followups-ui-line-tax-followups-followups",
+    "pr_number": 1367,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1367",
+    "pushed_at": "2027-01-02T07:57:03Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T07:59:50Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1367",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Smoke-only change. SMOKE_ONLY=checkout-malformed passed 4 times (3 plain, 1 with 4 busy loops at load ~30); mutation (expect 4 radios) made the run fail with 'test card group does not hold the three test cards', so the message still fires for a wrong count; an absent group or third radio still fails by waitFor timeout (30s). ui coverage gate 100%, yarn lint rc 0. Total worst case 65s only on failure. Caveat: original 10s wait on nth(2) already guaranteed >=3 radios, so the true cause of the flake is unproven; tracked in follow-ups. CI jobs (only CodeQL Analyze visible) were still pending."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T08:00:50Z",
+    "verdict": "merge",
+    "notes": "Skimmed diff (smoke/run.mjs only plus follow-up task). Ran SMOKE_ONLY=checkout-malformed yarn smoke twice (both passed), yarn lint rc 0, board validator clean, branch not behind origin/main. The item's wording 'wait for the three radios before counting' was already met by the old nth(2) waitFor; the change adds a group wait, longer timeouts and a poll for exactly three, a modest hardening. The true cause is unproven, and that is honestly tracked in the -followups follow-up (report actual count/labels, one locator). Accepted as a stabilisation attempt, not a proven root-cause fix."
+  }
+}

@@ -75,7 +75,7 @@ chart can render it (`prometheusRule.enabled`, needs the Prometheus Operator CRD
 3. Fix the cause (a migration not applied, a database down), then **replay the dead letter**: shovel or
    move the message from the DLQ back to the queue. It is safe: the erase is idempotent and the service
    confirms again.
-   **appointment:** a customer with more than 4 live visits can be dead-lettered half-erased (on the ledger, the visits
+   **appointment:** a customer with more live visits than `1 + rabbitmq.DefaultMaxRetries` (each attempt cancels one visit when the provider is slow) can be dead-lettered half-erased (on the ledger, the visits
    cancelled so far stay cancelled, nothing anonymised, no confirmation). The same replay finishes it with a fresh
    cancel budget; details in `services/appointment/docs/ARCHITECTURE.md` ("Runbook: a dead-lettered erase").
 4. A service that is not deployed yet can never confirm: take it out of `ERASURE_EXPECTED_SERVICES` only

@@ -2,6 +2,7 @@ package repository_test
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 
 	"tmf/services/service-ordering/internal/adapter/repository"
 	"tmf/services/service-ordering/internal/core/domain"
+	"tmf/services/service-ordering/internal/core/ports"
 	"tmf/services/service-ordering/internal/usecase"
 )
 
@@ -205,29 +207,145 @@ func TestTermination_OfRetriesCreatedInTheSameInstantIsDeterministicThroughTheRe
 	}
 }
 
-// Two fallout tickets of one failed order resolved at once (two operators, or a redelivery beside a
-// second resolution) place exactly one retry: the product order's advisory lock serialises them, and
-// the second finds the first's live order.
-func TestRetryFailedOrder_ConcurrentTicketsPlaceOneRetryThroughTheRepository(t *testing.T) {
-	for run := 0; run < 5; run++ { // a race is not always lost: repeat it
-		concurrentRetries(t)
+// gateBound is how long a gate waits before it gives up and reports the test as failed: a generous
+// upper bound (a loaded host is slow), never the thing a passing run waits for.
+const gateBound = 60 * time.Second
+
+type callerKey struct{}
+
+// asCaller tags the context with the caller's name, which the gate counts.
+func asCaller(ctx context.Context, name string) context.Context {
+	return context.WithValue(ctx, callerKey{}, name)
+}
+
+// gate lets a fixed number of distinct callers through together: each waits at it until all have
+// arrived (a caller arriving twice counts once). When blocked is set, the gate is also released as
+// soon as it reports that a caller cannot arrive because the lock under test holds it back, so no
+// wall-clock guess is involved; the bound only turns a hang into a failure.
+type gate struct {
+	t       *testing.T
+	mu      sync.Mutex
+	want    int
+	callers map[string]struct{}
+	open    chan struct{}
+	blocked func() bool
+}
+
+func newGate(t *testing.T, want int, blocked func() bool) *gate {
+	return &gate{t: t, want: want, callers: map[string]struct{}{}, open: make(chan struct{}), blocked: blocked}
+}
+
+func (g *gate) wait(ctx context.Context) {
+	name, _ := ctx.Value(callerKey{}).(string)
+	g.mu.Lock()
+	g.callers[name] = struct{}{}
+	if len(g.callers) == g.want {
+		close(g.open)
+	}
+	g.mu.Unlock()
+	deadline := time.After(gateBound)
+	poll := time.NewTicker(10 * time.Millisecond)
+	defer poll.Stop()
+	for {
+		select {
+		case <-g.open:
+			return
+		case <-deadline:
+			g.t.Errorf("gate not released within %s", gateBound)
+			return
+		case <-poll.C:
+			if g.blocked != nil && g.blocked() {
+				return
+			}
+		}
 	}
 }
 
-func concurrentRetries(t *testing.T) {
+// advisoryKey is the pg_locks identity (classid, objid, objsubid) of the advisory lock that
+// LockExternalID takes on the product order id. It is read back from a real LockExternalID call (the
+// lock shows in pg_locks for the holding backend), so the test cannot drift from how the code
+// computes the key.
+type advisoryKey struct{ classID, objID, subID int64 }
+
+func lockedKey(t *testing.T, f fixture, productOrderID string) advisoryKey {
 	t.Helper()
+	var k advisoryKey
+	require.NoError(t, f.run(func(ctx context.Context) error {
+		if err := f.repo.LockExternalID(ctx, productOrderID); err != nil {
+			return err
+		}
+		tx, err := repository.WriteTx(ctx)
+		if err != nil {
+			return err
+		}
+		return tx.Raw(`SELECT classid::bigint, objid::bigint, objsubid::bigint FROM pg_locks
+			WHERE locktype = 'advisory' AND granted AND pid = pg_backend_pid()
+			AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`).Row().Scan(&k.classID, &k.objID, &k.subID)
+	}))
+	return k
+}
+
+// advisoryLockWaiting reports whether a backend of this test's database waits for the advisory lock
+// on the product order id: the second retry, held back by that lock while the first is stopped at the
+// gate. Other databases and other keys (the cluster is shared) do not count.
+func advisoryLockWaiting(t *testing.T, f fixture, productOrderID string) func() bool {
+	key := lockedKey(t, f, productOrderID)
+	return func() bool {
+		var n int64
+		if err := f.db.Raw(`SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+			AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+			AND classid::bigint = ? AND objid::bigint = ? AND objsubid::bigint = ?`, key.classID, key.objID, key.subID).Scan(&n).Error; err != nil {
+			t.Errorf("read pg_locks: %v", err)
+			return true
+		}
+		return n > 0
+	}
+}
+
+// overlappingRepo holds both concurrent retries at two points of the transaction, so they overlap
+// whether or not the service serialises them: once both have read the failed order (before the
+// advisory lock, which comes right after), and once both have listed the product order's orders (the
+// check for a live order, just before the create). Without the lock both reach the second point and
+// both see no live order, so both create a retry; with it the second caller waits for the lock and
+// cannot arrive; the gate sees it waiting in pg_locks and lets the first go, and the second then finds the first's retry.
+type overlappingRepo struct {
+	ports.Repository
+	failedRead, listed *gate
+}
+
+func (r overlappingRepo) FindOrder(ctx context.Context, ref domain.OrderRef, forUpdate bool) (domain.Order, error) {
+	o, err := r.Repository.FindOrder(ctx, ref, forUpdate)
+	if err == nil && ref.ID != "" {
+		r.failedRead.wait(ctx)
+	}
+	return o, err
+}
+
+func (r overlappingRepo) ListOrders(ctx context.Context, f domain.OrderFilter) ([]domain.Order, int64, error) {
+	orders, total, err := r.Repository.ListOrders(ctx, f)
+	if err == nil {
+		r.listed.wait(ctx)
+	}
+	return orders, total, err
+}
+
+// Two fallout tickets of one failed order resolved at once (two operators, or a redelivery beside a
+// second resolution) place exactly one retry: the product order's advisory lock serialises them, and
+// the second finds the first's live order. The overlap is forced (overlappingRepo), so the test fails
+// on every run that lacks the lock.
+func TestRetryFailedOrder_ConcurrentTicketsPlaceOneRetryThroughTheRepository(t *testing.T) {
 	s := newRetriedSale(t)
 	ctx := context.Background()
 	tickets := []string{ticketA, ticketB}
+	repo := overlappingRepo{Repository: s.f.repo, failedRead: newGate(t, len(tickets), nil), listed: newGate(t, len(tickets), advisoryLockWaiting(t, s.f, s.original.ProductOrderID()))}
+	svc := usecase.New(repo, repository.NewTransactionManager(s.f.db), nopPublisher{s.deactivations},
+		usecase.WithClock(func() time.Time { return t0 }), usecase.WithResourceAllocation(true))
 	errs := make(chan error, len(tickets))
-	start := make(chan struct{})
 	for _, ticket := range tickets {
 		go func() {
-			<-start
-			errs <- s.svc.RetryFailedOrder(ctx, domain.RetryCommand{TicketID: ticket, ServiceOrderID: s.original.ID})
+			errs <- svc.RetryFailedOrder(asCaller(ctx, ticket), domain.RetryCommand{TicketID: ticket, ServiceOrderID: s.original.ID})
 		}()
 	}
-	close(start)
 	for range tickets {
 		require.NoError(t, <-errs)
 	}
