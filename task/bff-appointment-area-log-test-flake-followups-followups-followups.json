@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2027-01-02T05:39:30Z",
@@ -35,5 +35,18 @@
     "pr_number": 1331,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1331",
     "pushed_at": "2027-01-02T05:42:09Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T05:50:04Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1331",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Checklist items 1 and 2 demand 'Reproduce, capture the full output and find the cause' under host load 80-120. They are ticked as 'not reproduced' at load ~13 with no reproduction attempt under artificial load and no cause found. That is not the deliverable; the wording does not allow an evidence-only close. Untick them, or reproduce under self-started CPU-burning load (stopped by PID), or hand the items off verbatim per the MOVED rule to a follow-up task.",
+        "file": "task/bff-appointment-area-log-test-flake-followups-followups-followups.json",
+        "line": 12
+      }
+    ],
+    "notes": "Guard test verified: mutation (pre-delete removed) fails with PRECONDITION_FAILED inequivalent arg durable for catalog_events; restored passes. Test cleans up its exchanges (subtest declareEventExchanges cleanup plus safety-net cleanup). Coverage gate 100% for services/self-service/bff; golangci-lint 0 issues. Only blocker is the ticked not-reproduced items."
   }
 }
