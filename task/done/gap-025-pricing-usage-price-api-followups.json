@@ -110,6 +110,12 @@
       "recorded_by": "orchestrator",
       "decision": "Rebased on main (tmf-platform umbrella 0.67.1 after #1292 and later merges, up to #1317). Umbrella stays 0.69.0; pricing 0.4.0 and rating 0.4.0 stay (main did not bump them). Chart.lock refreshed with the docs/KUBERNETES.md section 6 temp-copy recipe (also picks up main's service-inventory 0.1.1); scripts/check-helm-charts.sh, the default umbrella helm template render and the coverage gate for services/product-catalog-management and services/rating (100%) pass.",
       "rationale": "Main's umbrella moved to 0.67.1, conflicting with the PR's Chart.yaml and Chart.lock; 0.69.0 is still this PR's reserved umbrella version, so only the lock needed regenerating."
+    },
+    {
+      "timestamp": "2027-01-02T07:13:23Z",
+      "recorded_by": "orchestrator",
+      "decision": "Rebased on main (tmf-platform umbrella 0.74.0 after #1260, plus #1332 pricing and #1334 appointment). Umbrella moves from 0.69.0 to 0.78.0 (0.69.0 to 0.77.0 are taken or reserved); pricing 0.4.0 and rating 0.4.0 stay, as main's pricing chart is still 0.3.1 (#1332 changed only migrations and code) and rating is 0.2.0. No migration renumbering: this PR adds no pricing migration (main's pricing ends at 000017). Chart.lock refreshed with the docs/KUBERNETES.md section 6 temp-copy recipe; scripts/check-helm-charts.sh, the default umbrella helm template render and the coverage gate for services/product-catalog-management and services/rating (100%) pass.",
+      "rationale": "Main's umbrella moved to 0.74.0 and other open chart PRs hold 0.75.0 to 0.77.0, so this PR takes the next free umbrella version."
     }
   ],
   "git": {
