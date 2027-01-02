@@ -13,5 +13,11 @@
       "step": "docs/interfaces/external/wfm.md section 10 item 3: the added continuation lines are indented 2 spaces while the list item text is indented 3; align them so the Markdown list renders consistently",
       "done": true
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-wfm-port-followups-followups",
+    "pr_number": 1303,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1303",
+    "pushed_at": "2027-01-02T04:10:39Z"
+  }
 }
