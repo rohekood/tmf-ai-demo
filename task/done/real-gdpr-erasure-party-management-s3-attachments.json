@@ -88,5 +88,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 3 re-review at 44999317f. Unset-APP_ENV blocker resolved: TestLoadConfig_AttachmentStoreMockDefaultsOffWhenAppEnvIsTrulyUnset clears the env and asserts both vars absent. Mutation getEnv(\"APP_ENV\",\"dev\") makes it FAIL, reverted. Follow-up item ticked (not deleted) with a decision. Tests -race ./internal/config ./cmd/server pass; coverage gate 100.0% (first run showed health.go ServeHTTP 90% under host load, an unchanged file, second run 100%); golangci-lint 0 issues; gofmt clean; board validator run before push. Round 1 and 2 findings still hold. New non-blocking finding tracked on the follow-ups task: os.Clearenv in config tests is never restored (pre-existing pattern, benign today). GitHub CI: only CodeQL jobs queued at review time."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T08:23:45Z",
+    "verdict": "merge",
+    "notes": "Rebased onto origin/main (party-management latest migration 000021; this PR adds 000022, no clash). Mutation getEnv(APP_ENV,\"dev\") fails TestLoadConfig_AttachmentStoreMockDefaultsOffWhenAppEnvIsTrulyUnset; reverted. go test -race -p 1 config, cmd/server, attachmentstore pass; golangci-lint 0 issues; board validator clean; followups JSON checked. Skimmed full diff: refusing store, migration 000022, poller, held confirmation."
   }
 }
