@@ -62,5 +62,11 @@
       "decision": "One Auth0 user is bound to one customer id; erasing the customer deletes that user and a person's other customers re-provision on a new login.",
       "rationale": "Matches the current Login Action model (app_metadata.customer_id is a single value). Rejected: keeping the user when the person has another customer (would need a multi-customer claim that does not exist). Revisit if the model changes."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-external-systems",
+    "pr_number": 1337,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1337",
+    "pushed_at": "2027-01-02T05:58:34Z"
+  }
 }
