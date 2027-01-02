@@ -1,0 +1,40 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-assurance",
+  "description": "Things the assurance erasure leaves for shared files, other repositories or other tasks (parent task real-gdpr-erasure-assurance). The consumer ships off (ASSURANCE_ERASURE_QUEUE unset): the queue, its DLQ and the bindings are already in scripts/rabbitmq/definitions.json, but the parent was scoped to services/assurance (plus that one shared file and the assurance rows of PERSONAL_DATA.md) and must not touch releases/charts, which another open PR edits. None blocks the parent's merge.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/assurance, releases, tmf-gitops, docs",
+  "depends_on": [
+    "real-gdpr-erasure-assurance"
+  ],
+  "checklist": [
+    {
+      "step": "Turn the consumer on: in the assurance chart (releases/charts/assurance) and docker-compose.yml set ASSURANCE_ERASURE_QUEUE=q.assurance.customer.erasure, ERASURE_REF_KEY (the same value as every other consumer, docs/PRODUCTION_SECRETS.md) and env.appEnv; bump the assurance chart and the umbrella releases/charts/tmf-platform/Chart.yaml by the same step (docs/KUBERNETES.md s.6, Chart.lock refreshed from a temp copy); scripts/check-helm-charts.sh passes",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops (owner merges): mirror the new RabbitMQ objects of scripts/rabbitmq/definitions.json in clusters/dev/release/rabbitmq when assurance is deployed there (queue q.assurance.customer.erasure with x-dead-letter-exchange q.assurance.customer.erasure.dlx, that fanout exchange, the queue q.assurance.customer.erasure.dlq and its binding, and the binding customer.events -> q.assurance.customer.erasure with evt.customer.deleted; scripts/check-rabbitmq-gitops-sync.sh passes), add ERASURE_REF_KEY to the tmf-secrets of every environment that enables the consumer, and add assurance to customer-management's ERASURE_EXPECTED_SERVICES only after the consumer is on, or every erasure request stays incomplete",
+      "done": false
+    },
+    {
+      "step": "Index the audit redaction of assurance: audit.redact_subject reads every audit.logged_actions row (no IndexedLookup yet); add the CREATE INDEX CONCURRENTLY migrations and the re-rendering migration with IndexedLookup, as the other services' real-gdpr-erasure-audit-redact-index-* tasks did (erasure.AuditRedactIndexMigrations). The order SLA tasks (real-gdpr-erasure-assurance-order-sla, -pending) re-render audit.redact_subject too: do this after them or list order_slas in the same re-render",
+      "done": false
+    },
+    {
+      "step": "List the assurance erasure queue and DLQ in docs/ERASURE_RUNBOOK.md if it is not generated",
+      "done": false
+    },
+    {
+      "step": "Prune erased_customers (erasure.LedgerPruneSQL) at the period decided in PERSONAL_DATA.md 4.5 item 4; the job belongs to real-data-retention-policy, add assurance to its table list",
+      "done": false
+    },
+    {
+      "step": "When the consumer is turned on (first item), drop the 'when ASSURANCE_ERASURE_QUEUE is set' qualifier from the assurance rows of docs/architecture/PERSONAL_DATA.md (section 3.12 trouble_tickets and the section 5 status table), which this task wrote while the consumer ships off",
+      "done": false
+    },
+    {
+      "step": "Add a test that fails if the assurance chart/compose set ASSURANCE_ERASURE_QUEUE to a queue that is not in scripts/rabbitmq/definitions.json (the service test pins the definitions and the consumer, not the chart value; a chart typo would stop the service at start because queues are declared passively)",
+      "done": false
+    }
+  ]
+}

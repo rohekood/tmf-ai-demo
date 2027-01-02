@@ -310,6 +310,15 @@
       "arguments": {}
     },
     {
+      "name": "q.assurance.customer.erasure.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
       "name": "ex.domain.service",
       "vhost": "/",
       "type": "topic",
@@ -1648,6 +1657,22 @@
     },
     {
       "name": "q.assurance.order.sla.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.assurance.customer.erasure",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.assurance.customer.erasure.dlx"
+      }
+    },
+    {
+      "name": "q.assurance.customer.erasure.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -3171,6 +3196,22 @@
       "source": "q.assurance.order.sla.dlx",
       "vhost": "/",
       "destination": "q.assurance.order.sla.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "customer.events",
+      "vhost": "/",
+      "destination": "q.assurance.customer.erasure",
+      "destination_type": "queue",
+      "routing_key": "evt.customer.deleted",
+      "arguments": {}
+    },
+    {
+      "source": "q.assurance.customer.erasure.dlx",
+      "vhost": "/",
+      "destination": "q.assurance.customer.erasure.dlq",
       "destination_type": "queue",
       "routing_key": "",
       "arguments": {}

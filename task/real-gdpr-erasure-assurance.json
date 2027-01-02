@@ -1,7 +1,7 @@
 {
   "title": "GDPR erasure: assurance erases or anonymises a customer's data on evt.customer.deleted",
   "description": "Priority: P2. assurance holds personal data (inventory: docs/architecture/PERSONAL_DATA.md, services section) but does not act on evt.customer.deleted, so an erased customer's data stays here for ever. Manual tickets carry free text an operator typed, which can name the person. Evidence: docs/architecture/PERSONAL_DATA.md; contract: docs/architecture/PERSONAL_DATA.md section 4; event shapes: docs/interfaces/customer-erasure.json. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/assurance",
   "skill": "service-architecture-review",
@@ -12,27 +12,72 @@
   "checklist": [
     {
       "step": "assurance consumes evt.customer.deleted from its own durable queue q.assurance.customer.erasure (binding in scripts/rabbitmq/definitions.json, dead-letter exchange and DLQ like the other consumers); a malformed body is dead-lettered without retries, a database failure is retried",
-      "done": false
+      "done": true
     },
     {
       "step": "One local transaction erases or anonymises, per docs/architecture/PERSONAL_DATA.md section 4.6: trouble_tickets: free text (name, description, resolution, status_change_reason) cleared, customer_id tombstoned, the ticket kept as an operational record; a second delivery changes nothing and still confirms; unknown customer is nothing_found",
-      "done": false
+      "done": true
     },
     {
       "step": "audit.logged_actions rows of the customer are redacted in place (audit.redact_subject from the kit, section 4.8) and outbox_events rows naming the customer are scrubbed or marked DEAD (section 4.9), in the same transaction",
-      "done": false
+      "done": true
     },
     {
       "step": "Tombstone ledger written in the transaction and checked by every handler or command that could recreate the customer's data after the erase (section 4.5); evt.privacy.customer.erased published (section 4.10)",
-      "done": false
+      "done": true
     },
     {
       "step": "Docs updated in the same PR: services/assurance/docs/ARCHITECTURE.md (events consumed, erase behaviour) and the assurance rows of docs/architecture/PERSONAL_DATA.md",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T05:37:29Z",
+      "recorded_by": "task-worker",
+      "decision": "A ticket that a late event (failed service order, held order) opens for an already erased customer is stored anonymised (tombstone customer id, free text cleared), while a late manual ticket (REST POST) is refused with 409 customerErased.",
+      "rationale": "PERSONAL_DATA.md 4.5 item 3 says a late write is stored with a tombstone id when the record is kept and dropped otherwise. The ticket is kept as an operational record (PERSONAL_DATA.md 3.12), and TMF621 treats the ticket as the work item about an order, the related party being optional, so the operators must still see the fallout or the held order; dropping it would leave an order held with nobody told. A manual ticket's free text is typed by an operator about the person, so accepting it would recreate the data the erase removed, and nobody needs it. Rejected: dropping every late ticket (loses fallout work), accepting manual tickets (recreates personal data)."
+    },
+    {
+      "timestamp": "2027-01-02T05:37:29Z",
+      "recorded_by": "task-worker",
+      "decision": "Audit user_name is pseudonymised: audit.redact_subject is rendered with PseudonymiseActor on in migration 000009.",
+      "rationale": "Owner decision 2026-12-29 (erasure replaces audit.user_name = customer with the tombstone), as in the already merged per-service tasks. Rejected: rendering without it (the customer's own token subject would stay in the audit rows)."
+    },
+    {
+      "timestamp": "2027-01-02T05:37:29Z",
+      "recorded_by": "task-worker",
+      "decision": "The erase row-locks the customer's tickets (SELECT ... FOR UPDATE) before it scrubs the outbox, and the outbox match finds a ticket's events both by payload.troubleTicket.customerId and by payload.troubleTicket.id of the customer's tickets.",
+      "rationale": "A status change or SLA breach holds its ticket row and writes its outbox row before committing; without waiting for it the scrub would miss that row and the relay would publish the free text after the erase. The events of a ticket written without a customer id (a resolved event of a manual ticket) still carry the name, description and resolution, so the ticket id is the reliable key. Rejected: a customer advisory lock in Transition and the breach monitor (more code in hot paths, and they do not know the customer before reading the ticket)."
+    },
+    {
+      "timestamp": "2027-01-02T05:37:29Z",
+      "recorded_by": "task-worker",
+      "decision": "order_slas, the evt.order.sla.breached payloads and the order clock's ledger check are left to real-gdpr-erasure-assurance-order-sla and -pending; the audit rows of order_slas are redacted by this task's audit.redact_subject anyway because an unlisted table is matched by customer_id.",
+      "rationale": "Those tasks own the checklist items for that table (and depend on this one); doing it here would edit another task's scope. Only the audit side needs no work of theirs."
+    },
+    {
+      "timestamp": "2027-01-02T05:37:29Z",
+      "recorded_by": "task-worker",
+      "decision": "The customer id is canonicalised (erasure.CanonicalCustomerID) when a ticket is created, in the customerId list filter and in the erase, without a data-rewriting migration.",
+      "rationale": "PERSONAL_DATA.md 4.13: one uuid must have one stored form so an erase by any arrival form finds its rows. Tickets of events carry uuid.NewString ids (already canonical); only manual tickets could hold another form, and the other services' canonical-id migrations were needed because their columns were already populated by client-chosen ids. Rejected: a trigger and backfill like appointment 000009 (a table-rewriting migration for a risk that only manual tickets have); noted in the architecture doc."
+    },
+    {
+      "timestamp": "2027-01-02T05:37:29Z",
+      "recorded_by": "task-worker",
+      "decision": "scripts/rabbitmq/definitions.json got the erasure queue, its dead-letter exchange and DLQ and the two bindings, although it is a shared file; releases/charts, docker-compose.yml and tmf-gitops are not touched (follow-up task real-gdpr-erasure-assurance-followups).",
+      "rationale": "The checklist requires the binding, and the topology test (topologytest.AssertConsumes) fails for a consumed queue missing from definitions.json. The change is four inserts next to the existing assurance entries and the consumer is off until the env var is set, so nothing consumes the queue yet. The chart and gitops wiring was excluded by the instruction of the orchestrator because another open PR edits the charts."
+    },
+    {
+      "timestamp": "2027-01-02T05:37:29Z",
+      "recorded_by": "task-worker",
+      "decision": "The assurance rows of docs/architecture/PERSONAL_DATA.md (3.12 trouble_tickets and the section 5 status table) were edited, two lines only, although the file is in use by other tasks.",
+      "rationale": "The checklist requires updating the assurance rows in the same PR; the edits are confined to those two table rows, which no other task edits (the order_slas row is the order SLA tasks'), so a merge conflict is unlikely."
     }
   ]
 }

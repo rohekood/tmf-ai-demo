@@ -131,6 +131,23 @@ func TestProcessBatch_PublishesToTheExchangeWithUserAndCorrelationHeaders(t *tes
 	assert.NotNil(t, stored.ProcessedAt)
 }
 
+// The confirmation of an erase goes to privacy.events, where Customer Management's ledger listens;
+// every other event goes to the service's own exchange.
+func TestProcessBatch_ConfirmationOfAnEraseGoesToThePrivacyExchange(t *testing.T) {
+	w, pub, db := newWorker(t)
+	add(t, db, "evt.privacy.customer.erased", repository.StatusPending, `{"X-Correlation-ID":"corr-1"}`)
+	add(t, db, "evt.troubleticket.created", repository.StatusPending, "")
+
+	w.ProcessBatch(context.Background())
+
+	require.Equal(t, 2, pub.count())
+	byKey := map[string]string{}
+	for _, c := range pub.calls {
+		byKey[c.Key] = c.Exchange
+	}
+	assert.Equal(t, map[string]string{"evt.privacy.customer.erased": "privacy.events", "evt.troubleticket.created": "ex.domain.assurance"}, byKey)
+}
+
 func TestProcessBatch_RowWithoutOrWithUnparseableHeadersStillPublishes(t *testing.T) {
 	w, pub, db := newWorker(t)
 	logs := captureLog(t)

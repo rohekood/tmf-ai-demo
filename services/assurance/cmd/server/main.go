@@ -20,6 +20,7 @@ import (
 	"tmf/pkg/apiauth"
 	"tmf/pkg/dbpool/gormpool"
 	"tmf/pkg/envconfig"
+	"tmf/pkg/erasure"
 	"tmf/pkg/health"
 	"tmf/pkg/httpport"
 	"tmf/pkg/outbox"
@@ -51,6 +52,20 @@ const (
 	// all from ex.domain.order), with its own dead-letter chain so an order event that cannot be
 	// classified never blocks the credit review tickets.
 	orderSLAQueue = "q.assurance.order.sla"
+)
+
+// The GDPR erasure consumer (docs/architecture/PERSONAL_DATA.md s.4.3): evt.customer.deleted on the
+// exchange customer.events, on the service's own durable queue (a queue per service, so one
+// service's failure never blocks another's erasure) named by ASSURANCE_ERASURE_QUEUE, normally
+// q.assurance.customer.erasure, with its dead-letter exchange and DLQ in
+// scripts/rabbitmq/definitions.json. It is off while the variable is unset: the chart, compose and
+// gitops must provision ERASURE_REF_KEY and the queue first (services/assurance/docs/ARCHITECTURE.md,
+// "GDPR erasure"), because the broker declares queues passively and a queue missing there would
+// stop the consumers.
+const (
+	erasureQueueEnv    = "ASSURANCE_ERASURE_QUEUE"
+	erasureExchange    = "customer.events"
+	evtCustomerDeleted = "evt.customer.deleted"
 )
 
 // Seams for tests: the process exit, the migration run, the broker dial and consumer constructor,
@@ -147,6 +162,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if err != nil {
 		return fmt.Errorf("ASSURANCE_ORDER_SLA_RULES: %w", err)
 	}
+	erasureQueue := getEnv(erasureQueueEnv)
 	slaInterval, err := envconfig.PositiveDuration("ASSURANCE_SLA_INTERVAL", getEnv("ASSURANCE_SLA_INTERVAL"), defaultSLAInterval, "30s")
 	if err != nil {
 		return err
@@ -186,7 +202,24 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	defer func() { _ = rpc.Close() }()
 
 	tm, outboxPub := repository.NewTransactionManager(db), publisher.NewOutboxPublisher()
-	uc := usecase.New(repository.NewRepo(db), tm, outboxPub, usecase.WithSLARules(slaRules))
+	// With the erasure consumer on, the erasure keys are required: without ERASURE_REF_KEY the
+	// service does not start, unless APP_ENV is one of dev, development, test or local (then the
+	// public development key is used and a warning logged). The ticket guard reads the ledger the
+	// consumer writes, so it is on with it.
+	ucOpts := []usecase.Option{usecase.WithSLARules(slaRules)}
+	var eraser *usecase.EraseCustomer
+	if erasureQueue != "" {
+		erasureKeys, err := erasure.LoadConsumerKeys(getEnv)
+		if err != nil {
+			return err
+		}
+		erasureRepo := repository.NewErasureRepo(db, erasureKeys, retention)
+		ucOpts = append(ucOpts, usecase.WithErasureGuard(erasureRepo))
+		eraser = usecase.NewEraseCustomer(erasureRepo, tm, erasureKeys, time.Now)
+	} else {
+		slog.Warn(erasureQueueEnv + " is not set: evt.customer.deleted is not consumed, a deleted customer's tickets are not erased")
+	}
+	uc := usecase.New(repository.NewRepo(db), tm, outboxPub, ucOpts...)
 	orderSLARepo := repository.NewOrderSLARepo(db)
 	orderSLA := usecase.NewOrderSLA(orderSLARepo, tm, outboxPub, customer.New(rpc),
 		usecase.WithOrderSLARules(orderRules))
@@ -206,7 +239,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 			key    string
 			handle rabbitmq.ConsumerHandler
 		}
-		for _, in := range []struct {
+		inputs := []struct {
 			exchange, queue string
 			subs            []subscription
 		}{
@@ -218,7 +251,17 @@ func run(ctx context.Context, getEnv func(string) string) error {
 				{domain.EvtOrderFulfilmentChanged, orderEvents.HandleFulfilmentChanged},
 				{domain.EvtOrderManagementCancelled, orderEvents.HandleOrderCancelled},
 			}},
-		} {
+		}
+		if eraser != nil {
+			// evt.customer.deleted: erase the customer's tickets (free text and customer link), audit
+			// rows and outbox rows in one transaction. A malformed body is dead-lettered without
+			// retries, a database failure is retried.
+			inputs = append(inputs, struct {
+				exchange, queue string
+				subs            []subscription
+			}{erasureExchange, erasureQueue, []subscription{{evtCustomerDeleted, erasure.Handler(eraser.EraseCustomer)}}})
+		}
+		for _, in := range inputs {
 			c, err := newConsumerFunc(conn, in.exchange, in.queue, rabbitmq.WithMessageTimeout(30*time.Second))
 			if err != nil {
 				closeAll()

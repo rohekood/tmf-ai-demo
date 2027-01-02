@@ -79,7 +79,7 @@ func (r *memRepo) ListTickets(_ context.Context, f domain.TicketFilter) ([]domai
 	}
 	var out []domain.Ticket
 	for _, t := range r.tickets {
-		if f.Status == "" || f.Status == t.Status {
+		if (f.Status == "" || f.Status == t.Status) && (f.CustomerID == "" || f.CustomerID == t.CustomerID) {
 			out = append(out, t)
 		}
 	}

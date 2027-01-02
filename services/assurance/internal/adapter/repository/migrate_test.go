@@ -20,7 +20,7 @@ func TestMigrate_AppliesAndIsRepeatable(t *testing.T) {
 func TestMigrate_EveryMigrationGoesDownAndUpAgain(t *testing.T) {
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
-	require.NoError(t, repository.Steps(url, -7))
+	require.NoError(t, repository.Steps(url, -9))
 	require.NoError(t, repository.Migrate(url))
 	db := openDB(t, url)
 	var n int64
@@ -35,7 +35,7 @@ func TestMigrate_TheOrderClockTableGoesAwayOnDown(t *testing.T) {
 	require.NoError(t, repository.Migrate(url))
 	db := openDB(t, url)
 	require.NoError(t, db.Exec("SELECT 1 FROM order_slas").Error)
-	require.NoError(t, repository.Steps(url, -3))
+	require.NoError(t, repository.Steps(url, -5))
 	assert.Error(t, db.Exec("SELECT 1 FROM order_slas").Error, "000005 down drops the table and its audit trigger")
 	require.NoError(t, repository.Migrate(url))
 	assert.NoError(t, db.Exec("SELECT 1 FROM order_slas").Error)
@@ -69,7 +69,7 @@ func TestMigrate_TheOrderFollowUpsGoAwayOnDownAndKeepWhatTheOldSchemaCanHold(t *
 	}
 	assert.Len(t, surviving(), 9)
 
-	require.NoError(t, repository.Steps(url, -2))
+	require.NoError(t, repository.Steps(url, -4))
 
 	assert.Equal(t, []string{"cancelled/", "fulfilled/", "fulfilled/org-1", "open/org-1"}, surviving(),
 		"the rows of the new statuses and the tombstones are dropped, what the old schema accepts stays")
@@ -97,7 +97,7 @@ func TestMigrate_ARealCloseInThePlacementInstantSurvivesTheRollbackOfATombstoneM
 	insert(tomb, "cancelled", true)
 	insert(real, "fulfilled", false)
 
-	require.NoError(t, repository.Steps(url, -1))
+	require.NoError(t, repository.Steps(url, -3))
 	var closedGap []int64
 	require.NoError(t, db.Raw(`SELECT (extract(epoch FROM closed_at - placed_at) * 1000000)::bigint FROM order_slas ORDER BY id`).Scan(&closedGap).Error)
 	assert.Equal(t, []int64{0, 1}, closedGap, "the tombstone is untouched, the real close moved one microsecond")
@@ -112,7 +112,7 @@ func TestMigrate_ARealCloseInThePlacementInstantSurvivesTheRollbackOfATombstoneM
 func TestMigrate_TheTombstoneMarkerIsBackfilledFromTheRowsThatLookLikeOne(t *testing.T) {
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
-	require.NoError(t, repository.Steps(url, -1))
+	require.NoError(t, repository.Steps(url, -3))
 	db := openDB(t, url)
 	insert := func(status, customer, closed string) {
 		require.NoError(t, db.Exec(`INSERT INTO order_slas (id, order_id, customer_id, status, placed_at, due_at, closed_at)
@@ -148,7 +148,7 @@ func TestMigrate_Failures(t *testing.T) {
 	t.Run("a migration fails", func(t *testing.T) {
 		url := newDatabaseURL(t)
 		require.NoError(t, repository.Migrate(url))
-		require.NoError(t, repository.Steps(url, -5))
+		require.NoError(t, repository.Steps(url, -7))
 		// A table the third migration creates is in the way.
 		require.NoError(t, openDB(t, url).Exec("CREATE TABLE outbox_events (id int)").Error)
 		assert.ErrorContains(t, repository.Migrate(url), "failed to run migrations")
