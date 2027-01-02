@@ -25,5 +25,11 @@
       "decision": "Pinned the restart of the failure count for a bill beyond the NewOverdue batch with a test (first option) and added a note plus a guard test (30 open cases, page 2, all worked in one pass) for the paging by (overdue_at, bill_id).",
       "rationale": "Keeping counts for unseen fresh bills would hold them for the life of the process, which forgetUnseen exists to prevent; the count is log-only. Tests and docs only, no migration. Made the fake NewOverdue sort by bill id for determinism."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-dunning-overdue-bills-followups-followups-followups",
+    "pr_number": 1360,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1360",
+    "pushed_at": "2027-01-02T07:32:21Z"
+  }
 }
