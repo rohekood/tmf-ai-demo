@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ci-account-payment-contract-trigger-followups review",
   "description": "Non-blocking findings from the review of PR #1238 (https://github.com/rohekood/tmf-ai-demo/pull/1238), parent task ci-account-payment-contract-trigger-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "scripts/, .github/workflows/",
   "depends_on": [
@@ -10,15 +10,30 @@
   "checklist": [
     {
       "step": "scripts/ci-changed-modules.sh reads rules with `read -r mod prefix filter _`, so a fourth field (e.g. `pkg services/ go-only extra`) is silently ignored, which contradicts the fail-closed claim for extra fields. Reject a non-empty fourth field and add a case to the bad-rules loop in ci-changed-modules.test.sh",
-      "done": false
+      "done": true
     },
     {
       "step": "scripts/ci-plan.sh parses the `ui` lines as `mod prefix _` and ignores the new go-only filter, so a `ui <path> go-only` rule would silently trigger on every file under the path (over-triggers, never under). Either make ci-plan.sh honour or reject the filter on ui rules, or document that ui rules take no filter",
-      "done": false
+      "done": true
     },
     {
       "step": "Self-test gap: no case covers a CRLF rules file whose go-only line keeps a trailing \\r on the filter (the filter \\r strip added in PR #1238 has no mutant-killing test). Add one to ci-changed-modules.test.sh",
-      "done": false
+      "done": true
     }
-  ]
+  ],
+  "stage": "in_review",
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T00:51:08Z",
+      "recorded_by": "task-worker",
+      "decision": "ui rules with a filter are rejected (ci-changed-modules.sh and ci-plan.sh) rather than honoured; a rule with a fourth field is rejected.",
+      "rationale": "The ui job has no notion of Go-only files, and every ui input so far is JSON/docs, so honouring go-only would add untested semantics to the path regex. Rejecting is fail-closed and cheap. ci-plan.sh checks too because on a push/dispatch ci-changed-modules.sh does not read the rules. Rejected: silently ignoring (the reported over-trigger) and implementing the filter in ci-plan.sh."
+    }
+  ],
+  "git": {
+    "branch": "task/ci-account-payment-contract-trigger-followups-followups",
+    "pr_number": 1278,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1278",
+    "pushed_at": "2027-01-02T00:51:08Z"
+  }
 }
