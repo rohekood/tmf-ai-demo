@@ -1,0 +1,12 @@
+{
+  "description": "Party statuses and the party types that may hold them. Single source shared by party-management (domain.statusesFor) and the self-service UI (PARTY_STATUSES in features/parties/types.ts).",
+  "statuses": [
+    { "status": "Initialized", "types": ["Individual", "Organization"] },
+    { "status": "Validated", "types": ["Individual", "Organization"] },
+    { "status": "Active", "types": ["Individual", "Organization"] },
+    { "status": "Deceased", "types": ["Individual"] },
+    { "status": "Closed", "types": ["Organization"] },
+    { "status": "DeletionPending", "types": ["Individual", "Organization"] },
+    { "status": "Deleted", "types": ["Individual", "Organization"] }
+  ]
+}
