@@ -1,7 +1,8 @@
 {
   "title": "Follow-ups from gap-025-service-ordering-termination-after-retry-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR 1359 (https://github.com/rohekood/tmf-ai-demo/pull/1359) of gap-025-service-ordering-termination-after-retry-followups-followups-followups-followups.",
-  "status": "open",
+  "status": "inprogress",
+  "stage": "in_review",
   "milestone": "M6",
   "area": "services/service-ordering",
   "depends_on": [
@@ -10,11 +11,19 @@
   "checklist": [
     {
       "step": "termination_retry_test.go overlappingRepo: the second gate's fixed 1s timeout is wall-clock; on a heavily loaded host the second caller may not reach the gate within 1s without the lock, letting a lock-less mutation pass (false negative only, never a false failure). Consider a larger timeout or signalling that the second caller is blocked on the lock instead of timing out",
-      "done": false
+      "done": true
     },
     {
       "step": "gate counts arrivals, not distinct callers: a single caller calling ListOrders/FindOrder-by-id twice could open the gate alone. Count per caller (or only gate the first call per goroutine) so the gate cannot be opened by one caller if the service code later lists twice",
-      "done": false
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T09:44:15Z",
+      "recorded_by": "task-worker",
+      "decision": "The second gate is released when pg_locks shows an ungranted advisory lock (the second caller blocked on the product order lock), with a 60s bound that fails the test instead of passing silently; callers are identified by a context value and counted as a set.",
+      "rationale": "Rejected a larger fixed timeout (still wall-clock, slows every passing run) and pg_stat_activity wait_event (same signal, less specific than a lock-type filter). Rejected per-goroutine first-call-only gating: a set of caller names is simpler and also covers repeated listing."
     }
   ]
 }
