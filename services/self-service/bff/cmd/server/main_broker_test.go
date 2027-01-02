@@ -30,6 +30,9 @@ func startBroker(t *testing.T) (*rabbitContainer.RabbitMQContainer, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := awaitBroker(url, brokerReadyTimeout); err != nil {
+		t.Fatalf("rabbitmq container started but the broker is not ready: %v", err)
+	}
 	return c, url
 }
 
