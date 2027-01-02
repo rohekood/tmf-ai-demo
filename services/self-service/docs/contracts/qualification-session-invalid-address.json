@@ -1,0 +1,18 @@
+{
+  "id": "5b9f0d0e-6a53-4c8e-9f55-0e0b3a8e7b11",
+  "customerId": "cust-1",
+  "address": { "street": "Main St", "number": "12", "city": "Berlin", "zip": "00000" },
+  "qualifiedOffers": [
+    {
+      "offeringId": "offer-1",
+      "offeringName": "Fiber 100",
+      "price": { "amount": 100, "currency": "EUR", "taxIncluded": false },
+      "priceType": "generic",
+      "eligibility": "NOT_AVAILABLE",
+      "constraints": ["Address not recognised: check street, number, zip and city"]
+    }
+  ],
+  "status": "Unqualified",
+  "createdAt": "2026-01-01T00:00:00Z",
+  "expiresAt": "2026-01-02T00:00:00Z"
+}

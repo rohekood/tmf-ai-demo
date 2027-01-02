@@ -1,0 +1,18 @@
+{
+  "title": "geo-address docs: INVALID_ADDRESS constraint text, pending the first release",
+  "description": "Carried from gap-025-qualification-gis-reason-followups, item 1, verbatim. services/geo-address is untagged and any commit under it could cut its first release, which the owner holds. This task waits for the owner's geo-address first-release decision: do it only when the owner has decided (for instance together with the first-release commit, or after it). Tick the item only when the wording is on main.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/geo-address",
+  "depends_on": [
+    "gap-025-qualification-gis-reason-followups"
+  ],
+  "checklist": [
+    {
+      "step": "services/geo-address/docs/ARCHITECTURE.md (~line 404, section 3) still says qualification drops the reason and both show as 'Address outside service area'; update it to say INVALID_ADDRESS gets its own constraint 'Address not recognised: check street, number, zip and city' (geo-address is untagged, so not in the parent PR)",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
