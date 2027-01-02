@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Gate 100% with RYUK_DISABLED=false and host/socket overrides; golangci-lint, vet, gofmt clean; message with true is clear. Hard fail judged right: the doc comment makes Ryuk the only backstop for a nil container after a deadline inside Docker create, a silent skip would hide that. The devcontainer.json says false; /etc/environment here says true (stale, outside repo): tracked in follow-ups for the owner. CI Go jobs were pending at review time."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T09:52:14Z",
+    "verdict": "merge",
+    "notes": "Skimmed diff (main_test.go TestMain guard + ryuk_guard_test.go only; main.go, erasure_test.go, topology_test.go untouched). No RYUK setting in .github. Re-ran coverage gate for services/billing-invoicing with RYUK=false: 100%. golangci-lint 0 issues; board validator clean. CI Go (services/billing-invoicing) passed. Branch not behind origin/main."
   }
 }
