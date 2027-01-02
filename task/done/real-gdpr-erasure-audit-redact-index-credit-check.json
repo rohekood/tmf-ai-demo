@@ -41,5 +41,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Files equal the kit rendering (PseudonymiseActor true, matching 000011); 000016 down byte-equals 000011 up; index downs drop indexes only. Each CONCURRENTLY file is one statement, no lock_timeout (MIGRATIONS.md s.3). Step-count test edits keep the same walk-down sequence (Migrate(12) replaces four extra steps). Local: repository tests pass with -race, coverage gate 100%, golangci-lint 0 issues, standalone modules and doc-citation checks pass. Mutation (user_name index changed) fails the kit-equality test. CI Go job had not started at review time (only CodeQL pending); local run substituted. One non-blocking follow-up recorded."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T05:09:43Z",
+    "verdict": "merge",
+    "notes": "Re-ran credit-check tests (-race -p 1, all pass), coverage gate 100%, golangci-lint 0 issues, board validator clean. Compared with sibling PR #1309: index migrations 000013-15 match agreement 000010-12 apart from numbering, function migration identical except table config. Mutation (appended line to 000016 down) fails the kit-equality test. Skimmed diff; follow-up task well-formed. CI Go job not yet finished at confirmation time; local run substituted."
   }
 }
