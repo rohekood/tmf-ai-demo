@@ -1,0 +1,48 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-external-systems review",
+  "description": "Non-blocking findings and implementation follow-ups from the review of PR #1337 (https://github.com/rohekood/tmf-ai-demo/pull/1337), parent task real-gdpr-erasure-external-systems. The parent is documentation only; these are the implementing tasks its contracts need.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "docs/interfaces/external, services/account-payment, services/customer-management, services/customer-engagement, services/credit-check",
+  "depends_on": [
+    "real-gdpr-erasure-external-systems"
+  ],
+  "checklist": [
+    {
+      "step": "Implement the payment gateway port method DeletePaymentMethod (docs/interfaces/external/payment-gateway.md 2.5) in services/account-payment: Gateway port, mock and real adapter, contract test erasure cases",
+      "done": false
+    },
+    {
+      "step": "Implement the identity provider port (FindUsers, DeleteUser; identity-provider.md 2.4) in services/customer-management with a fake adapter, a separate M2M application (read:users, delete:users) and its SOPS secret via gitops",
+      "done": false
+    },
+    {
+      "step": "Implement the optional notification Eraser.Erase (notification-channel.md 2.3) in services/customer-engagement, including the 'retained' report for SMTP, and the optional credit bureau Forget (credit-bureau.md 2.3) in services/credit-check if the chosen agency offers a subject deletion",
+      "done": false
+    },
+    {
+      "step": "Implement the durable provider erasure task table and worker (README 'Erasure at the provider' rules 1-4: one task per provider reference written in the erase transaction, backoff 1 min to 1 h with no ceiling, Retry-After, operator-fix on 401/403) in account-payment, customer-management, customer-engagement and credit-check, with the shared logic in a pkg if it is the same in all four",
+      "done": false
+    },
+    {
+      "step": "Add the provider.payment-vault, provider.identity, provider.notification and provider.credit-bureau entries to ERASURE_EXPECTED_SERVICES (services/customer-management/cmd/server/erasure.go) and publish evt.privacy.customer.erased for them, with a test that a provider that never answers keeps the request pending and raises the 72 hour alert (gitops values change goes through a raise-gitops task)",
+      "done": false
+    },
+    {
+      "step": "Update docs/architecture/PERSONAL_DATA.md sections 3.14 and 4.10 (expected confirmers, provider rows) and docs/interfaces/customer-erasure.json for the provider.* confirmers and the 'retained' outcome once the contracts are implemented",
+      "done": false
+    },
+    {
+      "step": "Owner decision needed (business/legal value, not settled by TMF or GDPR): the notification delivery log retention at the SMTP provider (recommended at most 30 days, not decided) and the credit bureau's enquiry retention X (agency statutory period); record them in the data processing agreements and the runbook",
+      "done": false
+    },
+    {
+      "step": "Auth0 contract detail (identity-provider.md 2.4): Auth0's Delete a User reference lists 204, 400, 401, 403 and 429 and no 404, so treat 204 and 404 both as nothing_found when the adapter is written, verify against the sandbox tenant, and then remove the 'written from the reference as known, not fetched' caveat; the paths, the scopes read:users and delete:users, and search_engine=v3 were checked against auth0.com on 2027-01-02",
+      "done": false
+    },
+    {
+      "step": "Owner confirmation: the worker's decision that an Auth0 user is deleted, not blocked, rests on the 2026-12-28 answer 'deletion at every external provider by default' in real-gdpr-erasure-contract (which does not name Auth0); it follows from it, but confirm when the identity adapter task starts",
+      "done": false
+    }
+  ]
+}
