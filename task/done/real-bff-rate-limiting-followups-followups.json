@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-bff-rate-limiting-followups review",
   "description": "Non-blocking findings from the review of PR #1106 (https://github.com/rohekood/tmf-ai-demo/pull/1106), parent task real-bff-rate-limiting-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/self-service",
   "depends_on": [
@@ -30,11 +30,17 @@
       "rationale": "A hard startup failure on an empty list was rejected: the binary default is empty by design (narrowest) and the BFF cannot know the fronting proxy address. Per-user labels are rejected for cardinality and personal-data reasons."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/real-bff-rate-limiting-followups-followups",
     "pr_number": 1355,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1355",
     "pushed_at": "2027-01-02T07:27:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T07:43:49Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1355",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Race tests for the whole bff module pass (host override), coverage gate 100%, golangci-lint clean, gofmt clean. Mutation (Warn->Info) killed by TestLogTrustedProxies. Log line prints only CIDR ranges from config: no secrets or personal data. Log line satisfies the item's 'startup log line or doc check' wording; a hard failure was not required. Chart deployment.yaml and BFF_RUNBOOK.md already document RATE_LIMIT_TRUSTED_PROXIES. No visible surface, so no smoke run."
   }
 }
