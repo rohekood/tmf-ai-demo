@@ -41,5 +41,12 @@
     "pr_number": 1287,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1287",
     "pushed_at": "2027-01-02T01:26:32Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T01:37:15Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1287",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Code and tests accepted: 10-code allow-list matches billing.json (8 declined reasons + PaymentMethodMissing/Invalid); BFF and pocv domain tests pass with -race; coverage gate 100% for bff and pocv; lint clean; mutation (skip history scrub) killed. The task cannot close yet: the MOVED item is unticked and validate_tasks.py rejects a closed task with an unchecked item. Closing waits on owner-board-moved-item-tick-policy (or delivery of owner-order-status-decline-wording). Non-blocking findings are in gap-025-saga-payment-decline-reason-followups-followups."
   }
 }
