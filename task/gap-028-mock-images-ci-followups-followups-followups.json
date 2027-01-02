@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-028-mock-images-ci-followups-followups review",
   "description": "Non-blocking findings from the review of gap-028-mock-images-ci-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1325).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": ".github/workflows",
   "depends_on": [
@@ -10,11 +10,26 @@
   "checklist": [
     {
       "step": "The per-mock caller jobs in .github/workflows/mock-providers-ci.yml are now duplicated (<name> and <name>-pr with identical inputs); consider a YAML-anchor-free guard such as a CI check (or comment-enforced test) that the pair's 'with:' blocks stay identical, or fold the inputs into one reusable wrapper, to avoid drift.",
-      "done": false
+      "done": true
     },
     {
       "step": "Make actionlint available in the reviewer/dev toolchain (it was not installed locally, so the workflow lint was only confirmed by the earlier reviewer and CI).",
       "done": false
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T08:45:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Fold the paired <name>/<name>-pr jobs into two matrix jobs (mock-pr read-only, mock write) fed by one `plan` job that emits the mock list as JSON; job `name` keeps the old check names (mock-gis-pr, mock-billing-pr, mock-gis, mock-billing).",
+      "rationale": "Permissions cannot be an expression, so the read/write split must stay as two jobs; the matrix source must be shared, and a job output is the only way to share one list between two jobs without anchors. Rejected: a CI guard script (out of scope, workflow-only), a single job with conditional push (would give PRs a write token), editing ci.yml. Behaviour preserved: PR builds use contents/packages read, the template already skips login and push on pull_request; non-PR keeps write. The plan job has permissions: {}. Image names stay mock-gis/mock-billing, so the ghcr.io/rohekood allow-list is unaffected. Cost: one extra small runner job. actionlint and podman are not installed here, so validation was a YAML parse, a check that the embedded JSON parses, and a careful diff review; CI is the lint record."
+    },
+    {
+      "timestamp": "2027-01-02T08:45:01Z",
+      "recorded_by": "task-worker",
+      "decision": "Checklist item 2 (actionlint in the toolchain) left open and unticked.",
+      "rationale": "It needs a devcontainer change, outside this workflow-only scope."
     }
   ]
 }
