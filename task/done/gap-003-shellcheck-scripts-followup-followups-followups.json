@@ -34,5 +34,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Docs-only. Distro versions verified against packages.debian.org/packages.ubuntu.com; pinned 0.12.0 matches ci.yml SHELLCHECK_IMAGE. Debian 12 correction (0.9.0, not 0.8.0) recorded as decision. check-external-doc-citations passes (248). No visible surface, no smoke run. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T05:16:03Z",
+    "verdict": "merge",
+    "notes": "Diff is only scripts/README.md plus the task file move. Ubuntu 22.04/24.04/26.04 versions (0.8.0/0.9.0/0.11.0) re-checked on packages.ubuntu.com. README pinned 0.12.0 matches ci.yml SHELLCHECK_IMAGE. check-external-doc-citations ok (248). Board validator clean."
   }
 }
