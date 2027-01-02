@@ -27,7 +27,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T04:25:30Z",
@@ -53,5 +53,11 @@
       "decision": "The erase matches the canonical customer id exactly in the evt.bill.issued payload (customerId or billingAccountId) and does not search for other spellings; the ledger check on writes and the audit redaction are left to the ledger task; the tombstone is written now.",
       "rationale": "Customer ids in bills come from the identity provider's customer claim, which is canonical (pkg/erasure ids.go, the Auth0 action), so a second spelling is not expected; a database count before turning on is in the follow-ups. The audit rows hold the same keys as the ledger and are redacted together with it so an audit copy never outlives an anonymised row. Rejected: a SQL canonicaliser migration in this task (scope)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-billing-invoicing",
+    "pr_number": 1306,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1306",
+    "pushed_at": "2027-01-02T04:29:45Z"
+  }
 }
