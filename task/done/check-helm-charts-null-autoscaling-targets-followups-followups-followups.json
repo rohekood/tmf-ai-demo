@@ -36,5 +36,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "shellcheck -x clean; full scripts/check-helm-charts.sh passes. Perl-missing path exercised (PATH of symlinks without perl): prints 'FAIL: this script needs perl on PATH ...', exit 1. Mutations: bare-form regex fails the trim-marker case; dropping /s fails the multi-line case. Non-blocking: the 'real guard after trim-marker comment' case does not catch a greedy .* regression (tracked in follow-ups). Only CodeQL Analyze jobs were pending at review time; change is shell-only."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T00:29:50Z",
+    "verdict": "merge",
+    "notes": "Re-ran scripts/check-helm-charts.sh (helm charts OK, rc 0), board validator (no violations), perl-missing PATH (clear FAIL, rc 1), bash -n. Mutation: bare-form regex fails the trim-marker case; reverted. Read the diff; both checklist items met as worded; follow-up task (greedy-quantifier case) well-formed. shellcheck is not installed in this environment and could not be run; not independently confirmed (diff is 3 simple lines plus one precheck)."
   }
 }
