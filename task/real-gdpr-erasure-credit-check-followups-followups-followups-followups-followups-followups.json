@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T07:29:04Z",
@@ -21,5 +21,11 @@
       "decision": "Guard the last-observation code/body in awaitProbe with a sync.Mutex (and have the condition use its local c/b for the verdict), rather than atomics or a channel.",
       "rationale": "Demonstrated the race before the fix with a temporary failure-path test (never-true condition, probe slower than the timeout, run under -race; deleted afterwards): go test -race reported DATA RACE on both captured variables (write by testify's condition goroutine vs read by the timeout path). After the fix the UpThenDown test passes under -race. Mutex chosen over atomic.Value/channel because two values are published together and the code stays minimal."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-credit-check-followups-followups-followups-followups-followups-followups",
+    "pr_number": 1358,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1358",
+    "pushed_at": "2027-01-02T07:29:19Z"
+  }
 }
