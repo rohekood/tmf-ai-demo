@@ -53,5 +53,10 @@
       }
     ],
     "notes": "Live gitops (tmf-gitops main b8cd851) does not deploy billing-invoicing or rating and keeps chart networkPolicy off, so the new render failure cannot affect the tmf-platform HelmRelease; gitops values render with the PR umbrella. Planned values (http://tmf-platform-rating:8080, default ports [8080]) pass. ratingPods selector verified against the rendered rating Service selector (name rating, instance = release). scripts/check-helm-charts.sh passes; shellcheck clean; umbrella 0.63.0 unique among open PRs (0.60-0.62 claimed by others); Chart.lock matches. No Go changes; PR CI had only CodeQL analyze pending at review time."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T00:59:44Z",
+    "verdict": "merge",
+    "notes": "Re-ran scripts/check-helm-charts.sh (OK), shellcheck.sh (clean), board validator (no violations). Umbrella renders with live tmf-gitops tmf-platform values; billing-invoicing renders with networkPolicy on and ratingUrl http://tmf-platform-rating:8080, and a mismatched port 9090 is refused. Mutation (disabled the port cross-check) made the script test 'networkPolicy renders with a ratingUrl port its egress omits' fail; reverted. Umbrella 0.63.0 unique among open PRs (0.60/0.61/0.62 claimed by others); billing-invoicing 0.6.0 and Chart.lock 0.6.0 consistent. Items met as worded; follow-up task gap-025-invoicing-chart-followups-followups well-formed and covers both review notes."
   }
 }
