@@ -1,6 +1,6 @@
 {
   "title": "Other prune loops log ERROR on shutdown mid-pass: quote, pricing, shopping-cart, qualification, geo-address",
-  "description": "Follow-up of outbox-prune-shutdown-logs-error. pkg/outbox and customer-management's erasure-ledger pruner now treat a cancelled context as a clean stop. These loops still log ERROR when the service shuts down mid-pass and could break a clean-shutdown test the same way: services/quote/internal/adapter/worker/cart_pruner.go, services/pricing/internal/adapter/worker/pending_cart_pruner.go, services/shopping-cart/internal/adapter/worker/retention.go (two lines), services/qualification/internal/usecase/prune_sessions.go RunEvery, services/geo-address/internal/usecase/prune.go RunEvery. Untagged services (geo-address) only get their own pass when they are tagged or the owner agrees.",
+  "description": "Follow-up of outbox-prune-shutdown-logs-error. pkg/outbox and customer-management's erasure-ledger pruner now treat a cancelled context as a clean stop. These loops still log ERROR when the service shuts down mid-pass and could break a clean-shutdown test the same way: services/quote/internal/adapter/worker/cart_pruner.go, services/pricing/internal/adapter/worker/pending_cart_pruner.go, services/shopping-cart/internal/adapter/worker/retention.go (two lines), services/qualification/internal/usecase/prune_sessions.go RunEvery, services/geo-address/internal/usecase/prune.go RunEvery. Untagged services (geo-address) only get their own pass when they are tagged or the owner agrees. Review of #1295 added customer-management's erasure retry Worker and customer-engagement's expiry sweep (credit-check and account-payment RunEvery already check ctx.Err() and need no change).",
   "status": "open",
   "milestone": "M5",
   "area": "services",
@@ -14,6 +14,14 @@
     },
     {
       "step": "geo-address RunEvery gets the same treatment (untagged service: only with the owner's agreement)",
+      "done": false
+    },
+    {
+      "step": "customer-management privacy.Service.Worker (services/customer-management/internal/privacy/worker.go, 'erasure retry pass failed') logs ERROR when shutdown cancels RunPending mid-pass: same clean-stop treatment with a mutation-checked test (same service as the flaked clean-shutdown test)",
+      "done": false
+    },
+    {
+      "step": "customer-engagement sweepExpiry (services/customer-engagement/cmd/server/main.go, 'loyalty points expiry sweep failed') logs ERROR on shutdown mid-sweep: same clean-stop treatment with a mutation-checked test",
       "done": false
     }
   ],

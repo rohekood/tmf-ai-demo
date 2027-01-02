@@ -1,8 +1,7 @@
 {
   "title": "Outbox pruner: a shutdown mid-prune is a clean stop, not an ERROR log",
   "description": "Why: CI flake on PR #1266: TestRun_CleanShutdownLogsNoCloseError in services/customer-management/cmd/server/main_integration_test.go:518 failed (job https://github.com/rohekood/tmf-ai-demo/actions/runs/53221255342/job/164834677400). The cause was the ERROR line \"pruning published outbox rows failed\", error \"context canceled\", logged by pkg/outbox/pruner.go:51 when the service shuts down mid-prune. The pruner must treat a cancelled parent context as a clean stop while real failures still log ERROR. Other pruners with the same pattern are listed in decisions; those in untagged services are follow-ups.",
-  "status": "inprogress",
-  "stage": "in_review",
+  "status": "closed",
   "milestone": "M5",
   "area": "pkg/outbox",
   "depends_on": [],
@@ -48,5 +47,12 @@
     "pr_number": 1295,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1295",
     "pushed_at": "2027-01-02T02:19:19Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T02:27:51Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1295",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "ctx.Err()!=nil is the right shutdown test; a real store error racing shutdown is hidden only at DEBUG (still logged, retried next start). Mutation-checked both tests (pkg and privacy). pkg and customer-management coverage 100%, golangci-lint/vet/gofmt clean, customer-management cmd/server and privacy pass with -race -p 1 -count=1. No untagged service edited. Follow-ups added: customer-management erasure retry Worker and customer-engagement sweepExpiry, missed by the worker's grep."
   }
 }
