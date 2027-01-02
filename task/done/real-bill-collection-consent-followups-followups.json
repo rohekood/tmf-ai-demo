@@ -37,5 +37,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Docs/board change only. Item 1 asks to amend the checkout task; the appended decision (checklist untouched, decisions append-only) states the ordering constraint and assigns the bff test and mock-gateway smoke to checkout item 6 (tests for bff routes, smoke of checkout), so the tick is earned. Item 2 verified against code: HasPaymentMethod uses status <> declined; GET account filters relatedParty.id and GET payment account.id; both routes are registered without a guard (open today); gap-025-account-payment-api-auth exists. validate_tasks, check-external-doc-citations and JSON validation pass. No smoke (no visible surface)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T07:30:14Z",
+    "verdict": "merge",
+    "notes": "Skimmed the full diff (docs JSON, ARCHITECTURE 3c, appended decision). The other task's checklist is untouched (0 removed lines, only a decisions entry appended) and its item 6 covers bff route tests and the checkout smoke. HasPaymentMethod uses status <> declined; GET account/payment routes are registered with no auth. Board validator: no violations (1336 files); check-external-doc-citations ok (248); JSON valid. Branch not behind origin/main. Docs-only, no code tests needed."
   }
 }
