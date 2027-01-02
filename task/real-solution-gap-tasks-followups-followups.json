@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-solution-gap-tasks-followups review",
   "description": "Non-blocking findings from PR #1151 review of real-solution-gap-tasks-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "task",
   "depends_on": [
@@ -18,7 +18,7 @@
     },
     {
       "step": "docs/TASK_BOARD_CONVENTIONS.md step 4 of 'Handing an item off' says 'ticking a MOVED item does not claim the work is done', which can still read as permitting a tick. Reword to 'leave a MOVED item unticked until the owner decides' (or drop the sentence) until owner-board-moved-item-tick-policy is answered",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -27,6 +27,25 @@
       "recorded_by": "task-worker",
       "decision": "Item 1 handed off as MOVED to owner-board-moved-item-tick-policy (unticked there, created in this PR): whether a MOVED item is ticked is an owner policy call. Item 2 is delivered by PR #1151 round 2: the PR #1136 citation and the ticking claim were removed from docs/TASK_BOARD_CONVENTIONS.md.",
       "rationale": "Rejected deciding the tick rule myself: CLAUDE.md is owner-controlled and human-merged. Item 1 is left unticked and this task stays open until the owner task is done, because the validator refuses to close with unticked items."
+    },
+    {
+      "timestamp": "2027-01-02T08:44:36Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 (drop the PR #1136 citation) verified done and left ticked: grep for 1136 in docs/TASK_BOARD_CONVENTIONS.md returns nothing on current main.",
+      "rationale": "Tick only with the deliverable present; it is."
+    },
+    {
+      "timestamp": "2027-01-02T08:44:36Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3 done: step 4 of 'Handing an item off' now says to leave a MOVED item unticked until the owner decides, without pre-deciding the policy. Item 1 untouched and unticked.",
+      "rationale": "Rejected dropping the sentence: the pointer to owner-board-moved-item-tick-policy is still useful. Rejected stating a tick rule: that is the owner's call and CLAUDE.md is not edited here."
+    },
+    {
+      "timestamp": "2027-01-02T08:44:36Z",
+      "recorded_by": "task-worker",
+      "decision": "This task stays open (status inprogress) with item 1 unticked; it waits on the owner's MOVED tick policy (owner-board-moved-item-tick-policy). PR opened with stage in_review.",
+      "rationale": "The validator refuses to close a task with unticked items; item 1 is a MOVED hand-off."
     }
-  ]
+  ],
+  "stage": "in_review"
 }

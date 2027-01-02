@@ -30,8 +30,7 @@ To hand an item to another task:
 3. Append a `decisions` entry on the original task naming the receiving task and why.
 4. Whether a MOVED item is ticked is an owner policy call that CLAUDE.md does not settle yet;
    it is tracked in the task `owner-board-moved-item-tick-policy`. Until the owner decides,
-   ticking a MOVED item does not claim the work is done; the work is done only when the
-   receiving task delivers it.
+   leave a MOVED item unticked.
 
 ### Work that is dropped rather than moved
 
