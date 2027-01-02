@@ -21,7 +21,7 @@
       "done": false
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2027-01-02T00:03:13Z",
@@ -35,5 +35,18 @@
     "pr_number": 1265,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1265",
     "pushed_at": "2027-01-02T00:03:34Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T01:58:04Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1265",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Checklist item 3 'CI runs green on the PR' is still unticked. CI is green at 607232ec (CI summary pass, CodeQL pass), but the 'Go modules build standalone' job was skipped by change detection because the PR touches no Go files. Tick item 3 citing the green CI summary run https://github.com/rohekood/tmf-ai-demo/actions/runs/53220278220 and state that the standalone job was skipped; the local run of scripts/check-modules-standalone.sh passing is the evidence for the check itself.",
+        "file": "task/ci-modules-standalone-guard.json",
+        "line": 21
+      }
+    ],
+    "notes": "Items 1 and 2 verified: ci.yml:129-151 go-standalone job, summary needs at :341, ci-plan.sh:47, ci-changed-modules.sh triggers for go.work/go.work.sum/pkg/ and module go.mod/go.sum; harness.json valid and same shape as other checks; script passes locally in ~47s; shellcheck clean; board validator clean. Only remaining step is ticking item 3. Non-blocking findings tracked in ci-modules-standalone-guard-followups."
   }
 }
