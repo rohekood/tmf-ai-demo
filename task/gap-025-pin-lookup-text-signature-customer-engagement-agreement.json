@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T07:14:40Z",
@@ -25,5 +25,11 @@
       "decision": "Numbered the new migrations customer-engagement 000011 and agreement 000014, not 000010 as the task title says. Title and checklist keep the old wording.",
       "rationale": "Main already has customer-engagement 000010 (message_claimed_at) and agreement up to 000013, so the next numbers are 000011 and 000014 (MIGRATIONS.md s.1/s.2, no gap). Open PRs #1234 (000010_appointment_messages) and #1110 (000010_erased_customers, 000011_audit_redact) also touch customer-engagement migrations and collide with 000010/000011; whichever merges second renumbers. No open PR touches agreement migrations. Rejected keeping 000010: it would collide with main."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-pin-lookup-text-signature-customer-engagement-agreement",
+    "pr_number": 1353,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1353",
+    "pushed_at": "2027-01-02T07:15:06Z"
+  }
 }
