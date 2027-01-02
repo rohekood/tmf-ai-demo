@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from resource-allocation-concurrent-allocate-deadlock-followups review",
+  "description": "Non-blocking findings from the review of PR #1313 (https://github.com/rohekood/tmf-ai-demo/pull/1313), task resource-allocation-concurrent-allocate-deadlock-followups.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/resource-allocation",
+  "depends_on": [
+    "resource-allocation-concurrent-allocate-deadlock-followups"
+  ],
+  "checklist": [
+    {
+      "step": "allocation_repo_test.go TestAllocate_ARoundThatTakesNothingFreesItsRowLocksBeforeItWaits: the probe:lock and probe:nowait:row gorm callbacks are never removed (they are scoped only because newDB gives each test its own *gorm.DB); add t.Cleanup with db.Callback().Row().Remove(...) so a later reuse of the db cannot inherit them, and keep probeErr from the first probe only (later probes overwrite it)",
+      "done": false
+    }
+  ]
+}
