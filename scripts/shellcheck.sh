@@ -14,19 +14,35 @@ SHELLCHECK_IMAGE="${SHELLCHECK_IMAGE:-koalaman/shellcheck:v${SHELLCHECK_VERSION}
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-if command -v shellcheck >/dev/null 2>&1 &&
-  grep -qx "version: ${SHELLCHECK_VERSION}" < <(shellcheck --version); then
-  exec shellcheck -x scripts/*.sh scripts/seed/*.sh
+local_version=""
+if command -v shellcheck >/dev/null 2>&1; then
+  local_version="$(shellcheck --version | sed -n 's/^version: //p')"
+  if [[ "$local_version" == "$SHELLCHECK_VERSION" ]]; then
+    exec shellcheck -x scripts/*.sh scripts/seed/*.sh
+  fi
 fi
+
+# One line for every failure below: the pinned version and the way to get it without docker.
+install_hint="install shellcheck ${SHELLCHECK_VERSION} (static binary: https://github.com/koalaman/shellcheck/releases, shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz) or make a working docker available"
 
 if command -v docker >/dev/null 2>&1; then
   files=(scripts/*.sh scripts/seed/*.sh)
-  id="$(docker create -w /mnt "$SHELLCHECK_IMAGE" -x "${files[@]}")"
+  if ! id="$(docker create -w /mnt "$SHELLCHECK_IMAGE" -x "${files[@]}")"; then
+    echo "scripts/shellcheck.sh: docker could not create the shellcheck ${SHELLCHECK_VERSION} container (broken socket or image pull failure); ${install_hint}" >&2
+    exit 127
+  fi
   trap 'docker rm -f "$id" >/dev/null 2>&1' EXIT
-  docker cp scripts "$id:/mnt/scripts"
+  if ! docker cp scripts "$id:/mnt/scripts"; then
+    echo "scripts/shellcheck.sh: docker could not copy scripts/ into the shellcheck ${SHELLCHECK_VERSION} container; ${install_hint}" >&2
+    exit 127
+  fi
   docker start -a "$id"
   exit $?
 fi
 
-echo "shellcheck ${SHELLCHECK_VERSION} not found: install it or make docker available" >&2
+if [[ -n "$local_version" ]]; then
+  echo "shellcheck found version ${local_version}, need ${SHELLCHECK_VERSION}: ${install_hint}" >&2
+else
+  echo "shellcheck ${SHELLCHECK_VERSION} not found: ${install_hint}" >&2
+fi
 exit 127

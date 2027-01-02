@@ -6,17 +6,21 @@ container build context for Postgres and RabbitMQ.
 ## Linting shell scripts with shellcheck
 
 Every `scripts/*.sh` and `scripts/seed/*.sh` must be clean under
-[shellcheck](https://www.shellcheck.net/) (0.12.0 or newer). It is a blocking check in
+[shellcheck](https://www.shellcheck.net/) (exactly 0.12.0, the version CI pins; `scripts/shellcheck.sh` uses a local binary only when it is that version). It is a blocking check in
 `.claude/harness.json`:
 
 ```sh
 shellcheck -x scripts/*.sh scripts/seed/*.sh
 ```
 
+`scripts/shellcheck.sh` runs the same lint as CI: a local 0.12.0 binary if there is one, otherwise the
+pinned docker image. Its failure messages (wrong local version, broken docker socket) are covered by
+`scripts/shellcheck.test.sh`, which stubs `shellcheck` and `docker` on a restricted `PATH`.
+
 Install it with one of:
 
 - Debian/Ubuntu (devcontainer): `sudo apt-get install -y shellcheck` (check `shellcheck --version`;
-  older distro packages may be below 0.12.0).
+  distro packages are often not 0.12.0).
 - macOS: `brew install shellcheck`.
 - Any Linux, no root: download the static binary from
   <https://github.com/koalaman/shellcheck/releases> (`shellcheck-v0.12.0.linux.x86_64.tar.xz`),

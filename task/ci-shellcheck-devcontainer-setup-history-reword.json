@@ -1,0 +1,16 @@
+{
+  "title": "Reword parent ci-shellcheck-devcontainer-setup checklist text that still says v0.10.0",
+  "description": "Handed off from ci-shellcheck-devcontainer-setup-followups (item 4). The closed parent ci-shellcheck-devcontainer-setup has checklist text mentioning v0.10.0 while the pin is 0.12.0. Rewording an existing item is forbidden by the board rules (other tasks' checklists are never edited), so this waits for the owner's policy in owner-board-moved-item-tick-policy; the outcome may be to accept the parent's decision entry as the record and close this as not needed.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "task",
+  "depends_on": [
+    "owner-board-moved-item-tick-policy"
+  ],
+  "checklist": [
+    {
+      "step": "Parent task ci-shellcheck-devcontainer-setup checklist text still mentions v0.10.0 (decision says left as history); reword when the task is next touched so the done items match the 0.12.0 pin",
+      "done": false
+    }
+  ]
+}

@@ -1,13 +1,48 @@
 {
   "title": "Follow-ups from ci-shellcheck-devcontainer-setup review",
   "description": "Non-blocking findings from the review of PR #1152 (https://github.com/rohekood/tmf-ai-demo/pull/1152), parent task ci-shellcheck-devcontainer-setup.",
-  "status": "open",
+  "status": "inprogress",
   "area": ".claude/harness.json, scripts/",
-  "depends_on": ["ci-shellcheck-devcontainer-setup"],
+  "depends_on": [
+    "ci-shellcheck-devcontainer-setup"
+  ],
   "checklist": [
-    {"step": "scripts/shellcheck.sh: when a local shellcheck exists but is the wrong version and docker is unavailable, the final message says 'not found'; say 'found version X, need 0.12.0' instead", "done": false},
-    {"step": "scripts/shellcheck.sh: when docker exists but its socket is broken (e.g. 'unable to upgrade to tcp, received 500') the script fails with a raw docker error; print a one-line hint naming the pinned version and the static-binary install", "done": false},
-    {"step": "scripts/README.md says 'shellcheck 0.12.0 or newer' but scripts/shellcheck.sh only uses a local binary that is exactly 0.12.0; align the wording (or accept newer versions)", "done": false},
-    {"step": "Parent task ci-shellcheck-devcontainer-setup checklist text still mentions v0.10.0 (decision says left as history); reword when the task is next touched so the done items match the 0.12.0 pin", "done": false}
+    {
+      "step": "scripts/shellcheck.sh: when a local shellcheck exists but is the wrong version and docker is unavailable, the final message says 'not found'; say 'found version X, need 0.12.0' instead",
+      "done": true
+    },
+    {
+      "step": "scripts/shellcheck.sh: when docker exists but its socket is broken (e.g. 'unable to upgrade to tcp, received 500') the script fails with a raw docker error; print a one-line hint naming the pinned version and the static-binary install",
+      "done": true
+    },
+    {
+      "step": "scripts/README.md says 'shellcheck 0.12.0 or newer' but scripts/shellcheck.sh only uses a local binary that is exactly 0.12.0; align the wording (or accept newer versions)",
+      "done": true
+    },
+    {
+      "step": "MOVED to ci-shellcheck-devcontainer-setup-history-reword: Parent task ci-shellcheck-devcontainer-setup checklist text still mentions v0.10.0 (decision says left as history); reword when the task is next touched so the done items match the 0.12.0 pin",
+      "done": false
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T00:32:26Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 4 (reword the parent's checklist text) is not done here. The parent ci-shellcheck-devcontainer-setup is a closed task in done/ and CLAUDE.md forbids editing another task's checklist (reword included). It is handed off with the 'MOVED to ci-shellcheck-devcontainer-setup-history-reword: ' prefix, original text kept, to a follow-up task that depends_on owner-board-moved-item-tick-policy. It is left unticked: whether a MOVED item is ticked is the open owner question in that task, and CLAUDE.md says never to tick without the deliverable.",
+      "rationale": "Rejected: ticking it because the parent's decision already records the v0.10.0 to 0.12.0 history (the item asks for rewritten text, so that would tick without a deliverable); editing the closed parent (forbidden). This task's PR can merge; closing waits on the owner's tick policy."
+    },
+    {
+      "timestamp": "2027-01-02T00:32:26Z",
+      "recorded_by": "task-worker",
+      "decision": "Made scripts/README.md say exactly 0.12.0 rather than accepting newer versions in scripts/shellcheck.sh.",
+      "rationale": "CI pins 0.12.0 and the point of the script is to reproduce CI; newer shellcheck versions add checks that CI would not fail on, so accepting them would make local and CI results diverge. Rejected: relaxing the script to '>= 0.12.0'."
+    },
+    {
+      "timestamp": "2027-01-02T00:32:26Z",
+      "recorded_by": "task-worker",
+      "decision": "Added scripts/shellcheck.test.sh but did not add it to the ci.yml script-tests list.",
+      "rationale": "Editing .github/workflows needs the workflow token scope and is outside this task's scope (scripts/shellcheck.sh and scripts/README.md); it runs locally and is clean under shellcheck. Rejected: touching ci.yml here."
+    }
   ]
 }
