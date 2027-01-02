@@ -31,5 +31,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Test-only. Race tests -count=5 -p 1 pass; mutation (LockExternalID removed from usecase/retry.go) fails the concurrency test (2 retries instead of 1); coverage gate 100%; golangci-lint 0 issues; gofmt clean. One non-blocking finding: the pg_locks query is not scoped to this test's database or lock key (tracked in follow-ups)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T09:50:15Z",
+    "verdict": "merge",
+    "notes": "Skimmed diff. Re-ran termination/retry tests -race -p 1 -count=3 (pass); mutation: removing the advisory lock in order_repo.go LockExternalID fails the concurrency test in 0.4s; coverage gate service-ordering 100%; golangci-lint 0 issues; board validator clean. Unscoped pg_locks note is non-blocking: no t.Parallel in the package, one container per package via TestMain, tests run sequentially; follow-up tracked. Branch not behind origin/main."
   }
 }
