@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -154,14 +155,22 @@ func TestHealthHandler_ServeHTTP_UpThenDownWhenBrokerConnectionCloses(t *testing
 	// load the state is observed slightly late, and a single probe made the test flaky.
 	awaitProbe := func(wantCode int, wantStatus, wantRabbit string) {
 		t.Helper()
+		// testify runs the condition in its own goroutine, which can outlive Eventually on timeout,
+		// so the last observation is guarded for the failure report to be race-clean.
+		var mu sync.Mutex
 		var code int
 		var body map[string]any
 		ok := assert.Eventually(t, func() bool {
-			code, body = probe()
-			details, _ := body["details"].(map[string]any)
-			return code == wantCode && body["status"] == wantStatus && details["rabbitmq"] == wantRabbit
+			c, b := probe()
+			mu.Lock()
+			code, body = c, b
+			mu.Unlock()
+			details, _ := b["details"].(map[string]any)
+			return c == wantCode && b["status"] == wantStatus && details["rabbitmq"] == wantRabbit
 		}, 30*time.Second, 100*time.Millisecond)
 		if !ok {
+			mu.Lock()
+			defer mu.Unlock()
 			t.Fatalf("health never reached %s/%s: last code=%d body=%v", wantStatus, wantRabbit, code, body)
 		}
 	}
