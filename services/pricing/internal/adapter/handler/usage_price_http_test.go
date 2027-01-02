@@ -218,6 +218,7 @@ func (r contractRepo) GetUsagePrice(_ context.Context, _, usageType string) (dom
 func (r contractRepo) GetCustomerTier(context.Context, string) (string, bool, error) {
 	return r.given.Given.Tier, true, nil
 }
+func (r contractRepo) GetCustomerCountry(context.Context, string) (string, error) { return "", nil }
 func (r contractRepo) GetCampaigns(context.Context) ([]domain.Campaign, error) {
 	if p := r.given.Given.CampaignPercent; p > 0 {
 		return []domain.Campaign{{ID: "c", Name: "c", Percent: p}}, nil

@@ -53,8 +53,9 @@ func newEraser(t *testing.T, db *gorm.DB) *repository.Eraser {
 
 // newRepo is the repository with the ledger check on, as the service runs with the erasure enabled.
 func newRepo(t *testing.T, db *gorm.DB) interface {
-	UpsertCustomerTier(context.Context, string, string, time.Time) error
+	UpsertCustomerTier(context.Context, string, string, string, time.Time) error
 	GetCustomerTier(context.Context, string) (string, bool, error)
+	GetCustomerCountry(context.Context, string) (string, error)
 	SavePendingCart(context.Context, domain.CartSession) error
 	PendingCartsOfCustomer(context.Context, string) ([]domain.CartSession, error)
 	SaveEvents(context.Context, []domain.OutboxEvent) error
@@ -98,7 +99,7 @@ func seeded(t *testing.T, db *gorm.DB, customer string) seed {
 	t.Helper()
 	repo := newRepo(t, db)
 	ctx := asCustomer(customer)
-	require.NoError(t, repo.UpsertCustomerTier(ctx, customer, "Gold", t1))
+	require.NoError(t, repo.UpsertCustomerTier(ctx, customer, "Gold", "", t1))
 	s := seed{cartA: uuid.NewString(), cartB: uuid.NewString()}
 	for _, id := range []string{s.cartA, s.cartB} {
 		require.NoError(t, repo.SavePendingCart(ctx, domain.CartSession{CartID: id, CustomerID: customer, Version: 1,
@@ -114,7 +115,7 @@ func seeded(t *testing.T, db *gorm.DB, customer string) seed {
 	staff := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "staff-"+uuid.NewString())
 	s.staff = event(staff)
 	other := uuid.NewString()
-	require.NoError(t, repo.UpsertCustomerTier(asCustomer(other), other, "Silver", t1))
+	require.NoError(t, repo.UpsertCustomerTier(asCustomer(other), other, "Silver", "", t1))
 	require.NoError(t, repo.SavePendingCart(asCustomer(other), domain.CartSession{CartID: uuid.NewString(), CustomerID: other, Version: 1}))
 	return s
 }
@@ -385,8 +386,8 @@ func TestLateWrites_AfterTheEraseStoreNothingOfTheCustomer(t *testing.T) {
 	ctx := asCustomer(customer)
 	started := auditMark(t, db)
 
-	require.NoError(t, repo.UpsertCustomerTier(ctx, customer, "Gold", t3), "a late evt.customer.updated is acknowledged")
-	require.NoError(t, repo.UpsertCustomerTier(ctx, strings.ToUpper(customer), "Gold", t3), "in any form of the id")
+	require.NoError(t, repo.UpsertCustomerTier(ctx, customer, "Gold", "", t3), "a late evt.customer.updated is acknowledged")
+	require.NoError(t, repo.UpsertCustomerTier(ctx, strings.ToUpper(customer), "Gold", "", t3), "in any form of the id")
 	require.NoError(t, repo.SavePendingCart(ctx, domain.CartSession{CartID: uuid.NewString(), CustomerID: customer, Version: 1}))
 	e := outboxEvent("cmd.cart.price.update")
 	require.NoError(t, repo.SaveEvents(ctx, []domain.OutboxEvent{e}), "the event is stored")
@@ -409,8 +410,8 @@ func TestLateWrites_ALiveCustomerIsNotBlockedByTheLedger(t *testing.T) {
 	customer := uuid.NewString()
 	staff := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "staff-"+uuid.NewString())
 
-	require.NoError(t, repo.UpsertCustomerTier(staff, customer, "Gold", t1))
-	require.NoError(t, repo.UpsertCustomerTier(context.Background(), customer, "Silver", t2))
+	require.NoError(t, repo.UpsertCustomerTier(staff, customer, "Gold", "", t1))
+	require.NoError(t, repo.UpsertCustomerTier(context.Background(), customer, "Silver", "", t2))
 
 	tier, found, err := repo.GetCustomerTier(context.Background(), customer)
 	require.NoError(t, err)
@@ -433,7 +434,7 @@ func TestLedgerFailuresAreReportedAndStoreNothing(t *testing.T) {
 
 			// With the customer as the actor the failure is the actor's check; as the system it is the entity's.
 			for _, ctx := range []context.Context{asCustomer(customer), context.Background()} {
-				require.ErrorIs(t, repo.UpsertCustomerTier(ctx, customer, "Gold", t1), errInjected)
+				require.ErrorIs(t, repo.UpsertCustomerTier(ctx, customer, "Gold", "", t1), errInjected)
 				require.ErrorIs(t, repo.SavePendingCart(ctx, cart), errInjected)
 			}
 			require.ErrorIs(t, repo.SaveEvents(asCustomer(customer), []domain.OutboxEvent{outboxEvent("x")}), errInjected)
@@ -452,7 +453,7 @@ func TestWithoutKeys_NoLedgerIsChecked(t *testing.T) {
 	repo := repository.NewRepository(db)
 	customer := uuid.NewString()
 
-	require.NoError(t, repo.UpsertCustomerTier(asCustomer(customer), customer, "Gold", t1))
+	require.NoError(t, repo.UpsertCustomerTier(asCustomer(customer), customer, "Gold", "", t1))
 	require.NoError(t, repo.SavePendingCart(asCustomer(customer), domain.CartSession{CartID: uuid.NewString(), CustomerID: customer, Version: 1}))
 	require.NoError(t, repo.SaveEvents(asCustomer(customer), []domain.OutboxEvent{outboxEvent("x")}))
 }
@@ -466,7 +467,7 @@ func TestEraseCustomer_ConcurrentWritesNeverLeaveARowOfTheCustomer(t *testing.T)
 	done := make(chan error, 9)
 	for i := range 4 {
 		go func() {
-			done <- repo.UpsertCustomerTier(asCustomer(customer), customer, "Gold", t1.Add(time.Duration(i)*time.Second))
+			done <- repo.UpsertCustomerTier(asCustomer(customer), customer, "Gold", "", t1.Add(time.Duration(i)*time.Second))
 		}()
 		go func() {
 			done <- repo.SavePendingCart(asCustomer(customer), domain.CartSession{CartID: uuid.NewString(), CustomerID: customer, Version: 1})
@@ -489,10 +490,10 @@ func TestEraseCustomer_PseudonymisesTheCustomersOwnAuditUserNameAndKeepsStaff(t 
 	customer := uuid.NewString()
 	other := uuid.NewString()
 	staff := "staff-" + uuid.NewString()
-	require.NoError(t, repo.UpsertCustomerTier(asCustomer(customer), customer, "Gold", t1))
+	require.NoError(t, repo.UpsertCustomerTier(asCustomer(customer), customer, "Gold", "", t1))
 	// The customer's own id as the actor of a write that names another customer: kept data, actor renamed.
-	require.NoError(t, repo.UpsertCustomerTier(asCustomer(customer), other, "Silver", t1))
-	require.NoError(t, repo.UpsertCustomerTier(context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, staff), other, "Bronze", t2))
+	require.NoError(t, repo.UpsertCustomerTier(asCustomer(customer), other, "Silver", "", t1))
+	require.NoError(t, repo.UpsertCustomerTier(context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, staff), other, "Bronze", "", t2))
 
 	require.NoError(t, newEraser(t, db).EraseCustomer(context.Background(), customer))
 
@@ -534,12 +535,12 @@ func TestMigrations000009And000010_DownThenUpRoundTrip(t *testing.T) {
 	m, err := migrate.New("file://../../../internal/infrastructure/postgres/migrations", testDBURL())
 	require.NoError(t, err)
 	t.Cleanup(func() { _, _ = m.Close() })
-	require.NoError(t, m.Steps(-2), "000010 and 000009 down")
+	require.NoError(t, m.Steps(-3), "000011, 000010 and 000009 down")
 	t.Cleanup(func() { _ = m.Up() })
 	db := openGorm(t, testDBURL())
 	assert.Zero(t, countOf(t, db, `SELECT count(*) FROM pg_proc WHERE proname = 'redact_subject'`))
 	assert.Zero(t, countOf(t, db, `SELECT count(*) FROM information_schema.tables WHERE table_name = 'erased_customers'`))
-	require.NoError(t, m.Steps(2), "000009 and 000010 up again")
+	require.NoError(t, m.Steps(3), "000009, 000010 and 000011 up again")
 	assert.EqualValues(t, 1, countOf(t, db, `SELECT count(*) FROM information_schema.tables WHERE table_name = 'erased_customers'`))
 }
 
@@ -547,4 +548,31 @@ func TestMigrations000009And000010_DownThenUpRoundTrip(t *testing.T) {
 func TestOutboxStatusDead_IsTheKitsTerminalStatus(t *testing.T) {
 	assert.Equal(t, erasure.TerminalOutboxStatus, domain.OutboxStatusDead)
 	assert.Equal(t, "pricing", repository.ServiceName)
+}
+
+// The customer's country (the tax region, derived from the postal address) is personal data: after the
+// erase neither the stored country nor any audit image of it is left, and the lookup finds none.
+func TestEraseCustomer_RemovesTheStoredCountryAndItsAuditImages(t *testing.T) {
+	db := setupDB(t)
+	repo := newRepo(t, db)
+	customer := uuid.NewString()
+	other := uuid.NewString()
+	require.NoError(t, repo.UpsertCustomerTier(asCustomer(customer), customer, "Gold", "EE", t1))
+	require.NoError(t, repo.UpsertCustomerTier(asCustomer(other), other, "Silver", "FI", t1))
+	got, err := repo.GetCustomerCountry(context.Background(), customer)
+	require.NoError(t, err)
+	require.Equal(t, "EE", got, "the country is stored before the erase")
+	require.Positive(t, countOf(t, db, `SELECT count(*) FROM audit.logged_actions WHERE table_name = 'customer_tiers' AND new_data->>'country' = 'EE'`))
+
+	require.NoError(t, newEraser(t, db).EraseCustomer(context.Background(), customer))
+
+	got, err = repo.GetCustomerCountry(context.Background(), customer)
+	require.NoError(t, err)
+	assert.Empty(t, got, "no country is answered for the erased customer")
+	assert.Zero(t, countOf(t, db, `SELECT count(*) FROM customer_tiers WHERE id = ? OR (country = 'EE' AND tier = 'Gold' AND id = ?)`, customer, customer))
+	assert.Zero(t, countOf(t, db, `SELECT count(*) FROM audit.logged_actions WHERE table_name = 'customer_tiers' AND new_data->>'country' = 'EE' AND new_data->>'tier' = 'Gold'`),
+		"the audit images of the row no longer carry the country")
+	other2, err := repo.GetCustomerCountry(context.Background(), other)
+	require.NoError(t, err)
+	assert.Equal(t, "FI", other2, "another customer's country is untouched")
 }

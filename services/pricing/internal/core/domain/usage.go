@@ -147,8 +147,9 @@ func formatCents(cents *big.Int) string {
 //	net = round2(unit x quantity x (100 - discount%) / 100)    rounded once
 //	tax = round2(net x rate of the tax category)               on the rounded net, like a cart
 //
-// The offering id is matched against the campaigns' offering lists.
-func QuoteUsage(p UsagePrice, q UsageQuery, tier string, campaigns []Campaign, tax TaxTable) UsageQuote {
+// The offering id is matched against the campaigns' offering lists. The region is the customer's
+// country (empty when unknown): it selects a region-specific rate of the tax table.
+func QuoteUsage(p UsagePrice, q UsageQuery, tier, region string, campaigns []Campaign, tax TaxTable) UsageQuote {
 	discount := new(big.Rat).Mul(ratOf(TierDiscount(tier)), big.NewRat(100, 1))
 	for _, c := range campaigns {
 		if c.AppliesTo(q.OfferingID, q.Date) {
@@ -163,7 +164,7 @@ func QuoteUsage(p UsagePrice, q UsageQuery, tier string, campaigns []Campaign, t
 	kept := new(big.Rat).Sub(big.NewRat(100, 1), discount)
 	net := roundCents(gross.Mul(gross, kept.Quo(kept, big.NewRat(100, 1))))
 
-	rate := tax.Rate(p.TaxCategory, "")
+	rate := tax.Rate(p.TaxCategory, region)
 	netAmount := new(big.Rat).SetFrac(net, big.NewInt(100))
 	taxCents := roundCents(netAmount.Mul(netAmount, ratOf(rate)))
 	return UsageQuote{

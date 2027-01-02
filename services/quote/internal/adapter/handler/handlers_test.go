@@ -330,6 +330,25 @@ func TestRest_ADiscountedItemCarriesItsPriceAlterationOnTheUnitPrice(t *testing.
 		gjson(t, body, "quoteItem", 0, "quoteItemPrice"))
 }
 
+// A quote of mixed-rate lines shows each line's own VAT rate on its unitPrice (TMF648 Price.taxRate);
+// a line whose rate is unknown (priced before the cart published it) shows none, never a 0% rate.
+func TestRest_EachLineShowsItsOwnTaxRateOnTheUnitPrice(t *testing.T) {
+	zero, reduced := 0.0, 0.1
+	q := sampleQuote()
+	q.Items = []domain.Item{
+		{ID: "i1", OfferingID: "a", Quantity: 1, UnitAmount: 10, Currency: "EUR", TaxRate: &reduced},
+		{ID: "i2", OfferingID: "b", Quantity: 1, UnitAmount: 20, Currency: "EUR", TaxRate: &zero},
+		{ID: "i3", OfferingID: "c", Quantity: 1, UnitAmount: 30, Currency: "EUR"},
+	}
+	uc := &fakeUC{quote: q, now: t0.Add(2 * time.Hour)}
+
+	_, body := do(t, handler.NewRestHandler(uc).Handler(), http.MethodGet, handler.BasePath+"/q1", "")
+
+	assert.JSONEq(t, `[{"priceType":"unitPrice","price":{"dutyFreeAmount":{"unit":"EUR","value":10},"taxRate":0.1}}]`, gjson(t, body, "quoteItem", 0, "quoteItemPrice"))
+	assert.JSONEq(t, `[{"priceType":"unitPrice","price":{"dutyFreeAmount":{"unit":"EUR","value":20},"taxRate":0}}]`, gjson(t, body, "quoteItem", 1, "quoteItemPrice"))
+	assert.JSONEq(t, `[{"priceType":"unitPrice","price":{"dutyFreeAmount":{"unit":"EUR","value":30}}}]`, gjson(t, body, "quoteItem", 2, "quoteItemPrice"))
+}
+
 // gjson returns the value at path (object keys and array indexes) of a JSON body, re-encoded.
 func gjson(t *testing.T, body string, path ...any) string {
 	t.Helper()

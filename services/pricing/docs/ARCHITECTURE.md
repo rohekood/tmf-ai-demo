@@ -11,7 +11,7 @@ Design: `docs/design/03_cart_pricing_flow.md`; plan: `docs/plans/FINAL_IMPLEMENT
 
 ```
 catalog_events      evt.catalog.offering.#            -> q.pricing.catalog.sync   -> price_lookup
-tmf.events          evt.customer.created|updated      -> q.pricing.customer.sync  -> customer_tiers
+tmf.events          evt.customer.created|updated      -> q.pricing.customer.sync  -> customer_tiers (tier and the country of the postal address)
                     (customer-management publishes to customer.events; definitions.json forwards evt.customer.# from it to tmf.events)
 tmf.events          evt.campaign.created|updated|deleted -> q.pricing.campaign.sync -> campaigns
 ex.domain.commerce  evt.cart.session.updated          -> q.pricing.cart.events    -> price the cart
@@ -131,9 +131,21 @@ Queues, dead-letter exchanges/queues and bindings are provisioned by
     `taxAmount / netAmount` to 4 decimals (0 for a zero net); `taxAmount` is authoritative.
     `totalPrice.taxRate` is informational when rates are mixed: readers must use `taxAmount`/`netAmount`
     and never recompute tax as `totalPrice.taxRate` x net (119.98 x 0.1234 = 14.81, the real tax is 14.80).
-  * **Region.** The table supports `category@REGION`, but neither the cart nor the customer
-    carries a region yet, so `CartSession.Region` is empty and only region-less entries apply.
-    Wiring a region in is a follow-up.
+  * **Region.** The region of a cart (and of a usage quote) is the **country of the customer's
+    postal address**, as customer-management carries it in `evt.customer.created|updated`
+    (`contactMediums[]` with `mediumType` `postal`, TMF629 contact medium / TMF632 geographic
+    address): the preferred postal medium that names a country, else the first that does. The
+    consumer stores it in `customer_tiers.country` next to the tier (migration 000011, `''` =
+    none; written under the same `lastUpdate`/`updatedAt` order guard and deleted with the row on
+    erasure) and `price` passes it as `CartSession.Region`. The value is compared as text,
+    case-insensitively and trimmed: write the `category@REGION` keys with the country exactly as
+    customer-management holds it (ISO 3166-1 alpha-2, for example `EE`, is the convention; the
+    service does not validate it, so a customer stored as "Estonia" matches only a `reduced@ESTONIA`
+    entry). A customer without a postal country, or whose country the table does not list, is taxed
+    at the category's rate for every region, else `PRICING_VAT_RATE`. Customers replicated before
+    migration 000011 have no country until their next customer event. A change of address changes
+    the rate of carts priced afterwards; a cart already priced keeps its answer until its next change
+    (no repricing is triggered by an address change).
   The answer's `totalPrice` is
   `{amount (gross, the design's "taxIncluded" value), netAmount, taxAmount, taxRate, currency}`;
   the cart stores `amount`, `netAmount`, `taxAmount` and `taxRate` and ignores the per-item
@@ -193,7 +205,7 @@ token of the scope `usage:price` (client credentials, `pkg/apiauth`; no customer
   is applied to the whole quantity (a cart rounds it per unit, which a sub-cent unit price cannot), and campaigns
   are evaluated **at `usageDate`** (the moment of the usage), not at the time of the call, so a late-rated
   record gets the campaign of its day; the tier is the one replicated now (no history is kept). VAT is the rate
-  of the price's tax category (`PRICING_TAX_RATES`, else `PRICING_VAT_RATE`), exclusive, no region.
+  of the price's tax category (`PRICING_TAX_RATES`, else `PRICING_VAT_RATE`), exclusive, by the customer's country like a cart (the same `category@REGION` rule).
 * **Authentication is opt-in by configuration, never open.** With `AUTH_ISSUER_URL` and `AUTH_AUDIENCE` set the
   endpoint validates the token (`pkg/apiauth`); with neither set it answers `503` (so compose and deployments
   without usage rating need no issuer and keep starting); with only one set the service does not start.
