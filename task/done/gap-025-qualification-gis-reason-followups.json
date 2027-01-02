@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-qualification-gis-reason review",
   "description": "Non-blocking findings from the review of PR 1241 (https://github.com/rohekood/tmf-ai-demo/pull/1241), parent task gap-025-qualification-gis-reason.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/qualification, services/geo-address, services/self-service",
   "depends_on": [
@@ -42,11 +42,17 @@
       "rationale": "Checked whether a TMF679 mapping in this repository emits the constraint text: qualification has no TMF679 HTTP mapping (it answers query.qual.session.get over RabbitMQ with qualifiedOffers[].constraints, and the session body has no eligibilityUnavailabilityReason). The only eligibilityUnavailabilityReason in the repository is services/geo-address's check API (internal/adapter/handler/dto.go), with code INVALID_ADDRESS or OUT_OF_FOOTPRINT and its own operator-facing label (for instance 'the address is invalid; street is required'); qualification consumes the reason code over the GIS RPC and writes its own customer-facing constraint text, so the two texts are different by design and are not compared. Separately noted, not changed here: the BFF's qualificationResult.unavailabilityReason is never filled from the session (the session carries none), so QualifyPage shows the per-offer constraint and not a session-level reason."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-qualification-gis-reason-followups",
     "pr_number": 1300,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1300",
     "pushed_at": "2027-01-02T03:08:17Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T03:16:25Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1300",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage gate (qualification, bff) 100% and UI gate 100% run locally; golangci-lint clean on both modules, eslint clean, ci-changed-modules self-test passes. Mutations (shortened ConstraintInvalidAddress; OfferingCard uppercasing the text) turned the qualification and UI contract tests red; reverted. No geo-address code/doc edited; the moved item is verbatim and unticked in geo-address-docs-pending-first-release. Non-blocking finding tracked in gap-025-qualification-gis-reason-followups-followups."
   }
 }
