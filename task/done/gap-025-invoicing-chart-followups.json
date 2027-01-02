@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-invoicing-chart review",
   "description": "Findings from the review of PR #837 (https://github.com/rohekood/tmf-ai-demo/pull/837), parent task gap-025-invoicing-chart. The first item moves the broker egress step out of the other task's checklist, where the PR wrongly put it (never edit another task's checklist).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "releases/charts, tmf-gitops (separate repository)",
   "depends_on": [
@@ -30,11 +30,28 @@
       "rationale": "Default stays off and `to` still merges in, so existing releases render unchanged. Rejected pinning by default: the chart cannot know the rating release name or that rating is deployed in the same release outside the umbrella. Rejected deriving ports from ratingUrl: a URL without a port (default 80/443) would silently widen or break the rule; a cross-check fails loudly instead. Chart bump billing-invoicing 0.5.0 to 0.6.0 (new value, minor), umbrella 0.57.0 to 0.63.0 (next free version; open PRs claim 0.57.1 to 0.62.0), Chart.lock refreshed from a temp copy. Item 2: the umbrella negative tests now capture stderr and assert the refusal names the setting; doing so exposed that the 'without env.ratingUrl' test was vacuous (it failed on the missing rating.tokenUrl guard first), so its arguments now supply everything else."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-invoicing-chart-followups",
     "pr_number": 1279,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1279",
     "pushed_at": "2027-01-02T00:51:47Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T00:54:58Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1279",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: IPv6 ratingUrl (http://[::1]:8080) parsed as port 1, false render failure; tracked in gap-025-invoicing-chart-followups-followups",
+        "file": "releases/charts/billing-invoicing/templates/networkpolicy.yaml",
+        "line": 4
+      },
+      {
+        "summary": "Non-blocking: a colon in the URL path is read as a port; tracked in the follow-ups task",
+        "file": "releases/charts/billing-invoicing/templates/networkpolicy.yaml",
+        "line": 4
+      }
+    ],
+    "notes": "Live gitops (tmf-gitops main b8cd851) does not deploy billing-invoicing or rating and keeps chart networkPolicy off, so the new render failure cannot affect the tmf-platform HelmRelease; gitops values render with the PR umbrella. Planned values (http://tmf-platform-rating:8080, default ports [8080]) pass. ratingPods selector verified against the rendered rating Service selector (name rating, instance = release). scripts/check-helm-charts.sh passes; shellcheck clean; umbrella 0.63.0 unique among open PRs (0.60-0.62 claimed by others); Chart.lock matches. No Go changes; PR CI had only CodeQL analyze pending at review time."
   }
 }
