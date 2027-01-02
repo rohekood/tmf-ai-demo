@@ -96,5 +96,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Service-ordering tests (-race -p 1) pass, coverage gate 100%, golangci-lint and go vet clean, topology tests of pkg/rabbitmq and all 30 packages reading definitions.json pass, check-helm-charts OK, board validator clean. Mutation: gate applied to all orders fails 13 tests. Race handling read at the SQL level (row lock on service order taken by both the last activation and the visit; visit stored first, so either order completes once; redelivery is a no-op). Non-blocking findings in gap-025-installation-gates-service-order-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T01:07:56Z",
+    "verdict": "merge",
+    "notes": "Re-ran with -race -p 1: service-ordering usecase, domain, publisher (installation race tests), cmd/server; coverage-gate service-ordering 100%; topology tests of pkg/rabbitmq, order-management, appointment (incl. cmd/server); golangci-lint service-ordering and pkg/rabbitmq 0 issues; check-helm-charts OK; board validator clean. Mutation (InstallationRequired true for every add order) fails many usecase tests; reverted. Skimmed RecordInstallation and activation-result locking: the visit row is inserted, then service orders are locked; the activation result holds the order lock and reads installations, so under READ COMMITTED either the waiting mark or the row is seen, one completion, no lock cycle. Migration 000012 has lock_timeout, is additive, down is marked lossy. Umbrella 0.62.0 is unique among open PRs (#1279 has 0.63.0). Checklist items 1 and 4 are MOVED verbatim and the targets carry the originals verbatim and unticked; decisions are new (main had none); follow-up task is well-formed. The 30-minute timeout skipping waiting orders is guarded by ListInProgressSince (needs a requested resource or activation, which a waiting order lacks) plus expire(); the missing real-Postgres test is in the follow-up and is non-blocking."
   }
 }
