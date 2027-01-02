@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-resource-allocation-api-auth-followups review",
   "description": "Non-blocking findings from the review of PR #862 (https://github.com/rohekood/tmf-ai-demo/pull/862) for task gap-025-resource-allocation-api-auth-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/resource-allocation",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T01:06:00Z",
@@ -31,5 +30,12 @@
     "pr_number": 1283,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1283",
     "pushed_at": "2027-01-02T01:08:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T01:10:54Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1283",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only PR; only this task file changed. Item 1: PRs #866 and #871 merged; tests/e2e run on this PR: all 26 tests in TestE2ESuite pass (suite has grown past 24), incl. Test4-7, 9-12, 14-16, 19. Item 2: auth_test.go:127-138 retires a pool item as auth0|operator-8 and asserts the audit.logged_actions U row user_name; passes with -race; mutations (expected actor changed, retire call removed) both fail the test. No other task edited."
   }
 }
