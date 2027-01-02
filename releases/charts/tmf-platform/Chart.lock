@@ -22,7 +22,7 @@ dependencies:
   version: 0.5.0
 - name: customer-engagement
   repository: file://../customer-engagement
-  version: 0.1.1
+  version: 0.2.0
 - name: customer-management
   repository: file://../customer-management
   version: 0.5.0
@@ -94,6 +94,6 @@ dependencies:
   version: 0.1.1
 - name: shopping-cart
   repository: file://../shopping-cart
-  version: 0.7.0
-digest: sha256:f404dee423ae4d448737eb47ff52a169ad6eb9dcaddb35fb38d63b105a66c153
-generated: "2027-01-02T07:40:14.806619421Z"
+  version: 0.7.1
+digest: sha256:b112fabb785ec5b1655ff66e253db9757eacdb8c343ff95f4bd3eff060215559
+generated: "2027-01-02T08:32:01.913018932Z"
