@@ -1,8 +1,7 @@
 {
   "title": "Follow-ups from gap-025-service-ordering-termination-after-retry-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR 1359 (https://github.com/rohekood/tmf-ai-demo/pull/1359) of gap-025-service-ordering-termination-after-retry-followups-followups-followups-followups.",
-  "status": "inprogress",
-  "stage": "in_review",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/service-ordering",
   "depends_on": [
@@ -25,5 +24,12 @@
       "decision": "The second gate is released when pg_locks shows an ungranted advisory lock (the second caller blocked on the product order lock), with a 60s bound that fails the test instead of passing silently; callers are identified by a context value and counted as a set.",
       "rationale": "Rejected a larger fixed timeout (still wall-clock, slows every passing run) and pg_stat_activity wait_event (same signal, less specific than a lock-type filter). Rejected per-goroutine first-call-only gating: a set of caller names is simpler and also covers repeated listing."
     }
-  ]
+  ],
+  "review": {
+    "reviewed_at": "2027-01-02T09:47:15Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1381",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Test-only. Race tests -count=5 -p 1 pass; mutation (LockExternalID removed from usecase/retry.go) fails the concurrency test (2 retries instead of 1); coverage gate 100%; golangci-lint 0 issues; gofmt clean. One non-blocking finding: the pg_locks query is not scoped to this test's database or lock key (tracked in follow-ups)."
+  }
 }
