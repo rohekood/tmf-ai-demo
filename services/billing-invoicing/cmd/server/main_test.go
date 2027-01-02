@@ -161,6 +161,10 @@ var realNewPublisher func(string) (rabbitmq.Publisher, error)
 var testPublisher = &fakePublisher{}
 
 func TestMain(m *testing.M) {
+	if err := requireRyukEnabled(os.Getenv("TESTCONTAINERS_RYUK_DISABLED")); err != nil {
+		log.Printf("FAIL: %v", err)
+		os.Exit(1)
+	}
 	os.Exit(runTests(m))
 }
 
