@@ -28,3 +28,43 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 app.kubernetes.io/name: {{ include "customer-engagement.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
+
+{{/*
+Notification channel env. Empty or "log" renders NOTIFICATION_CHANNEL=log only; "smtp" needs
+smtp.addr and smtp.from, and the password is read only through a secretKeyRef.
+*/}}
+{{- define "customer-engagement.notificationEnv" -}}
+{{- $ch := default "log" .Values.notificationChannel -}}
+{{- if not (has $ch (list "log" "smtp")) -}}
+{{- fail (printf "notificationChannel must be \"log\" or \"smtp\", got %q" $ch) -}}
+{{- end -}}
+- name: NOTIFICATION_CHANNEL
+  value: {{ $ch | quote }}
+{{- if eq $ch "smtp" }}
+{{- if or (not .Values.smtp.addr) (not .Values.smtp.from) }}
+{{- fail "notificationChannel=smtp needs smtp.addr (host:port) and smtp.from (sender e-mail address)" }}
+{{- end }}
+- name: SMTP_ADDR
+  value: {{ .Values.smtp.addr | quote }}
+- name: SMTP_FROM
+  value: {{ .Values.smtp.from | quote }}
+{{- with .Values.smtp.username }}
+- name: SMTP_USERNAME
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.smtp.tls }}
+- name: SMTP_TLS
+  value: {{ . | quote }}
+{{- end }}
+{{- if .Values.smtp.passwordSecret.name }}
+{{- if not .Values.smtp.passwordSecret.key }}
+{{- fail "smtp.passwordSecret.key is required with smtp.passwordSecret.name" }}
+{{- end }}
+- name: SMTP_PASSWORD
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.smtp.passwordSecret.name }}
+      key: {{ .Values.smtp.passwordSecret.key }}
+{{- end }}
+{{- end }}
+{{- end -}}

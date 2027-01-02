@@ -1,0 +1,62 @@
+{
+  "title": "pricing: index the audit redaction lookup",
+  "description": "Parent task real-gdpr-erasure-audit-redact-scan-cost added to the erasure kit the opt-in indexed lookup of audit.redact_subject: audit.redact_subject scans all of audit.logged_actions in the erase transaction (measured 4 to 6 s over 1 000 000 audit rows, linear in the table, under the per-customer advisory lock). The kit now renders, as new migrations, the expression indexes (erasure.AuditRedactIndexMigrations: one CREATE INDEX CONCURRENTLY file each) and the function re-rendered with AuditRedactConfig.IndexedLookup true (13 to 24 ms). This task adopts them in pricing (services/pricing/internal/infrastructure/postgres/migrations). Read docs/architecture/MIGRATIONS.md s.3 (CONCURRENTLY files) first.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/pricing",
+  "depends_on": [
+    "real-gdpr-erasure-audit-redact-scan-cost"
+  ],
+  "checklist": [
+    {
+      "step": "Reuse the service's AuditRedactConfig (same Tables, AppRole and PseudonymiseActor as its current audit redact migration). Add one new migration pair per entry of erasure.AuditRedactIndexMigrations(cfg), in the order returned, each .up.sql and .down.sql being exactly the rendered Up and Down (single statement, no transaction, no lock_timeout), then one further pair whose up re-renders audit.redact_subject with IndexedLookup true (down restores the previous rendering). Next free versions on main; no edit to an applied file",
+      "done": true
+    },
+    {
+      "step": "The service's migration test asserts the files equal the kit's rendering (as its existing audit redact test does), applies them on a real Postgres from the previous version with audit rows in place, checks the indexes are valid and that an erase redacts the same rows as before",
+      "done": true
+    },
+    {
+      "step": "Run the service's erase tests and coverage gate; note in the service docs/ARCHITECTURE.md the indexes and that rolling back past the function migration needs nothing (the older function works with the indexes)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T05:43:01Z",
+      "recorded_by": "task-worker",
+      "decision": "Numbered the files 000012 to 000016 (indexes) and 000017 (function), the next free versions on main.",
+      "rationale": "Checked #1299 (gap-025-pricing-usage-price-api-followups) with gh pr view --json files and the gap-023-pricing-cart-inline-removal branch: neither adds a migration under services/pricing, so 000011 is the latest and no renumbering is needed. Rejected reserving higher numbers: the service has no other open migration."
+    },
+    {
+      "timestamp": "2027-01-02T05:43:01Z",
+      "recorded_by": "task-worker",
+      "decision": "The function migration files carry no SET LOCAL lock_timeout, as in the sibling PRs (#1309, #1314, #1318); its down is exactly the kit rendering of the function before IndexedLookup (the body of 000010 without its lock line).",
+      "rationale": "CREATE OR REPLACE FUNCTION takes no table lock, so MIGRATIONS.md s.3/s.5 item 5 does not apply; the kit renders the file without it. Rejected prefixing the lock line: it would diverge from the kit's rendering that the test pins."
+    },
+    {
+      "timestamp": "2027-01-02T05:43:01Z",
+      "recorded_by": "task-worker",
+      "decision": "The existing down/up round-trip tests (erase_test.go, usage_prices_test.go) now migrate to version 11 first and re-apply Up in cleanup.",
+      "rationale": "They used Steps(-n) from the head, which with six new migrations would undo the wrong ones. Migrate(11) keeps their meaning; rejected editing the step counts (the down of CONCURRENTLY index files is not what those tests are about)."
+    }
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-audit-redact-index-pricing",
+    "pr_number": 1332,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1332",
+    "pushed_at": "2027-01-02T05:43:17Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T05:46:09Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1332",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Files equal the kit rendering (000012-16 indexes, 000017 function); 000017 down equals 000010 up minus its lock line, same as siblings; no numbering clash with #1299 or gap-023-pricing-cart-inline-removal; existing round-trip tests keep their coverage via Migrate(11) plus Up cleanup; mutation of 000014 caught; pricing 100% coverage under -race -p 1; golangci-lint 0 issues. CI jobs (Go pricing) were still pending at review time; only Analyze jobs listed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T05:47:51Z",
+    "verdict": "merge",
+    "notes": "Re-ran pricing repository tests (-race -p 1 -count=1, host override): ok. golangci-lint 0 issues; board validator clean. Skimmed migrations 000012-000017, new test, Migrate(11) edits. Mutations of 000017: dropping the new_data id predicate is caught only by the rendering pin (semantically covered by the by_data key scan); dropping the user_name predicate fails the pin and the user_name pseudonymise behaviour test. Go pricing CI job not yet reported at confirmation time (only Analyze jobs)."
+  }
+}

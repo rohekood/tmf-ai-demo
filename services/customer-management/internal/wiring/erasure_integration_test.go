@@ -527,7 +527,7 @@ func TestReplayWithoutTheLedgerKeyAfterARealRestore(t *testing.T) {
 
 func TestARestoredDatabaseKeepsEveryMigrationApplied(t *testing.T) {
 	e := newEnv(t, freshSchema(t), nil)
-	assert.EqualValues(t, 18, e.count(t, `SELECT version FROM schema_migrations`))
+	assert.EqualValues(t, 24, e.count(t, `SELECT version FROM schema_migrations`))
 	assert.False(t, e.count(t, `SELECT CASE WHEN dirty THEN 1 ELSE 0 END FROM schema_migrations`) == 1)
 }
 

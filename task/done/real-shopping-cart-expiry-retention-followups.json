@@ -1,0 +1,72 @@
+{
+  "title": "Follow-ups from real-shopping-cart-expiry-retention review",
+  "description": "Non-blocking findings from the review of PR #1147 (https://github.com/rohekood/tmf-ai-demo/pull/1147), parent task real-shopping-cart-expiry-retention.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/shopping-cart, docs",
+  "depends_on": [
+    "real-shopping-cart-expiry-retention"
+  ],
+  "checklist": [
+    {
+      "step": "PruneCarts loops over the whole backlog in one pass: add a per-pass batch cap (or a pause between batches) so a first run after deploy on a large carts table cannot hold the pool for long; test the cap",
+      "done": true
+    },
+    {
+      "step": "carts has no index on valid_for_end/updated_at/created_at, so each pass is a sequential scan: add an expression index migration (per MIGRATIONS.md) if carts grows beyond live carts, or record the measured size as the reason not to",
+      "done": true
+    },
+    {
+      "step": "Audit rows of pruned carts keep customer_id for the 13 month audit retention: confirm in real-audit-log-retention that they are redacted on a later erasure, and add a test there",
+      "done": true
+    },
+    {
+      "step": "Check that GET/list of a cart whose validFor.endDateTime has passed but is still within the grace is consistent with TMF663 (expired carts not served as active), and document it in the service's ARCHITECTURE.md",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T07:49:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Per-pass cap is a new parameter maxCarts of Retention.PruneCarts, set by SHOPPING_CART_PRUNE_MAX_PER_PASS (default 10000, min 1); the last batch is cut to what the cap leaves and the remainder waits for the next hourly tick.",
+      "rationale": "A cap is exact and needs no timer; rejected a pause between batches (it would lengthen a pass and still scan the whole backlog in one run). The chart values.yaml is left unchanged (the default applies), so no chart/umbrella bump is needed."
+    },
+    {
+      "timestamp": "2027-01-02T07:49:37Z",
+      "recorded_by": "task-worker",
+      "decision": "No expression index on GREATEST(valid_for_end, updated_at, created_at); no migration.",
+      "rationale": "Measured on PostgreSQL 15: 100,000 carts, none past the cutoff (worst case), one batch query takes about 105 ms (pkey scan with filter). carts holds live carts only and the pass runs hourly, so even hundreds of thousands of carts cost under a second an hour, while an index would add write cost to every cart edit (updated_at changes on each). Revisit at millions of carts. Recorded in ARCHITECTURE.md 4.3a."
+    },
+    {
+      "timestamp": "2027-01-02T07:49:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Expired carts inside the grace keep being served as stored by query.cart.get (status and validFor unchanged); no code change, a handler test pins it and ARCHITECTURE.md 4.3a documents it.",
+      "rationale": "TMF663 ShoppingCart.validFor is a TimePeriod describing the cart's validity and status is the lifecycle state; the API has no rule to hide an out-of-period cart and no expired status to report, so consumers judge the expiry. Rejected rewriting status to Abandoned on read (a read must not change the resource, and status Abandoned is not written anywhere). The service offers no cart list."
+    },
+    {
+      "timestamp": "2027-01-02T07:49:37Z",
+      "recorded_by": "task-worker",
+      "decision": "The audit-redaction item is met inside shopping-cart: TestPruneCarts_TheAuditRowsOfAPrunedCartAreRedactedByALaterErasure prunes a cart, shows its audit rows still name the customer, erases the customer, and shows every audit row of the pruned cart is redacted.",
+      "rationale": "The item's wording asks for the test in real-audit-log-retention, but the redaction (audit.redact_subject, by customer_id, independent of live rows) is shopping-cart's own migration, so the proof belongs next to the pruner; real-audit-log-retention's checklist is not edited."
+    }
+  ],
+  "git": {
+    "branch": "task/real-shopping-cart-expiry-retention-followups",
+    "pr_number": 1365,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1365",
+    "pushed_at": "2027-01-02T07:50:20Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T07:56:18Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1365",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Race tests, 100 percent coverage gate, golangci-lint, gofmt, vet and board validation pass; cap mutation killed by TestPruneCarts_StopsAtThePerPassCap. Item 4 proven in shopping-cart with a real erasure of a pruned cart. Non-blocking findings tracked in real-shopping-cart-expiry-retention-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T07:59:59Z",
+    "verdict": "merge",
+    "notes": "Rebased onto origin/main; re-ran go test -race -p 1 (repository, worker, cmd/server) green; golangci-lint 0 issues; board validator clean; cap mutation (removed the cap) makes TestPruneCarts_StopsAtThePerPassCapAndTheNextPassTakesTheRest fail, reverted; skimmed the diff; task and follow-up JSON well-formed."
+  }
+}

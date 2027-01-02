@@ -1,0 +1,24 @@
+{
+  "title": "Fix date time bombs in the untagged services' tests",
+  "description": "Follow-up of test-date-timebomb-sweep. That sweep may not edit untagged services (geo-address, order-decomposition, order-management, product-inventory, resource-inventory, promotion, service-catalog). Method: all fixed year literals in those services' tests were shifted 28 years back (same weekday and leap pattern) and the modules re-run, which simulates the calendar moving on. The only hit is in geo-address: services/geo-address/internal/adapter/repository/records_test.go:16 `var t0 = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)`. Tests that save records dated t0 and read them back through `effective_date >= now() - retention` / `validation_date >= now() - retention` (records.go:72 and :141, 365 days) already fail since 2026-01-02 + 365 days passed: TestSaveAndFindACheck (records_test.go:48), TestSaveACheckWithoutItemsStoresTheCheck (:57), TestSaveAndFindValidations (:90), TestSaveAndFindAPartialValidation (:123, three subtests), TestListChecksFailsWhenTheItemsOrThePageCannotBeRead (:289). order-decomposition, order-management, product-inventory, resource-inventory, promotion and service-catalog have no hit (order-management TestCreateOrder_UsesItsClock asserts Year()==2026 against an injected clock, which is not an age check). The geo-address fix is task geo-address-test-date-timebomb (open PR #1301); it is referenced here, not duplicated, and is not a depends_on because that task file is only on the #1301 branch, not yet on main. This task only confirms that fix covers the list above and the other untagged services stay clean. It also tracks a separate flake in services/shopping-cart: TestRun_PrunesAbandonedCartsAndTheOldLedger (cmd/server/main_test.go:1397) sometimes fails with 'erased_customers does not exist' (migration timing).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/geo-address",
+  "depends_on": [
+    "test-date-timebomb-sweep"
+  ],
+  "checklist": [
+    {
+      "step": "Confirm geo-address-test-date-timebomb (PR #1301) covers every geo-address test listed here (TestSaveAndFindACheck, TestSaveACheckWithoutItemsStoresTheCheck, TestSaveAndFindValidations, TestSaveAndFindAPartialValidation, TestListChecksFailsWhenTheItemsOrThePageCannotBeRead); fix any it misses.",
+      "done": false
+    },
+    {
+      "step": "Re-run the 28-year shift check on geo-address, order-decomposition, order-management, product-inventory, resource-inventory, promotion and service-catalog tests and confirm no hit remains",
+      "done": false
+    },
+    {
+      "step": "shopping-cart cmd/server/main_test.go TestRun_PrunesAbandonedCartsAndTheOldLedger: find why it sometimes fails with 'erased_customers does not exist' (the prune loop starts before the migration has created the table), fix the race in the test or in startup ordering, and prove it with repeated -count runs",
+      "done": false
+    }
+  ]
+}

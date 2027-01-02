@@ -191,12 +191,13 @@ func (r *Repo) Allocate(ctx context.Context, itemUID, specificationID string, no
 
 // round is one try of Allocate: take a free resource, or else wait for the contender of one. It
 // runs in a savepoint, and a round that takes nothing rolls back to it (before it waits, and again
-// when the wait ends), which frees every row lock the round took on the way. FOR UPDATE keeps the lock of a row that no longer qualifies once a
-// contender committed its allocation (in the statement that takes the resource, which meets such
-// rows, and in the wait), and waiters that keep such locks while they wait for other rows wait for
-// each other in a cycle: a deadlock (40P01), which is no pool exhaustion. A round that takes a
-// resource releases the savepoint instead and keeps what it took. done is false when the round
-// waited and the caller is to try again.
+// when the wait ends), which frees every row lock the round took on the way. FOR UPDATE keeps the
+// lock of a row that no longer qualifies once a contender committed its allocation (in the
+// statement that takes the resource, which meets such rows, and in the wait), and waiters that
+// keep such locks while they wait for other rows wait for each other in a cycle: a deadlock
+// (40P01), which is no pool exhaustion. A round that takes a resource releases the savepoint
+// instead and keeps what it took. done is false when the round waited and the caller is to try
+// again.
 func (r *Repo) round(ctx context.Context, tx *gorm.DB, itemUID, specificationID string, args map[string]any) (done bool, alloc domain.Allocation, err error) {
 	if err := tx.Exec("SAVEPOINT " + roundSavepoint).Error; err != nil {
 		return true, alloc, err

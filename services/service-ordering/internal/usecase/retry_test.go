@@ -2,6 +2,7 @@ package usecase_test
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 	"testing"
 
@@ -80,11 +81,40 @@ func TestRetryFailedOrder_IsIdempotentPerTicket(t *testing.T) {
 func TestRetryFailedOrder_AnotherTicketIsAnotherRetry(t *testing.T) {
 	s, failed := failedOrder(t)
 	require.NoError(t, s.svc.RetryFailedOrder(context.Background(), domain.RetryCommand{TicketID: retryTicket, ServiceOrderID: failed.ID}))
+	first, _ := retryOf(s.repo, retryTicket)
+	first.State = domain.StateFailed // the first retry ended: another ticket may retry again
+	s.repo.orders[first.ID] = first
 	require.NoError(t, s.svc.RetryFailedOrder(context.Background(), domain.RetryCommand{TicketID: retryTicket2, ServiceOrderID: failed.ID}))
 
-	_, first := retryOf(s.repo, retryTicket)
-	_, second := retryOf(s.repo, retryTicket2)
-	assert.True(t, first && second)
+	_, firstPlaced := retryOf(s.repo, retryTicket)
+	_, secondPlaced := retryOf(s.repo, retryTicket2)
+	assert.True(t, firstPlaced && secondPlaced)
+}
+
+// TMF641 / TMF638: a product order item is one service and the inventory holds its one current
+// instance, so a second retry beside a live (or completed) order would create a second service.
+func TestRetryFailedOrder_NotBesideALiveOrder(t *testing.T) {
+	for _, state := range []string{domain.StateAcknowledged, domain.StateInProgress, domain.StateCompleted} {
+		t.Run(state, func(t *testing.T) {
+			s, failed := failedOrder(t)
+			require.NoError(t, s.svc.RetryFailedOrder(context.Background(), domain.RetryCommand{TicketID: retryTicket, ServiceOrderID: failed.ID}))
+			first, _ := retryOf(s.repo, retryTicket)
+			first.State = state
+			s.repo.orders[first.ID] = first
+			orders, events := len(s.repo.orders), len(s.pub.events)
+
+			require.NoError(t, s.svc.RetryFailedOrder(context.Background(), domain.RetryCommand{TicketID: retryTicket2, ServiceOrderID: failed.ID}))
+
+			_, placed := retryOf(s.repo, retryTicket2)
+			assert.False(t, placed)
+			assert.Len(t, s.repo.orders, orders)
+			assert.Len(t, s.pub.events, events)
+
+			// the ticket that placed the live order is still idempotent
+			require.NoError(t, s.svc.RetryFailedOrder(context.Background(), domain.RetryCommand{TicketID: retryTicket, ServiceOrderID: failed.ID}))
+			assert.Len(t, s.repo.orders, orders)
+		})
+	}
 }
 
 func TestRetryFailedOrder_ARetryOfARetryKeepsTheProductOrderIDInTheExternalID(t *testing.T) {
@@ -146,6 +176,7 @@ func TestRetryFailedOrder_StorageFailuresAreReturnedSoTheEventIsRetried(t *testi
 	cases := map[string]func(*fakeRepo){
 		"read":    func(r *fakeRepo) { r.findErr = errBoom },
 		"lock":    func(r *fakeRepo) { r.lockExtErr = errBoom },
+		"list":    func(r *fakeRepo) { r.lsErr = errBoom },
 		"cancels": func(r *fakeRepo) { r.cancelledErr = errBoom },
 		"create":  func(r *fakeRepo) { r.createErr = errBoom },
 	}
@@ -168,4 +199,26 @@ func TestRetryFailedOrder_AnInvalidCopyIsPermanent(t *testing.T) {
 
 	err := s.svc.RetryFailedOrder(context.Background(), domain.RetryCommand{TicketID: retryTicket, ServiceOrderID: failed.ID})
 	assert.ErrorIs(t, err, domain.ErrInvalidRequest)
+}
+
+// TMF641 has no channel back to the resolver of a ticket: the serviceOrder's errorMessage and jeopardy
+// belong to the order itself, and the dropped ticket has no order. The drop therefore stays silent
+// towards the operator (the live retry carries the state, and its failure raises its own fallout
+// ticket) and is logged at Warn with both orders, so support can tell why nothing was placed.
+func TestRetryFailedOrder_ADroppedTicketIsLoggedWithTheLiveOrder(t *testing.T) {
+	s, failed := failedOrder(t)
+	require.NoError(t, s.svc.RetryFailedOrder(context.Background(), domain.RetryCommand{TicketID: retryTicket, ServiceOrderID: failed.ID}))
+	first, _ := retryOf(s.repo, retryTicket)
+	buf := &strings.Builder{}
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	require.NoError(t, s.svc.RetryFailedOrder(context.Background(), domain.RetryCommand{TicketID: retryTicket2, ServiceOrderID: failed.ID}))
+
+	log := buf.String()
+	assert.Contains(t, log, "level=WARN")
+	assert.Contains(t, log, "ticketId="+retryTicket2)
+	assert.Contains(t, log, "liveServiceOrderId="+first.ID)
+	assert.Contains(t, log, "failedServiceOrderId="+failed.ID)
 }
