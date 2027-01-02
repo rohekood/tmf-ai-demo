@@ -611,3 +611,31 @@ func TestLoad_RecommendationURL(t *testing.T) {
 		}
 	}
 }
+
+func TestLoad_CustomerEngagement(t *testing.T) {
+	for _, tc := range []struct{ env, want string }{
+		{"", ""}, // off by default
+		{"http://customer-engagement:8080/", "http://customer-engagement:8080"},
+	} {
+		t.Setenv("CUSTOMER_ENGAGEMENT_URL", tc.env)
+		if got := Load().CustomerEngagementURL; got != tc.want {
+			t.Errorf("CUSTOMER_ENGAGEMENT_URL %q: got %q, want %q", tc.env, got, tc.want)
+		}
+	}
+	t.Setenv("CUSTOMER_ENGAGEMENT_CLIENT_ID", "bff")
+	t.Setenv("CUSTOMER_ENGAGEMENT_CLIENT_SECRET", "s")
+	if cfg := Load(); cfg.CustomerEngagementClientID != "bff" || cfg.CustomerEngagementClientSecret != "s" {
+		t.Errorf("credential = %q/%q", cfg.CustomerEngagementClientID, cfg.CustomerEngagementClientSecret)
+	}
+}
+
+func TestValidate_CustomerEngagementNeedsAClientID(t *testing.T) {
+	cfg := &Config{AuthIssuerMode: IssuerModeAuth0, CustomerEngagementURL: "http://ce:8080"}
+	if err := cfg.validate(func(string) (string, bool) { return "", false }); err == nil || !strings.Contains(err.Error(), "CUSTOMER_ENGAGEMENT_CLIENT_ID") {
+		t.Errorf("err = %v, want it to mention CUSTOMER_ENGAGEMENT_CLIENT_ID", err)
+	}
+	cfg.CustomerEngagementClientID = "bff"
+	if err := cfg.validate(func(string) (string, bool) { return "", false }); err != nil {
+		t.Errorf("err = %v", err)
+	}
+}

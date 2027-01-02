@@ -1,0 +1,35 @@
+{
+  "title": "Customer Engagement BFF and UI: chart and compose wiring, compose smoke",
+  "description": "Follow-up of gap-025-customer-engagement-bff-ui. The BFF now serves GET /api/me/notifications and /api/me/loyalty when CUSTOMER_ENGAGEMENT_URL is set (client id CUSTOMER_ENGAGEMENT_CLIENT_ID, secret CUSTOMER_ENGAGEMENT_CLIENT_SECRET; scopes communication:read:any loyalty:read:any). Nothing sets those variables yet, so the view is hidden everywhere.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "docker-compose.yml, releases/charts/tmf-platform, services/self-service",
+  "skill": null,
+  "depends_on": [
+    "gap-025-customer-engagement-bff-ui"
+  ],
+  "checklist": [
+    {
+      "step": "docker-compose.yml: set CUSTOMER_ENGAGEMENT_URL and the client id/secret on the self-service BFF, and register the BFF client with communication:read:any and loyalty:read:any in the dev-auth issuer",
+      "done": false
+    },
+    {
+      "step": "Chart: values and template for the BFF variables, the Secret through gitops SOPS, chart and umbrella version bumps (docs/KUBERNETES.md s.6); the Auth0 machine-to-machine grant for the two scopes",
+      "done": false
+    },
+    {
+      "step": "Compose smoke with the dev-auth profile: a completed order gives a notification and points on /my-notifications (screenshot checked)",
+      "done": false
+    },
+    {
+      "step": "Customer Engagement BFF handler: resolve the caller customer through the cached resolver (resolveCallerCustomerIDCached, shared MeHandler cache) instead of the uncached one; the sidebar probe calls /api/me/notifications on every page load",
+      "done": false
+    },
+    {
+      "step": "Rebase on PR #1372 (textual conflict in services/self-service/bff/cmd/server/main.go) if it merges first; loyalty failures say \"Failed to read notifications\": make the error text neutral",
+      "done": false
+    }
+  ],
+  "decisions": [],
+  "questions": []
+}

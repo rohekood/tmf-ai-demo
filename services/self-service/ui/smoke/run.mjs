@@ -130,6 +130,8 @@ const apiRoutes = {
     '/api/me/orders/ORD-1001': orderReply('ORD-1001', cartReply('cart-1', 'Active', pricedTotals)),
     '/api/me/customer': { status: 'ready', partyId: 'p-1', customer: { id: 'cust-1' } },
     '/api/me/products': [], // the sidebar's product count
+    '/api/me/notifications': { notifications: [] }, // the sidebar's Notifications probe
+    '/api/me/loyalty': { account: null },
     '/api/me/recommendations': { recommendations: [] }, // the cart's RecommendationsSection (advisory; none offered)
     '/api/parties': [party, org],
     '/api/parties/p-1': party,
@@ -700,6 +702,28 @@ const scenarios = [
                 if (!text.includes(part)) problems.push(`end-product confirmation lacks "${part}"`);
             }
             await shot('end-product-confirm-open');
+        } },
+    // Notifications and points: newest first with the delivery state, and the points balance.
+    { name: 'my-notifications', path: '/my-notifications', expect: 'Your order ORD-1001 is completed.', alsoExpect: '1,250 points',
+        routes: {
+            '/api/me/notifications': { notifications: [
+                { id: 'm2', messageType: 'email', state: 'completed', subject: 'Order completed', content: 'Your order ORD-1001 is completed.', sendTime: '2027-01-02T10:00:00Z', createdDate: '2027-01-02T09:59:00Z' },
+                { id: 'm1', messageType: 'email', state: 'failed', subject: 'Order received', content: 'We received your order ORD-1001.', createdDate: '2027-01-01T09:00:00Z' },
+            ] },
+            '/api/me/loyalty': { account: { id: 'a1', status: 'active', balance: { amount: 1250, unit: 'point' }, lastUpdate: '2027-01-02T10:00:00Z' } },
+        },
+        async check(page, problems) {
+            const rows = await page.getByTestId('notification').allInnerTexts();
+            if (rows.length !== 2 || !rows[0].includes('Order completed') || !rows[0].includes('Sent') || !rows[1].toLowerCase().includes('not delivered')) {
+                problems.push(`notifications are not newest first with their state: ${JSON.stringify(rows)}`);
+            }
+        } },
+    { name: 'my-notifications-empty', path: '/my-notifications', expect: 'You have no notifications yet.', alsoExpect: '0 points' },
+    { name: 'my-notifications-narrow', path: '/my-notifications', expect: 'Your order ORD-1001 is completed.', viewport: { width: 390, height: 800 },
+        routes: {
+            '/api/me/notifications': { notifications: [
+                { id: 'm2', messageType: 'email', state: 'completed', subject: 'Order completed', content: 'Your order ORD-1001 is completed.', createdDate: '2027-01-02T09:59:00Z' },
+            ] },
         } },
     { name: 'catalog-list', path: '/catalog/catalogs', expect: 'Broadband Catalog',
         check: (page, problems, requests, shot) => checkInputFocus(page, problems, shot, 'catalog-list-search') },

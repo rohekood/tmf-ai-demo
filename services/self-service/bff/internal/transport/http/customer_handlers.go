@@ -36,6 +36,7 @@ type Handler struct {
 	meOrderHandler *MeOrderHandler
 	appointment    *MeAppointmentHandler
 	recommendation *RecommendationHandler
+	engagement     *EngagementHandler
 	hub            *Hub
 }
 
@@ -52,6 +53,7 @@ func NewHandler(client RPCClient, hub *Hub) *Handler {
 		meOrderHandler: meOrders,
 		appointment:    NewMeAppointmentHandler(meOrders),
 		recommendation: NewRecommendationHandler(client),
+		engagement:     NewEngagementHandler(client),
 		hub:            hub,
 	}
 }
@@ -111,6 +113,14 @@ func (h *Handler) EnableAppointment(baseURL string) { h.appointment.Enable(baseU
 // empty keeps the route off.
 func (h *Handler) EnableRecommendation(baseURL string) { h.recommendation.Enable(baseURL) }
 
+// EnableEngagement points GET /api/me/notifications and GET /api/me/loyalty at Customer
+// Engagement's base URL; empty keeps the routes off.
+func (h *Handler) EnableEngagement(baseURL string) { h.engagement.Enable(baseURL) }
+
+// SetEngagementTokenSource sets the service credential the BFF presents to Customer Engagement
+// (scopes communication:read:any and loyalty:read:any).
+func (h *Handler) SetEngagementTokenSource(ts TokenSource) { h.engagement.SetTokenSource(ts) }
+
 // RegisterRoutes registers all API routes
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	// Customer routes
@@ -146,6 +156,10 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	// The caller's own product recommendations (auth required; registered only when the
 	// Recommendation service is configured)
 	h.recommendation.RegisterRoutes(mux)
+
+	// The caller's own notifications and points balance (auth required; registered only when
+	// Customer Engagement is configured)
+	h.engagement.RegisterRoutes(mux)
 }
 
 func getHeaders(r *http.Request) map[string]any {

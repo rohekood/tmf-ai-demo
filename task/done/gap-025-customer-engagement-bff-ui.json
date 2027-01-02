@@ -1,0 +1,86 @@
+{
+  "title": "Customer Engagement in the demo-ui: the customer's notifications and points balance",
+  "description": "Split from gap-025-customer-engagement-followups. The demo-ui should show the signed-in customer's notifications (TMF681 communicationMessage?receiver.id=) and loyalty points balance (TMF658 loyaltyAccount?relatedParty.id=). The BFF proxies those two reads for the signed-in customer only (the customer id comes from the session, never from the browser), which needs the API's authentication first (gap-025-customer-engagement-api-auth) so a direct call cannot read another customer's data. Follow the BFF pattern of gap-025-recommendation-bff-integration and the customer-products view of gap-025-product-inventory-customer-products-ui.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/self-service, services/customer-engagement",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "gap-025-customer-engagement-api-auth",
+    "gap-025-customer-engagement-followups"
+  ],
+  "checklist": [
+    {
+      "step": "BFF endpoints for the signed-in customer's messages and loyalty account, customer id from the session, refused for anyone else",
+      "done": true
+    },
+    {
+      "step": "demo-ui view of notifications (newest first, state shown) and points balance, empty states, screenshots checked",
+      "done": true
+    },
+    {
+      "step": "MOVED to gap-025-customer-engagement-bff-ui-followups: Failing tests first, 100% coverage of touched files; compose smoke with the dev-auth profile; service docs and docs/ANALYSIS.md row updated; harness:run-checks passes",
+      "done": true
+    },
+    {
+      "step": "Failing tests first, 100% coverage of touched files (BFF go gate and ui gate printed 100%), browser smoke of /my-notifications with screenshots checked, service docs and docs/ANALYSIS.md row updated, lint/tsc pass",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T08:13:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The BFF reads Customer Engagement as itself with a client-credentials token (communication:read:any loyalty:read:any) and scopes every read to the customer resolved from the verified session email; it does not forward the browser's token.",
+      "rationale": "Matches how the BFF reads Product Inventory and Order Management and the plan in services/customer-engagement/docs/ARCHITECTURE.md s.5. Forwarding the customer token was rejected: the Auth0 access token carries no customer claim the service could scope by. Browser-supplied receiver.id/relatedParty.id are dropped (test TestEngagement_NotificationsAreScopedToTheVerifiedCustomer). No customer-engagement code change was needed."
+    },
+    {
+      "timestamp": "2027-01-02T08:13:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Routes GET /api/me/notifications and /api/me/loyalty are off (404) while CUSTOMER_ENGAGEMENT_URL is unset; the sidebar hides the Notifications link on that 404. CUSTOMER_ENGAGEMENT_CLIENT_ID is required whenever the URL is set.",
+      "rationale": "Same pattern as PRODUCT_INVENTORY_URL, so the BFF image can roll out before the chart/compose values exist. docker-compose.yml, charts and gitops are out of scope for this task (other work in flight, releases/charts off limits), so the wiring and the compose smoke moved to gap-025-customer-engagement-bff-ui-followups."
+    },
+    {
+      "timestamp": "2027-01-02T08:13:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The BFF trims messages to id, messageType, state, subject, content, sendTime, createdDate and returns the points account as {account: {...}|null}; the UI shows delivery states as Sent / Sending / Queued / Not delivered. The UI has no i18n layer, so strings are literal English like the rest.",
+      "rationale": "Receiver, sender and order/bill characteristics are internal and not needed by the view. An upstream failure is a 502 page error (unlike recommendations, this view is the whole page, so an empty list would hide an outage)."
+    },
+    {
+      "timestamp": "2027-01-02T11:27:46Z",
+      "recorded_by": "orchestrator",
+      "decision": "Owner decided 2027-01-02: MOVED / later-task items are ticked and the task closes; item 3 (failing tests first, coverage, compose smoke with the dev-auth profile, docs, run-checks) carried by gap-025-customer-engagement-bff-ui-followups.",
+      "rationale": "The task was already closed in task/done/ with this MOVED item unticked, which the board validator rejects. Under the owner's 2027-01-02 policy it is ticked. Its tests, coverage, docs and checks parts are met by item 4 of this task; its one outstanding part, the compose smoke with the dev-auth profile, is carried by gap-025-customer-engagement-bff-ui-followups (its item 'Compose smoke with the dev-auth profile: a completed order gives a notification and points on /my-notifications', open, together with the compose and chart wiring that smoke needs)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-customer-engagement-bff-ui",
+    "pr_number": 1371,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1371",
+    "pushed_at": "2027-01-02T08:13:21Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T08:22:52Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1371",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Engagement handler resolves the customer uncached on every request (and the sidebar probes on every page load); use the cached resolver",
+        "file": "services/self-service/bff/internal/transport/http/me_engagement_handlers.go",
+        "line": 94
+      },
+      {
+        "summary": "Textual conflict with open PR #1372 in bff/cmd/server/main.go; whichever merges second must rebase",
+        "file": "services/self-service/bff/cmd/server/main.go",
+        "line": 283
+      }
+    ],
+    "notes": "BFF go gate 100%, ui gate 100%, golangci-lint/go vet/gofmt/eslint/tsc clean, smoke my-notifications* passed and screenshots checked. Mutation (forwarding browser query to upstream) killed by TestEngagement_NotificationsAreScopedToTheVerifiedCustomer. Customer id only from verified session; :any scopes safe since every call carries server-resolved receiver.id/relatedParty.id; upstream text never relayed. MOVED item is verbatim original text, none deleted. Open: the MOVED item stays unticked, so closing depends on the owner MOVED tick policy. GitHub CI only showed Analyze jobs pending at review time."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T11:53:21Z",
+    "verdict": "merge",
+    "notes": "After the review, only the board file changed (MOVED item ticked under the owner's 2027-01-02 decision, docs/TASK_BOARD_CONVENTIONS.md step 4); no other checklist changed. Receiving task gap-025-customer-engagement-bff-ui-followups exists and carries the compose smoke with the dev-auth profile (open item). Rebased onto origin/main (was 25 behind). Re-ran: validate_tasks.py (no violations), bff Go coverage gate 100.0%, full UI vitest coverage gate 100% (187 files, 2099 tests pass). Skimmed the diff."
+  }
+}

@@ -12,6 +12,7 @@ vi.mock('../../auth/context', () => ({
 }))
 vi.mock('../../hooks/useApiHealth', () => ({ useApiHealth: () => 'online' }))
 vi.mock('../../features/products/api', () => ({ useMyProductsAvailable: () => true }))
+vi.mock('../../features/engagement/api', () => ({ useMyNotificationsAvailable: () => true }))
 vi.mock('../../features/ordering/CartBadge', () => ({ CartBadge: () => null }))
 
 function Page({ id }: { id: string }) {

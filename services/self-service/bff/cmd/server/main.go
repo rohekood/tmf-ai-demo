@@ -75,6 +75,11 @@ const productInventoryScope = "product:read:any"
 // caller's before any of them (the service cannot).
 const appointmentScope = "appointment:read:any appointment:create:any appointment:update:any"
 
+// customerEngagementScope are the operator scopes of Customer Engagement's read APIs that the BFF's
+// service credential is granted: the BFF reads any customer's messages and loyalty account and
+// applies the customer scoping itself.
+const customerEngagementScope = "communication:read:any loyalty:read:any"
+
 const eventsMessageTimeout = 30 * time.Second
 
 // eventsConnectionName is the connection_name the broker UI shows for the events
@@ -279,6 +284,13 @@ func run() error {
 		Audience: cfg.Auth0Audience, Scope: appointmentScope,
 	})
 	handler.EnableRecommendation(cfg.RecommendationURL)
+	handler.EnableEngagement(cfg.CustomerEngagementURL)
+	// Customer Engagement answers a bearer token only: the BFF reads as itself and scopes every read
+	// to the caller's customer (from the verified JWT).
+	handler.SetEngagementTokenSource(&apiauth.ClientCredentials{
+		TokenURL: cfg.TokenURL(), ClientID: cfg.CustomerEngagementClientID, ClientSecret: cfg.CustomerEngagementClientSecret,
+		Audience: cfg.Auth0Audience, Scope: customerEngagementScope,
+	})
 	handler.RegisterRoutes(mux)
 
 	// 9. Construct Middleware Chain

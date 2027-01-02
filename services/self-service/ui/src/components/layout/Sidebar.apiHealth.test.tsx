@@ -8,6 +8,7 @@ vi.mock('../../auth/context', () => ({
     useAuth: () => ({ isAuthenticated: true, isLoading: false, user: { name: 'T', email: 't@example.com' }, logout: vi.fn(), loginWithRedirect: vi.fn() }),
 }))
 vi.mock('../../features/products/api', () => ({ useMyProductsAvailable: () => true }))
+vi.mock('../../features/engagement/api', () => ({ useMyNotificationsAvailable: () => true }))
 vi.mock('../../features/ordering/CartBadge', () => ({ CartBadge: () => null }))
 
 const renderSidebar = (collapsed = false) =>
