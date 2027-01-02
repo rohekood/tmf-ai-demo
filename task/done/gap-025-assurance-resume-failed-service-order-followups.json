@@ -31,6 +31,12 @@
       "recorded_by": "task-worker",
       "decision": "Re-bumped after rebase onto main 0.58.1 (#1254): umbrella stays 0.58.2 and Chart.lock regenerated (service-ordering 0.1.1).",
       "rationale": "Mechanical rebase; main moved the umbrella to 0.58.1, so the PR's 0.58.2 remains the next version."
+    },
+    {
+      "timestamp": "2027-01-02T04:59:39Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-bumped umbrella after rebase onto main 0.58.5 (#1281): 0.58.2 -> 0.58.7; Chart.lock regenerated.",
+      "rationale": "Mechanical rebase; main moved the umbrella to 0.58.5, so the PR takes its assigned next version 0.58.7."
     }
   ],
   "git": {
