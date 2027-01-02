@@ -3,6 +3,7 @@ package postgres_test
 import (
 	"context"
 	"database/sql"
+	neturl "net/url"
 	"testing"
 	"time"
 
@@ -173,4 +174,45 @@ func TestSessionPruner_AStatementOutsideRunIsRefused(t *testing.T) {
 
 	assert.ErrorIs(t, err, postgres.ErrNoTransaction)
 	assert.True(t, exists(t, db, id))
+}
+
+// Expiry is judged by the database in UTC whatever the connection's TimeZone is: a session
+// connection in America/New_York (UTC-5/-4) or Asia/Tokyo (UTC+9) refuses and prunes exactly the
+// sessions a UTC one does. The rows are seeded on the UTC connection, so a query that compared
+// expires_at with now() as local time would be off by the zone's offset and be caught here.
+func TestSessionExpiry_IsUnchangedUnderANonUTCSessionTimeZone(t *testing.T) {
+	for _, zone := range []string{"America/New_York", "Asia/Tokyo"} {
+		t.Run(zone, func(t *testing.T) {
+			db, url := startPG(t)
+			ctx := context.Background()
+			zoned, err := sql.Open("postgres", url+"&options="+neturl.QueryEscape("-c TimeZone="+zone))
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = zoned.Close() })
+			var got string
+			require.NoError(t, zoned.QueryRow(`SHOW TimeZone`).Scan(&got))
+			require.Equal(t, zone, got, "the connection really runs in the zone")
+
+			expired := seedSession(t, db, "", 2*time.Hour)
+			inGrace := seedSession(t, db, "", 30*time.Minute)
+			live := seedSession(t, db, "", -30*time.Minute)
+
+			repo := postgres.NewSessionRepository(zoned)
+			_, err = repo.Get(ctx, expired)
+			assert.ErrorIs(t, err, domain.ErrSessionExpired)
+			_, err = repo.Get(ctx, inGrace)
+			assert.ErrorIs(t, err, domain.ErrSessionExpired)
+			_, err = repo.Get(ctx, live)
+			require.NoError(t, err, "a live session is served, not refused")
+			found, err := repo.FindExpired(ctx)
+			require.NoError(t, err)
+			require.Len(t, found, 2)
+
+			n, err := postgres.NewSessionPruner(postgres.NewTxManager(zoned), time.Hour, 10).Prune(ctx)
+			require.NoError(t, err)
+			assert.EqualValues(t, 1, n, "only the session past expiry + grace is deleted")
+			assert.False(t, exists(t, db, expired))
+			assert.True(t, exists(t, db, inGrace))
+			assert.True(t, exists(t, db, live))
+		})
+	}
 }

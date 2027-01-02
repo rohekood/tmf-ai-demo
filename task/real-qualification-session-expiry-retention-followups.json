@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-qualification-session-expiry-retention review",
   "description": "Non-blocking findings from the review of real-qualification-session-expiry-retention (PR https://github.com/rohekood/tmf-ai-demo/pull/1100).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/qualification",
   "depends_on": [
@@ -10,15 +10,24 @@
   "checklist": [
     {
       "step": "Add a test that runs Get and the SessionPruner under a non-UTC session TimeZone (SET TIME ZONE 'America/New_York' or PGTZ on the connection) and shows expiry and deletion are unchanged; today seedSession writes expires_at with the same dbNowUTC expression, so a TZ mismatch would not be caught",
-      "done": false
+      "done": true
     },
     {
       "step": "Pruner.pruneOn: the `redacted` count scanned from audit.redact_sessions is unused; assert it equals the number of deleted sessions' audit rows or drop the variable",
-      "done": false
+      "done": true
     },
     {
       "step": "Make the postgres package tests less container-hungry (many startPG per package exceeded the 9m timeout on a loaded machine); e.g. share one container per test group",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T06:09:09Z",
+      "recorded_by": "task-worker",
+      "decision": "Dropped the unused `redacted` count in Pruner.pruneOn (ExecContext instead of QueryRowContext+Scan); shared one Postgres container per test package run using a template database per migration version, cloned per test.",
+      "rationale": "Asserting the count would need pruneOn to return it, a production API change for a test; the redaction outcome is already asserted row by row. Sharing one container per test group was rejected because tests assert global audit/outbox counts; per-test databases cloned from a migrated template keep isolation while booting one container. The two tests that named `testdb` now use current_database()."
     }
   ]
 }
