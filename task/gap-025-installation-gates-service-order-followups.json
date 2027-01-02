@@ -1,0 +1,22 @@
+{
+  "title": "Follow-ups from gap-025-installation-gates-service-order review",
+  "description": "Non-blocking findings from the review of PR #1269 (https://github.com/rohekood/tmf-ai-demo/pull/1269), parent task gap-025-installation-gates-service-order.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/service-ordering",
+  "depends_on": [
+    "gap-025-installation-gates-service-order"
+  ],
+  "checklist": [
+    {
+      "step": "Add a real-PostgreSQL test (internal/adapter/publisher) that an order waiting for its installation visit is not failed by ExpireStale (the 30 minute fulfilment timeout) long after its started_at: a review mutation (ListInProgressSince listing orders with installation_wait_since set, plus expire() failing them) passed every test because the use-case test only uses the fake repository's own ListInProgressSince",
+      "done": false
+    },
+    {
+      "step": "Tidy the takeDownActivated doc comment in services/service-ordering/internal/usecase/installation.go (one sentence is broken across lines and over-long) and state there that a retry order of a product order whose visit was already recorded completes on its activations alone, by design",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

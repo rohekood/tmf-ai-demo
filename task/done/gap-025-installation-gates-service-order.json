@@ -1,7 +1,7 @@
 {
   "title": "Let the recorded installation gate or advance the service order",
   "description": "Split from gap-025-appointment-order-integration-followups item 4. The technician's completed work order is recorded by Order Management as the product order's installation (evt.order.management.installation.completed, services/order-management/docs/ARCHITECTURE.md s.1.6), but Service Ordering completes a service order from its activation results alone (gap-025-service-ordering-activation). Gating needs a rule the repository does not hold: the installation is optional for every order today (no offering or service specification says it needs a visit), so requiring it would hold back every order whose customer never books. This task decides that rule and implements it.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/service-ordering, services/order-management, services/product-catalog-management",
   "depends_on": [
@@ -84,11 +84,17 @@
       "rationale": "Assigned umbrella version for this PR in the rebase batch; avoids a version clash with the other in-flight PRs."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-installation-gates-service-order",
     "pr_number": 1269,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1269",
     "pushed_at": "2027-01-02T00:19:22Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T00:53:33Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1269",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Service-ordering tests (-race -p 1) pass, coverage gate 100%, golangci-lint and go vet clean, topology tests of pkg/rabbitmq and all 30 packages reading definitions.json pass, check-helm-charts OK, board validator clean. Mutation: gate applied to all orders fails 13 tests. Race handling read at the SQL level (row lock on service order taken by both the last activation and the visit; visit stored first, so either order completes once; redelivery is a no-op). Non-blocking findings in gap-025-installation-gates-service-order-followups."
   }
 }
