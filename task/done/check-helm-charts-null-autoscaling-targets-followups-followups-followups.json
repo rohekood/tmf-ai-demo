@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from check-helm-charts-null-autoscaling-targets-followups-followups review",
   "description": "Non-blocking findings from the review of PR #1233 (task check-helm-charts-null-autoscaling-targets-followups-followups).",
-  "status": "inprogress",
+  "status": "closed",
   "area": "scripts/check-helm-charts.sh, releases/",
   "depends_on": [
     "check-helm-charts-null-autoscaling-targets-followups-followups"
@@ -16,7 +16,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T00:24:37Z",
@@ -30,5 +29,12 @@
     "pr_number": 1270,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1270",
     "pushed_at": "2027-01-02T00:24:52Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T00:27:52Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1270",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "shellcheck -x clean; full scripts/check-helm-charts.sh passes. Perl-missing path exercised (PATH of symlinks without perl): prints 'FAIL: this script needs perl on PATH ...', exit 1. Mutations: bare-form regex fails the trim-marker case; dropping /s fails the multi-line case. Non-blocking: the 'real guard after trim-marker comment' case does not catch a greedy .* regression (tracked in follow-ups). Only CodeQL Analyze jobs were pending at review time; change is shell-only."
   }
 }
