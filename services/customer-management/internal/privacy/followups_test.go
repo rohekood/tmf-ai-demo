@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"sync"
 	"testing"
 	"time"
 
@@ -144,4 +145,61 @@ func TestOperatorVoidRefusesTheSamePersonWhateverTheSpelling(t *testing.T) {
 
 func TestMinLedgerRetentionIsNinetyDays(t *testing.T) {
 	assert.Equal(t, 90*24*time.Hour, privacy.MinLedgerRetention)
+}
+
+// A pass cut short because the service is shutting down is a clean stop: the cancelled context is
+// not an ERROR (the clean-shutdown test fails on any ERROR line), while a failure on a live context
+// still is.
+func TestLedgerPrunerDoesNotLogAnErrorForAPassCutShortByShutdown(t *testing.T) {
+	run := func(cancelMidPass bool) string {
+		buf := &lockedBuffer{}
+		prev := slog.Default()
+		slog.SetDefault(slog.New(slog.NewJSONHandler(buf, nil)))
+		defer slog.SetDefault(prev)
+
+		r := newRig(t)
+		pctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		r.store.errs["PruneLedger"] = context.Canceled
+		passed := make(chan struct{}, 1)
+		r.store.onPrune = func() {
+			if cancelMidPass {
+				cancel()
+			}
+			select {
+			case passed <- struct{}{}:
+			default:
+			}
+		}
+		done := make(chan struct{})
+		go func() { r.svc.LedgerPruner(pctx, 24*time.Hour, time.Millisecond); close(done) }()
+		<-passed
+		if !cancelMidPass {
+			// the failure is logged only after the pass returns: wait for it, then stop.
+			require.Eventually(t, func() bool { return buf.String() != "" }, 5*time.Second, time.Millisecond)
+		}
+		cancel()
+		<-done
+		return buf.String()
+	}
+	assert.NotContains(t, run(true), "erasure ledger prune failed")
+	assert.Contains(t, run(false), "erasure ledger prune failed")
+}
+
+// lockedBuffer is a log sink the pruner goroutine writes while the test reads.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }

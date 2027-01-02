@@ -44,10 +44,17 @@ func (p *Pruner) Start(ctx context.Context) {
 	}
 }
 
-// Prune runs one pruning pass: a failure is logged, never returned, so the next tick retries.
+// Prune runs one pruning pass: a failure is logged, never returned, so the next tick retries. A pass
+// cut short because ctx ended is a clean stop, not a failure, and is not logged as an error.
 func (p *Pruner) Prune(ctx context.Context) {
 	removed, err := p.store.PruneOutbox(ctx, time.Now().Add(-p.retention))
 	if err != nil {
+		if ctx.Err() != nil {
+			// The service is shutting down mid-pass: the cancelled context is the cause, not a
+			// failure, and the next start prunes what is left.
+			slog.Debug("outbox prune stopped by shutdown", "error", err)
+			return
+		}
 		slog.Error("pruning published outbox rows failed", "error", err)
 		return
 	}
