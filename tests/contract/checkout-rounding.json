@@ -1,0 +1,63 @@
+{
+  "description": "Golden table of the checkout rounding contract (gap-025-invoicing-followups item 6). Each cart is a set of recurring items priced at a net unit price, a quantity and a VAT rate. cartGrossCents is what Pricing totals (VAT rounded once per rate over the cart's net) and so what the checkout saga sends to Account Payment; the items' lineGrossCents are what Rating records (VAT rounded per line). They may differ by cents, never by more than the billing bound. The table is read by Pricing, the Order Capture saga (pocv), Rating and Billing & Invoicing tests, each running its real code against it. Change a figure only when a service's rounding is meant to change.",
+  "carts": [
+    {
+      "name": "two half-cent lines round up, the cart once",
+      "items": [
+        {"id": "i1", "unitPrice": 0.05, "quantity": 1, "taxRate": 0.1, "lineNetCents": 5, "lineTaxCents": 1, "lineGrossCents": 6},
+        {"id": "i2", "unitPrice": 0.05, "quantity": 1, "taxRate": 0.1, "lineNetCents": 5, "lineTaxCents": 1, "lineGrossCents": 6}
+      ],
+      "cartGrossCents": 11
+    },
+    {
+      "name": "three 15 cent lines: lines 51, cart 50",
+      "items": [
+        {"id": "i1", "unitPrice": 0.15, "quantity": 1, "taxRate": 0.1, "lineNetCents": 15, "lineTaxCents": 2, "lineGrossCents": 17},
+        {"id": "i2", "unitPrice": 0.15, "quantity": 1, "taxRate": 0.1, "lineNetCents": 15, "lineTaxCents": 2, "lineGrossCents": 17},
+        {"id": "i3", "unitPrice": 0.15, "quantity": 1, "taxRate": 0.1, "lineNetCents": 15, "lineTaxCents": 2, "lineGrossCents": 17}
+      ],
+      "cartGrossCents": 50
+    },
+    {
+      "name": "three 4 cent lines round down, the cart up: lines 12, cart 13",
+      "items": [
+        {"id": "i1", "unitPrice": 0.04, "quantity": 1, "taxRate": 0.1, "lineNetCents": 4, "lineTaxCents": 0, "lineGrossCents": 4},
+        {"id": "i2", "unitPrice": 0.04, "quantity": 1, "taxRate": 0.1, "lineNetCents": 4, "lineTaxCents": 0, "lineGrossCents": 4},
+        {"id": "i3", "unitPrice": 0.04, "quantity": 1, "taxRate": 0.1, "lineNetCents": 4, "lineTaxCents": 0, "lineGrossCents": 4}
+      ],
+      "cartGrossCents": 13
+    },
+    {
+      "name": "one line of quantity 3 rounds once on both sides",
+      "items": [
+        {"id": "i1", "unitPrice": 0.05, "quantity": 3, "taxRate": 0.1, "lineNetCents": 15, "lineTaxCents": 2, "lineGrossCents": 17}
+      ],
+      "cartGrossCents": 17
+    },
+    {
+      "name": "two rates: the 10 percent lines and the 20 percent line round apart",
+      "items": [
+        {"id": "i1", "unitPrice": 0.05, "quantity": 1, "taxRate": 0.1, "lineNetCents": 5, "lineTaxCents": 1, "lineGrossCents": 6},
+        {"id": "i2", "unitPrice": 0.05, "quantity": 1, "taxRate": 0.1, "lineNetCents": 5, "lineTaxCents": 1, "lineGrossCents": 6},
+        {"id": "i3", "unitPrice": 9.99, "quantity": 2, "taxRate": 0.2, "lineNetCents": 1998, "lineTaxCents": 400, "lineGrossCents": 2398}
+      ],
+      "cartGrossCents": 2409
+    },
+    {
+      "name": "a realistic 20 percent cart: lines 3038, cart 3037",
+      "items": [
+        {"id": "i1", "unitPrice": 19.99, "quantity": 1, "taxRate": 0.2, "lineNetCents": 1999, "lineTaxCents": 400, "lineGrossCents": 2399},
+        {"id": "i2", "unitPrice": 4.99, "quantity": 1, "taxRate": 0.2, "lineNetCents": 499, "lineTaxCents": 100, "lineGrossCents": 599},
+        {"id": "i3", "unitPrice": 0.33, "quantity": 1, "taxRate": 0.2, "lineNetCents": 33, "lineTaxCents": 7, "lineGrossCents": 40}
+      ],
+      "cartGrossCents": 3037
+    },
+    {
+      "name": "one plain line: no difference at all",
+      "items": [
+        {"id": "i1", "unitPrice": 49.99, "quantity": 2, "taxRate": 0.2, "lineNetCents": 9998, "lineTaxCents": 2000, "lineGrossCents": 11998}
+      ],
+      "cartGrossCents": 11998
+    }
+  ]
+}

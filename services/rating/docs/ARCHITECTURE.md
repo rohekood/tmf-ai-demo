@@ -35,7 +35,7 @@ and rounds.
   Whether the fee is per unit or per cart line, and how it is collected before bills exist, are
   **open owner decisions** (`gap-008-onetime-fee-payment`): Rating follows whatever Pricing returns
   (`netAmount` is `unitPrice` x quantity today) and adds no payment or billing behaviour; the
-  charge's `billed` flag stays false until invoicing (`gap-025-invoicing`) picks it up.
+  charge's `billed` flag is not maintained by invoicing: Billing and Invoicing keeps its own ledger (`bill_lines.charge_id`, one line per charge) and never writes `isBilled` back to Rating, so the flag stays false for ever. **Consumers must not trust Rating's `billed`/`isBilled` to mean "invoiced"**: whether a charge is on a bill is answered by Billing (`bill_lines.charge_id`, the `appliedCustomerBillingRate` of `GET customerBill`). Recurring periods and usage periods belong to invoicing the same way. Rejected: a write-back from Billing (a second writer of a charge record that Rating keeps as a self-contained rating fact, and a cross-service transaction for a flag nobody needs).
 * **VAT** is the rate Pricing resolved from the offering's catalog tax category. The cart's recurring
   `itemPrice` entry did not carry it before this service; shopping-cart migration 000006 stores
   Pricing's `itemPrices[].taxRate` per item and the entry now has `taxRate`.

@@ -220,3 +220,112 @@ func TestFormatMinor(t *testing.T) {
 		assert.Equal(t, want, domain.FormatMinor(minor), want)
 	}
 }
+
+// taxed is a one-time charge of the given net and VAT (cents, as Rating rounded it) at a rate.
+func taxed(n int, rate string, net, tax int64) domain.RatedCharge {
+	c := fee(n)
+	c.TaxRate, c.Net, c.Tax, c.Gross = rate, domain.FormatMinor(net), domain.FormatMinor(tax), domain.FormatMinor(net+tax)
+	return c
+}
+
+// The bill's tax is the sum of the lines' tax, each rounded by Rating (TMF678 CustomerBill.taxItem
+// and AppliedCustomerBillingRate.appliedTax), never the rate applied again to the summed net: the
+// two differ by a cent when per-line rounding and per-bill rounding disagree.
+func TestSelect_BillTaxIsTheSumOfTheLineTaxNotTheRateOnTheSummedNet(t *testing.T) {
+	cases := map[string]struct {
+		lines     []domain.RatedCharge
+		net, tax  int64
+		rateOnNet int64 // what the rate on the summed net would round to: the cent the bill does not use
+	}{
+		"each line rounds up": {
+			// 0.05 x 10% = 0.005 -> 0.01 (half a cent up), twice; 10% of the 0.10 total is 0.01.
+			lines: []domain.RatedCharge{taxed(1, "0.10", 5, 1), taxed(2, "0.10", 5, 1)},
+			net:   10, tax: 2, rateOnNet: 1,
+		},
+		"each line rounds down": {
+			// 0.04 x 10% = 0.004 -> 0.00, twice; 10% of the 0.08 total is 0.008 -> 0.01.
+			lines: []domain.RatedCharge{taxed(1, "0.10", 4, 0), taxed(2, "0.10", 4, 0)},
+			net:   8, tax: 0, rateOnNet: 1,
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			bills, held := domain.Select("c1", december(t), tc.lines, nil, nil, fullyPaid(), now, ids())
+			require.Empty(t, held)
+			require.Len(t, bills, 1)
+			b := bills[0]
+			assert.Equal(t, tc.net, b.Net)
+			assert.Equal(t, tc.tax, b.Tax, "the bill's tax is the per-line sum")
+			assert.Equal(t, tc.net+tc.tax, b.Gross)
+			assert.Equal(t, []domain.TaxItem{{Rate: "0.1000", Taxable: tc.net, Tax: tc.tax}}, b.TaxItems(),
+				"taxItem agrees with the bill's tax, so the document adds up")
+			assert.NotEqual(t, tc.rateOnNet, b.Tax, "the case is one where the two roundings differ")
+		})
+	}
+}
+
+// A bill whose every line is recurring was paid at checkout in full: nothing is due, so TMF678
+// calls it settled from the start (decision: no wait for the payment allocation).
+func TestSelect_FullyPrepaidBillIsSettledWithNothingDue(t *testing.T) {
+	bills, held := domain.Select("c1", december(t), []domain.RatedCharge{rated(1), rated(2)}, nil, nil, fullyPaid(), now, ids())
+	require.Empty(t, held)
+	require.Len(t, bills, 1)
+	b := bills[0]
+	assert.Equal(t, int64(11998*2), b.Gross)
+	assert.Equal(t, b.Gross, b.Prepaid)
+	assert.Zero(t, b.AmountDue())
+	assert.Equal(t, domain.StateSettled, b.State)
+	assert.Zero(t, b.CreditBalance(), "nothing is owed to the customer either")
+}
+
+// The cart gross Pricing charged (VAT rounded once per rate over the summed net) and the sum of
+// Rating's per-line gross (VAT rounded per line) differ by cents; whatever the checkout paid
+// within RoundingBound of the lines, the recurring lines of the bill count as paid and the bill
+// settles, and one cent beyond the bound does not. The sweep covers many carts and both directions.
+func TestSelect_CartGrossAndPerLineGrossStayWithinTheRoundingBound(t *testing.T) {
+	const rateBp = 1000 // 10%
+	round := func(net int64) int64 { return (net*rateBp + 5000) / 10000 }
+	seed := uint64(7)
+	next := func(n uint64) int64 {
+		seed = seed*6364136223846793005 + 1442695040888963407
+		return int64((seed >> 33) % n)
+	}
+	differed := 0
+	for i := 0; i < 300; i++ {
+		k := 1 + int(next(8))
+		var charges []domain.RatedCharge
+		var netSum, lineGross int64
+		for j := 0; j < k; j++ {
+			net := 1 + next(400) // small nets make the half cent frequent
+			c := rated(j + 1)
+			c.TaxRate, c.Quantity = "0.10", "1"
+			c.Net, c.Tax, c.Gross = domain.FormatMinor(net), domain.FormatMinor(round(net)), domain.FormatMinor(net+round(net))
+			charges = append(charges, c)
+			netSum += net
+			lineGross += net + round(net)
+		}
+		cartGross := netSum + round(netSum)
+		if cartGross != lineGross {
+			differed++
+		}
+		pay := func(amount int64) *domain.CheckoutPayments {
+			return domain.NewCheckoutPayments(map[string]string{"o1": "saga-1"}, []domain.Payment{
+				{ID: "pay-1", CorrelatorID: "saga-1", Status: domain.PaymentDone, Currency: "EUR", Amount: amount},
+			}, nil)
+		}
+		bills, held := domain.Select("c1", december(t), charges, nil, nil, pay(cartGross), now, ids())
+		require.Empty(t, held, "cart %d", i)
+		require.Len(t, bills, 1)
+		b := bills[0]
+		bound := domain.RoundingBound(b.Lines)
+		diff := lineGross - cartGross
+		if diff < 0 {
+			diff = -diff
+		}
+		assert.LessOrEqual(t, diff, bound, "cart %d: per-line gross drifted from the cart gross by more than the bound", i)
+		assert.Equal(t, lineGross, b.Prepaid, "cart %d: every recurring line counts as paid", i)
+		assert.Equal(t, domain.StateSettled, b.State, "cart %d", i)
+		assert.Zero(t, b.AmountDue(), "cart %d", i)
+	}
+	assert.Positive(t, differed, "the sweep must contain carts whose two roundings differ, or it proves nothing")
+}

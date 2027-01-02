@@ -268,6 +268,19 @@ for svc in customer-management party-management product-catalog-management shopp
   real_case "e2e-builds-$svc" "services/$svc/x.go" "services/$svc,tests/e2e"
 done
 real_case import-guards-walk-tests tests/e2e/x.go pkg,services/pocv
+# A JSON-only change under tests/contract/ selects exactly the four modules that read the checkout-rounding fixture (no pkg: the tests/ rule is go-only).
+git -C "$repo" checkout -q -B real-contract-json-only main
+mkdir -p "$repo/tests/contract"
+echo '{}' >>"$repo/tests/contract/checkout-rounding.json"
+git -C "$repo" add -A
+git -C "$repo" commit -q -m contract-json-only
+got="$("$repo/scripts/ci-changed-modules.sh" main 2>&1)"
+want='["services/billing-invoicing","services/pocv","services/pricing","services/rating"]'
+if [ "$got" != "$want" ]; then
+  echo "FAIL: real-contract-json-only: got $got, want $want"; failures=$((failures + 1))
+else
+  echo "ok: real-contract-json-only"
+fi
 # The import guards read Go sources only: a non-Go file under services/ or tests/ selects neither pkg nor pocv.
 real_case_absent() { # <name> <file changed> <module that must NOT be selected>
   local name="$1" file="$2" got
