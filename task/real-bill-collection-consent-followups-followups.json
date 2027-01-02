@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T07:28:00Z",
@@ -25,5 +25,11 @@
       "decision": "Ticked item 1 although it says 'Amend that task': the checkout task's checklist is not edited (board rule); the amendment is an appended decision on task/real-bill-collection-consent-checkout.json, which states the ordering constraint and says the bff test and mock-gateway smoke belong to its item 6.",
       "rationale": "A decision is the only allowed amendment to another task's items. Rejected: rewording its item 3, or a follow-up task (it would be separated from the item it amends)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-bill-collection-consent-followups-followups",
+    "pr_number": 1356,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1356",
+    "pushed_at": "2027-01-02T07:28:41Z"
+  }
 }
