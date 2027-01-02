@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-023-vat-rate-overrides-followups-ui-line-tax review",
   "description": "Non-blocking findings from the review of gap-023-vat-rate-overrides-followups-ui-line-tax (PR #1304, https://github.com/rohekood/tmf-ai-demo/pull/1304).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/self-service",
   "depends_on": [
@@ -10,16 +10,25 @@
   "checklist": [
     {
       "step": "Smoke run: mock GET /api/me/recommendations in services/self-service/ui/smoke/run.mjs (RecommendationsSection was added to CartPage by #1244 without a mock); yarn smoke then passes with no unmocked request on the cart, checkout and end-product-confirm scenarios",
-      "done": false
+      "done": true
     },
     {
       "step": "Per-line VAT rate for a one-time fee: the item's oneTime.taxRate is carried but ItemFee shows no rate, and a one-time-only line (no recurring itemPrice) shows no rate at all; show 'incl. N% VAT' next to the fee (or decide and record why not), with tests for a fee at a different rate than the recurring price",
-      "done": false
+      "done": true
     },
     {
       "step": "ItemTaxRate derives the text with percent(item.taxRate).slice(2, -1), which depends on percent()'s ' (N%)' format; expose a plain rate-label helper in cartState.ts and use it in both places",
-      "done": false
+      "done": true
     }
   ],
-  "questions": []
+  "questions": [],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T06:30:53Z",
+      "recorded_by": "task-worker",
+      "decision": "The one-time fee's VAT rate is appended to the existing ItemFee line ('+ EUR 60.00 one-time install fee, incl. 20% VAT') using oneTime.taxRate; nothing when the rate is unknown or zero. ItemFee renders independently of the recurring price, so a one-time-only line shows its rate too.",
+      "rationale": "TMF622/TMF678 carry tax per price entry, so the fee's own rate (which can differ from the recurring rate) is the source. Rejected: a second element (more vertical noise for one short line) and reusing the recurring rate (wrong for mixed rates)."
+    }
+  ]
 }

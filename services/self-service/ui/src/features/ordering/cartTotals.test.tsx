@@ -126,6 +126,19 @@ describe('cartTotals', () => {
             expect(screen.getByTestId('item-onetime')).toHaveTextContent('+ US$60.00 one-time install fee');
         });
 
+        it('shows the fee\'s own VAT rate, which can differ from the line\'s recurring rate', () => {
+            render(<ItemFee item={{ ...item, taxRate: 0.09, oneTime: { amount: 60, currency: 'EUR', taxRate: 0.2 } }} />);
+            expect(screen.getByTestId('item-onetime')).toHaveTextContent('+ €60.00 one-time install fee, incl. 20% VAT');
+        });
+
+        it('shows the fee rate on a one-time-only line (no recurring rate) and none when the fee rate is unknown', () => {
+            const only = render(<ItemFee item={{ ...item, price: 0, oneTime: { amount: 60, currency: 'EUR', taxRate: 0.09 } }} />);
+            expect(screen.getByTestId('item-onetime')).toHaveTextContent('one-time install fee, incl. 9% VAT');
+            only.unmount();
+            render(<ItemFee item={{ ...item, oneTime: { amount: 60, currency: 'EUR', taxRate: 0 } }} />);
+            expect(screen.getByTestId('item-onetime')).not.toHaveTextContent('VAT');
+        });
+
         it('renders nothing for an item without a fee', () => {
             const { container } = render(<ItemFee item={item} />);
             expect(container).toBeEmptyDOMElement();
