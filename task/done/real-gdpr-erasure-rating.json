@@ -119,6 +119,12 @@
       "recorded_by": "orchestrator",
       "decision": "Rebased on main (tmf-platform umbrella 0.67.1 after #1292 and later merges). Umbrella re-bumped 0.60.0 -> 0.77.0; rating stays 0.3.0 (main did not bump it; migrations 000005/000006 still the next free numbers). Chart.lock refreshed with the docs/KUBERNETES.md section 6 temp-copy recipe; scripts/check-helm-charts.sh, the default umbrella helm template render and the services/rating coverage gate (100%) pass.",
       "rationale": "Main's umbrella moved to 0.67.1, above the PR's 0.60.0; 0.77.0 is the umbrella version the orchestrator assigned this PR (0.70.0, 0.71.0 and 0.78.0+ are reserved elsewhere)."
+    },
+    {
+      "timestamp": "2027-01-02T07:25:56Z",
+      "recorded_by": "orchestrator",
+      "decision": "Rebased on main (tmf-platform umbrella 0.74.0 after #1260, plus #1332 and #1334). Umbrella stays 0.77.0 (still free and above main's 0.74.0); rating stays 0.3.0 (main's is still 0.2.0). No migration renumbering: main's rating migrations still end at 000004, so this PR's 000005_erased_customers and 000006_audit_redact stay next. One non-chart conflict: docs/architecture/PERSONAL_DATA.md audit-actor table, where main added the credit-check row; kept main's credit-check row and this PR's rating row. Chart.lock refreshed with the docs/KUBERNETES.md section 6 temp-copy recipe; scripts/check-helm-charts.sh, the default umbrella helm template render and the coverage gate for services/rating (100%) pass.",
+      "rationale": "Main's umbrella moved to 0.74.0, conflicting with the PR's Chart.yaml; 0.77.0 and the migration numbers are still free, so only the rebase, the doc-table merge and the lock check were needed."
     }
   ],
   "git": {
