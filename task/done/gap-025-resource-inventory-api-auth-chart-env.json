@@ -1,7 +1,7 @@
 {
   "title": "Chart and gitops env for the authenticated Resource Inventory API",
   "description": "gap-025-resource-inventory-api-auth makes Resource Inventory refuse requests without a bearer token and start only with AUTH_ISSUER_URL and AUTH_AUDIENCE (docs/architecture/API_AUTH.md). The Helm chart (gap-025-resource-inventory-chart) was not touched by that task. Wire the two settings so a deployment of the service starts; no service calls the API, so there is no client credential to add.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "releases/charts, tmf-gitops (separate repository)",
   "depends_on": [
@@ -43,11 +43,17 @@
       "rationale": "A second raise-gitops task would duplicate it. The tenant-specific values are the same issuer and audience as the other platform services in clusters/dev/release/apps/tmf-platform.yaml, so none is invented here."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-resource-inventory-api-auth-chart-env",
     "pr_number": 1288,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1288",
     "pushed_at": "2027-01-02T01:32:02Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T01:34:47Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1288",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Guard verified (hasPrefix https:// on lowercased issuer; empty caught by the earlier missing-value guard; leading space, http, ftp refused; HTTPS:// accepted, as the service's url.Parse lowercases the scheme). Mutation (guard removed) fails check-helm-charts.sh with the new case. Minor umbrella bump is right per KUBERNETES.md s6 (new accept/reject rule in a template); 0.64.0 unique among open PRs at review time. The other task's diff is a decision only, no checklist edit; no tenant values invented. check-helm-charts.sh, helm lint, shellcheck pass. Non-blocking findings in gap-025-resource-inventory-api-auth-chart-env-followups. CI: only CodeQL queued, main CI not started; no Go code changed."
   }
 }

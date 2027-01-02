@@ -1,0 +1,22 @@
+{
+  "title": "Follow-ups from gap-025-resource-inventory-api-auth-chart-env review",
+  "description": "Non-blocking findings from the review of gap-025-resource-inventory-api-auth-chart-env (PR #1288).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "releases/charts",
+  "depends_on": [
+    "gap-025-resource-inventory-api-auth-chart-env"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/tmf-platform/templates/guards.yaml: the resource-inventory https guard accepts a bare 'https://' (no host), which the service refuses (pkg/apiauth ConfigFromEnv requires a host); tighten the check (e.g. require a character after the scheme) and add a check-helm-charts.sh case; bump the umbrella per docs/KUBERNETES.md section 6",
+      "done": false
+    },
+    {
+      "step": "Decide whether the other token-validating services (rating, product-inventory, resource-allocation, service-inventory, ...) get the same umbrella https-issuer guard, since the service refuses a plain-http issuer in Kubernetes for all of them; record the decision, and if yes add the guards with check-helm-charts.sh cases",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
