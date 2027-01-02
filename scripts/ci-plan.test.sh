@@ -227,7 +227,7 @@ real_ui_case() {
   got="$(EVENT=pull_request BASE="$(git -C "$real" rev-parse main)" "$real/scripts/ci-plan.sh" 2>&1 | grep '^ui=')"
   if [ "$got" != "ui=$3" ]; then echo "FAIL: real-$1: got $got"; failures=$((failures + 1)); else echo "ok: real-$1"; fi
 }
-real_ui_case saga-fixture services/self-service/docs/contracts/saga-status-completed.json true
+real_ui_case saga-fixture testdata/contracts/saga/reply.pocv.saga.status.completed.json true
 real_ui_case attachment-url-cases testdata/attachment-url/cases.json true
 real_ui_case unrelated-docs docs/unrelated.md false
 real_ui_case other-testdata testdata/customer-status/statuses.json false

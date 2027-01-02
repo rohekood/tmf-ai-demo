@@ -258,7 +258,7 @@ real_case() {
 real_case bff-walks-helm-charts releases/charts/bff/values.yaml services/self-service/bff
 real_case account-payment-reads-customer-management services/customer-management/internal/domain/x.go services/account-payment,services/customer-management
 real_case ui-external-attachment-fixture testdata/attachment-url/cases.json services/party-management
-real_case bff-reads-saga-fixtures services/self-service/docs/contracts/saga-status-completed.json services/self-service/bff,services/pocv,services/order-management
+real_case bff-reads-saga-fixtures testdata/contracts/saga/reply.pocv.saga.status.completed.json services/self-service/bff,services/pocv,services/order-management
 real_case order-management-reads-pocv-doc services/pocv/docs/ARCHITECTURE.md services/order-management
 real_case quote-reads-shopping-cart services/shopping-cart/internal/core/domain/cart.go services/quote,services/shopping-cart
 real_case import-guards-walk-services services/rating/internal/x.go pkg,services/pocv,services/rating
@@ -286,7 +286,8 @@ real_case_absent() { # <name> <file changed> <module that must NOT be selected>
 real_case_absent import-guards-ignore-readme services/rating/README.md pkg
 real_case_absent import-guards-ignore-migration services/rating/internal/migrations/1_x.sql services/pocv
 real_case import-guards-go-mod services/rating/go.mod pkg,services/pocv
-real_case pocv-reads-self-service-contracts services/self-service/docs/contracts/new.json services/pocv
+real_case pocv-reads-saga-contracts testdata/contracts/saga/new.json services/pocv
+real_case legacy-saga-copy services/self-service/docs/contracts/saga-status-completed.json services/pocv,services/order-management
 real_case pkg-erasure-docs-personal-data docs/architecture/PERSONAL_DATA.md pkg
 real_case pkg-erasure-docs-secrets docs/PRODUCTION_SECRETS.md pkg
 real_case pkg-erasure-docs-backup docs/BACKUP_RESTORE.md pkg

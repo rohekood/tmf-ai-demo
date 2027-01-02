@@ -178,7 +178,7 @@ export type SagaStep = 'INIT' | 'ORDER_HOLD' | 'INVENTORY' | 'PAYMENT' | 'ORDER_
 
 /**
  * Body of GET /api/orders/saga/{sagaId}: the POCV saga instance (contract fixture:
- * docs/contracts/saga-status-completed.json). `status` is the lifecycle, `currentStep` the
+ * testdata/contracts/saga/reply.pocv.saga.status.completed.json). `status` is the lifecycle, `currentStep` the
  * step the saga is at (or failed at). `failureReason` is the reason code a FAILED saga ended with (omitted
  * otherwise). `orderId` is
  * the order Order Management created; POCV sets it once the saga is COMPLETED and omits it

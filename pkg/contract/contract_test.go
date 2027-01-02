@@ -1,6 +1,7 @@
 package contract_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -141,5 +142,79 @@ func TestFixtureAndDir(t *testing.T) {
 	}
 	if b := contract.Fixture(t, "catalog/offering.created.json"); len(b) == 0 {
 		t.Error("empty fixture")
+	}
+}
+
+// An optional key (an omitempty field) may be absent or present; every other key stays exact, and a
+// present optional key still has to keep its type.
+func TestDiffShapeOptional(t *testing.T) {
+	const want = `{"id":"a","reason":"R","hist":[{"at":"t","why":"w"}]}`
+	for _, tc := range []struct {
+		name, got string
+		optional  []string
+		diffs     string
+	}{
+		{"optional key absent", `{"id":"a","hist":[{"at":"t","why":"w"}]}`, []string{"reason"}, ""},
+		{"optional key present", want, []string{"reason"}, ""},
+		{"optional key of an array element", `{"id":"a","reason":"R","hist":[{"at":"t"}]}`, []string{"hist[].why"}, ""},
+		{"absent without the allowance", `{"id":"a","hist":[{"at":"t","why":"w"}]}`, nil, "missing reason (string)"},
+		{"an optional key does not excuse another", `{"hist":[{"at":"t","why":"w"}]}`, []string{"reason"}, "missing id (string)"},
+		{"optional key of another type", `{"id":"a","reason":7,"hist":[{"at":"t","why":"w"}]}`, []string{"reason"}, "reason is number, the contract says string"},
+		{"optional key the fixture lacks", `{"id":"a","reason":"R","extra":1,"hist":[{"at":"t","why":"w"}]}`, []string{"extra"}, ""},
+		{"extra key without the allowance", `{"id":"a","reason":"R","extra":1,"hist":[{"at":"t","why":"w"}]}`, nil, "unexpected extra (number)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			diffs, err := contract.DiffShapeOptional([]byte(want), []byte(tc.got), tc.optional...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.diffs == "" && len(diffs) != 0 || tc.diffs != "" && strings.Join(diffs, "|") != tc.diffs {
+				t.Errorf("diffs = %v, want %q", diffs, tc.diffs)
+			}
+		})
+	}
+}
+
+func TestAssertSameShapeOptional(t *testing.T) {
+	const fixture = "catalog/offering.created.json"
+	raw := string(contract.Fixture(t, fixture))
+	without := strings.Replace(raw, `"priceType"`, `"priceTypeX"`, 1)
+
+	var ok recorder
+	ok.run(func() {
+		contract.AssertSameShapeOptional(&ok, fixture, []byte(without), "productOffering.productOfferingPrice[].priceTypeX")
+	})
+	if len(ok.errs) != 0 {
+		t.Errorf("the listed keys are optional: %v", ok.errs)
+	}
+	var bad recorder
+	bad.run(func() { contract.AssertSameShapeOptional(&bad, fixture, []byte(without)) })
+	if len(bad.errs) != 1 || !strings.Contains(bad.errs[0], "unexpected productOffering.productOfferingPrice[].priceTypeX") {
+		t.Errorf("without the allowance the rename must fail, got %v", bad.errs)
+	}
+}
+
+// What the shape comparison can and cannot see, as documented in CONTRACT_TESTS.md.
+func TestShape_Limits(t *testing.T) {
+	// An empty array in the fixture pins no element shape: a producer that fills it drifts "unexpected".
+	diffs, err := contract.DiffShape([]byte(`{"l":[]}`), []byte(`{"l":[{"a":1}]}`))
+	if err != nil || len(diffs) != 2 || diffs[0] != "unexpected l[] (object)" {
+		t.Errorf("empty fixture array: %v %v", diffs, err)
+	}
+	// Elements of one array merge into one shape: a key only some elements carry counts as present.
+	diffs, err = contract.DiffShape([]byte(`{"l":[{"a":1,"b":2}]}`), []byte(`{"l":[{"a":1},{"b":2}]}`))
+	if err != nil || len(diffs) != 0 {
+		t.Errorf("merged array elements: %v %v", diffs, err)
+	}
+	// encoding/json matches keys case-insensitively, so the consumer's decode cannot see a case-only rename; the shape can.
+	var got struct {
+		SagaID string `json:"sagaId"`
+	}
+	if err := json.Unmarshal([]byte(`{"sagaID":"x"}`), &got); err != nil || got.SagaID != "x" {
+		t.Fatalf("decode is expected to accept the renamed key: %v %+v", err, got)
+	}
+	diffs, err = contract.DiffShape([]byte(`{"sagaId":"x"}`), []byte(`{"sagaID":"x"}`))
+	if err != nil || len(diffs) != 2 {
+		t.Errorf("case-only rename: %v %v", diffs, err)
 	}
 }

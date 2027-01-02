@@ -10,7 +10,7 @@ import OrderStatusPage from './OrderStatusPage';
 import OrderConfirmationPage from './OrderConfirmationPage';
 import type { SagaStatusResponse } from './types';
 // The body POCV returns for a COMPLETED saga and the BFF forwards unchanged. The same file is
-// asserted by the POCV reply test and the BFF handler test (services/self-service/docs/contracts).
+// asserted by the POCV reply test and the BFF handler test (testdata/contracts/saga).
 
 vi.mock('../../api/client', () => ({
     apiClient: { get: vi.fn(), post: vi.fn(), delete: vi.fn() },
@@ -19,7 +19,7 @@ vi.mock('../../api/client', () => ({
 import { apiClient } from '../../api/client';
 
 const completedSaga = JSON.parse(
-    readFileSync(resolve(process.cwd(), '../docs/contracts/saga-status-completed.json'), 'utf-8')
+    readFileSync(resolve(process.cwd(), '../../../testdata/contracts/saga/reply.pocv.saga.status.completed.json'), 'utf-8')
 ) as SagaStatusResponse;
 
 function renderStatusPage() {
