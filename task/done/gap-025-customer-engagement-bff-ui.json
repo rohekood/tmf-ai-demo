@@ -1,7 +1,7 @@
 {
   "title": "Customer Engagement in the demo-ui: the customer's notifications and points balance",
   "description": "Split from gap-025-customer-engagement-followups. The demo-ui should show the signed-in customer's notifications (TMF681 communicationMessage?receiver.id=) and loyalty points balance (TMF658 loyaltyAccount?relatedParty.id=). The BFF proxies those two reads for the signed-in customer only (the customer id comes from the session, never from the browser), which needs the API's authentication first (gap-025-customer-engagement-api-auth) so a direct call cannot read another customer's data. Follow the BFF pattern of gap-025-recommendation-bff-integration and the customer-products view of gap-025-product-inventory-customer-products-ui.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/self-service, services/customer-engagement",
   "skill": "service-architecture-review",
@@ -48,11 +48,28 @@
       "rationale": "Receiver, sender and order/bill characteristics are internal and not needed by the view. An upstream failure is a 502 page error (unlike recommendations, this view is the whole page, so an empty list would hide an outage)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-customer-engagement-bff-ui",
     "pr_number": 1371,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1371",
     "pushed_at": "2027-01-02T08:13:21Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T08:22:52Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1371",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Engagement handler resolves the customer uncached on every request (and the sidebar probes on every page load); use the cached resolver",
+        "file": "services/self-service/bff/internal/transport/http/me_engagement_handlers.go",
+        "line": 94
+      },
+      {
+        "summary": "Textual conflict with open PR #1372 in bff/cmd/server/main.go; whichever merges second must rebase",
+        "file": "services/self-service/bff/cmd/server/main.go",
+        "line": 283
+      }
+    ],
+    "notes": "BFF go gate 100%, ui gate 100%, golangci-lint/go vet/gofmt/eslint/tsc clean, smoke my-notifications* passed and screenshots checked. Mutation (forwarding browser query to upstream) killed by TestEngagement_NotificationsAreScopedToTheVerifiedCustomer. Customer id only from verified session; :any scopes safe since every call carries server-resolved receiver.id/relatedParty.id; upstream text never relayed. MOVED item is verbatim original text, none deleted. Open: the MOVED item stays unticked, so closing depends on the owner MOVED tick policy. GitHub CI only showed Analyze jobs pending at review time."
   }
 }

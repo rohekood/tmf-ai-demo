@@ -20,6 +20,14 @@
     {
       "step": "Compose smoke with the dev-auth profile: a completed order gives a notification and points on /my-notifications (screenshot checked)",
       "done": false
+    },
+    {
+      "step": "Customer Engagement BFF handler: resolve the caller customer through the cached resolver (resolveCallerCustomerIDCached, shared MeHandler cache) instead of the uncached one; the sidebar probe calls /api/me/notifications on every page load",
+      "done": false
+    },
+    {
+      "step": "Rebase on PR #1372 (textual conflict in services/self-service/bff/cmd/server/main.go) if it merges first; loyalty failures say \"Failed to read notifications\": make the error text neutral",
+      "done": false
     }
   ],
   "decisions": [],
