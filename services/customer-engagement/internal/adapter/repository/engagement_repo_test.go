@@ -45,6 +45,7 @@ func TestMigrations_DownAndUpAgain(t *testing.T) {
 	require.NoError(t, openDB(t, url).Exec(`INSERT INTO communication_messages
 		(id, type, channel_type, state, subject, content, customer_id, order_id, created_at, claimed_at)
 		VALUES (?, 'orderCreated', 'email', 'inProgress', 's', 'c', 'c1', ?, now(), now())`, uuid.NewString(), uuid.NewString()).Error)
+	require.NoError(t, repository.Steps(url, -1), "the (text)-signature lookup migration is reverted on its own")
 	require.NoError(t, repository.Steps(url, -1))
 	var claimCol int64
 	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM information_schema.columns
@@ -238,7 +239,7 @@ func TestMessageTable_HoldsExactlyOneSubjectAndMigration6DropsBillMessagesOnTheW
 	require.NoError(t, insert(o, ""))
 	require.NoError(t, insert("", b))
 
-	require.NoError(t, repository.Steps(url, -5), "the claim column, the search_path pin, the canonical ids migration, the dead-lettered completions one, then the bill messages one")
+	require.NoError(t, repository.Steps(url, -6), "the (text)-signature lookup, the claim column, the search_path pin, the canonical ids migration, the dead-lettered completions one, then the bill messages one")
 	var n int64
 	require.NoError(t, db.Raw(`SELECT count(*) FROM communication_messages`).Scan(&n).Error)
 	assert.EqualValues(t, 1, n, "only the order message is left: order_id is NOT NULL again")

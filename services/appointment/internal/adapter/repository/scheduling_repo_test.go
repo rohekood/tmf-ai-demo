@@ -38,7 +38,7 @@ func TestMigrate_SeedsNoTechnicianAndIsIdempotent(t *testing.T) {
 func TestMigrate_AnExistingCrewIsKeptAndGivenItsAvailability(t *testing.T) {
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
-	require.NoError(t, repository.Steps(url, -5))
+	require.NoError(t, repository.Steps(url, stepsBackTo(t, 4)))
 	db := openDB(t, url)
 	require.NoError(t, db.Exec(`INSERT INTO technicians (id, name) VALUES ('TECH-001', 'Field technician 1'), ('TECH-002', 'Field technician 2')`).Error)
 
@@ -60,7 +60,7 @@ func TestMigrate_ReportsAConflictingSchema(t *testing.T) {
 func TestMigrations_DownAndUpAgain(t *testing.T) {
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
-	require.NoError(t, repository.Steps(url, -9))
+	require.NoError(t, repository.Steps(url, stepsBackTo(t, 0)))
 	var n int64
 	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM information_schema.tables WHERE table_name IN ('technicians', 'technician_shifts', 'technician_areas', 'appointments', 'work_orders', 'outbox_events')`).Scan(&n).Error)
 	assert.Zero(t, n)

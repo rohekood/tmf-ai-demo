@@ -90,7 +90,12 @@ var (
 	collectionBackoff = domain.CollectionBackoff
 	// logOutput is where the service logs (a test reads it to see what the service said at start).
 	logOutput io.Writer = os.Stdout
-	// clock is the service's time, a seam so a test can run bills of successive periods.
+	// clock is the service's time, a seam so a test can run bills of successive periods. HAZARD: it
+	// is package-level state that setClock (main_test.go) rewrites, and run reads it once at start:
+	// it is race clean today only because those tests run one at a time. A cmd/server test that
+	// calls setClock must not use t.Parallel, and two servers in one process share one clock. Pass
+	// the clock into run() as a parameter when a change next touches run's signature (about 20
+	// test call sites today).
 	clock = time.Now
 )
 
@@ -222,7 +227,8 @@ func httpURL(raw string) bool {
 // Payment with, scope payment:collect:any), BILL_COLLECTION_ENABLED (true to start the collection worker; default false:
 // bills are not charged until it is set) and BILL_COLLECTION_INTERVAL (how often a replica looks for bills to
 // charge, default 15s), DUNNING_ENABLED (true to start the dunning worker; default false) with its
-// DUNNING_* schedule (see dunningFromEnv),
+// DUNNING_* schedule (see dunningFromEnv), BILL_CYCLE_ENABLED (true to start the periodic bill run; default
+// false) with BILL_CYCLE_DAY and BILL_CYCLE_INTERVAL (see cycleFromEnv),
 // HTTP_PORT (default 8080), BILLING_INVOICING_OUTBOX_RETENTION (how long published outbox rows are
 // kept, default 168h) and the DB_* pool settings of pkg/dbpool. A bill run never waits for the
 // broker: the relay publishes its events afterwards, and the consumers only record (which products
@@ -279,6 +285,10 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if err != nil {
 		return err
 	}
+	cycle, err := cycleFromEnv(getEnv)
+	if err != nil {
+		return err
+	}
 	if !httpURL(ratingURL) {
 		return errors.New("RATING_URL must be an http(s) URL")
 	}
@@ -322,7 +332,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	uc := usecase.New(repo, repository.NewTransactionManager(db), ratingclient.New(ratingURL, ratingTimeout, renewing(ratingTokens)),
 		paymentclient.New(paymentURL, paymentTimeout), dunningPub).WithClock(clock).
 		WithDunning(dunning.policy, repo, dunningPub).
-		WithOrderSource(orders).
+		WithOrderSource(orders).WithBillCycle(repo, cycle.day).
 		WithCollector(collectionclient.New(paymentURL, paymentTimeout, renewing(collectionTokens))).
 		WithCollectionClaims(collectionLease, usecase.DefaultCollectionBatch).WithCollectionBackoff(collectionBackoff)
 
@@ -378,7 +388,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 
 	// Run waits for the relay before returning, so no tick is left running against the pool or the
 	// publisher closed by the defers above (deferred last, run first).
-	outboxDone, prunerDone, collectDone, dunningDone := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
+	outboxDone, prunerDone, collectDone, dunningDone, cycleDone := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
 	outboxWorker := worker.NewOutboxWorker(db, pub, eventsExchange)
 	go func() {
 		defer close(outboxDone)
@@ -413,7 +423,20 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		slog.Warn("dunning is disabled (DUNNING_ENABLED is not true): overdue bills are not chased")
 		close(dunningDone)
 	}
-	defer func() { <-outboxDone; <-prunerDone; <-collectDone; <-dunningDone }()
+	// The cycle worker makes the bill of each account for the month that ended, from the cycle day
+	// on (domain.CyclePeriod); off unless BILL_CYCLE_ENABLED says so, so a bill run stays an
+	// operator's call until the owner has decided the cycle day.
+	if cycle.enabled {
+		slog.Info("the periodic bill run is enabled: each account is billed for the month that ended", "day", cycle.day, "interval", cycle.interval)
+		go func() {
+			defer close(cycleDone)
+			worker.NewCycleWorker(uc, cycle.interval).Start(ctx)
+		}()
+	} else {
+		slog.Warn("the periodic bill run is disabled (BILL_CYCLE_ENABLED is not true): bills are made only by a bill run request")
+		close(cycleDone)
+	}
+	defer func() { <-outboxDone; <-prunerDone; <-collectDone; <-dunningDone; <-cycleDone }()
 
 	slog.Info("Billing Invoicing Service Started", "addr", srv.Addr())
 	<-ctx.Done()

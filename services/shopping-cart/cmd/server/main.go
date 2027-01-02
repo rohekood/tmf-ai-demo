@@ -84,6 +84,7 @@ const (
 	envCartGrace       = "SHOPPING_CART_ABANDONED_GRACE"
 	envPruneInterval   = "SHOPPING_CART_PRUNE_INTERVAL"
 	envPruneBatch      = "SHOPPING_CART_PRUNE_BATCH"
+	envPruneMax        = "SHOPPING_CART_PRUNE_MAX_PER_PASS"
 	envLedgerRetention = "ERASURE_LEDGER_RETENTION"
 
 	// defaultCartGrace is how long a cart is kept after it was last valid or edited (a recommendation
@@ -91,6 +92,8 @@ const (
 	defaultCartGrace     = 7 * 24 * time.Hour
 	defaultPruneInterval = time.Hour
 	defaultPruneBatch    = 500
+	// defaultPruneMax caps the carts one pass deletes, so the first pass on a large backlog ends.
+	defaultPruneMax = 10000
 	// minLedgerRetention is the floor of the ledger retention: never under 90 days (PERSONAL_DATA.md 4.5 item 4).
 	minLedgerRetention = 90 * 24 * time.Hour
 )
@@ -98,7 +101,7 @@ const (
 // retentionSettings is the configuration of the retention job.
 type retentionSettings struct {
 	cartGrace, ledgerRetention, interval time.Duration
-	batch                                int
+	batch, maxPerPass                    int
 }
 
 // loadRetention reads the retention job's settings. The ledger retention is optional: unset (zero)
@@ -113,6 +116,9 @@ func loadRetention(getEnv func(string) string) (retentionSettings, error) {
 		return s, err
 	}
 	if s.batch, err = envconfig.IntAtLeast(envPruneBatch, getEnv(envPruneBatch), defaultPruneBatch, 1); err != nil {
+		return s, err
+	}
+	if s.maxPerPass, err = envconfig.IntAtLeast(envPruneMax, getEnv(envPruneMax), defaultPruneMax, 1); err != nil {
 		return s, err
 	}
 	if s.ledgerRetention, err = envconfig.NonNegativeDuration(envLedgerRetention, getEnv(envLedgerRetention), 0, "2880h"); err != nil {
@@ -402,7 +408,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 	go func() {
 		defer close(retentionDone)
-		runRetention(ctx, worker.NewRetentionJob(repository.NewRetention(db), retentionCfg.cartGrace, retentionCfg.ledgerRetention, retentionCfg.batch, retentionCfg.interval))
+		runRetention(ctx, worker.NewRetentionJob(repository.NewRetention(db), retentionCfg.cartGrace, retentionCfg.ledgerRetention, retentionCfg.batch, retentionCfg.maxPerPass, retentionCfg.interval))
 	}()
 	defer func() { <-outboxDone; <-prunerDone; <-retentionDone }()
 

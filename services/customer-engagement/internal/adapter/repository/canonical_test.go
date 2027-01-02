@@ -1,6 +1,7 @@
 package repository_test
 
 import (
+	neturl "net/url"
 	"strings"
 	"testing"
 	"time"
@@ -182,4 +183,42 @@ func TestMigration000009_TriggerIgnoresAHostileSearchPath(t *testing.T) {
 	var stored string
 	require.NoError(t, conn.QueryRowContext(t.Context(), `SELECT customer_id FROM public.loyalty_accounts WHERE id = $1`, id).Scan(&stored))
 	assert.Equal(t, canonLower, stored, "the trigger called the real function, not the one first on the path")
+}
+
+// Migration 000011: the lookup resolves the (text) signature only. An overload with another signature in a
+// schema on the search_path (created before 000008, so it is the older row in the catalog) is not taken
+// for canonical_customer_id(text): the trigger still works afterwards.
+func TestMigration000011_IgnoresAnOverloadInAnotherSchema(t *testing.T) {
+	plainURL := newDatabaseURL(t)
+	plain := openDB(t, plainURL)
+	require.NoError(t, plain.Exec(`CREATE SCHEMA other`).Error)
+	require.NoError(t, plain.Exec(`CREATE FUNCTION other.canonical_customer_id(id integer) RETURNS integer LANGUAGE sql AS $$ SELECT id $$`).Error)
+
+	u, err := neturl.Parse(plainURL)
+	require.NoError(t, err)
+	q := u.Query()
+	q.Set("search_path", "public,other")
+	u.RawQuery = q.Encode()
+	require.NoError(t, repository.Migrate(u.String()))
+
+	var stored string
+	require.NoError(t, plain.Raw(`INSERT INTO loyalty_accounts (id, customer_id, balance) VALUES (?, ?, 1) RETURNING customer_id`,
+		uuid.NewString(), canonUpper).Scan(&stored).Error)
+	assert.Equal(t, canonLower, stored, "the trigger resolved the text function, not the integer overload")
+}
+
+// Migration 000011 names what is wrong when canonical_customer_id(text) is not visible.
+func TestMigration000011_MissingFunctionIsAClearError(t *testing.T) {
+	url := newDatabaseURL(t)
+	require.NoError(t, repository.Steps(url, 10))
+	require.NoError(t, openDB(t, url).Exec(`DROP FUNCTION canonical_customer_id(text) CASCADE`).Error)
+	err := repository.Migrate(url)
+	require.Error(t, err)
+	// golang-migrate echoes the migration source in its error, and the source contains the RAISE
+	// text, so match only the server-side part ("(details: pq: <message> (<sqlstate>))"): it is
+	// there only when the database really raised it.
+	_, serverSide, found := strings.Cut(err.Error(), "(details: pq: ")
+	require.True(t, found, "error carries no server-side detail: %v", err)
+	assert.Contains(t, serverSide, "canonical_customer_id(text) is not visible on the search_path")
+	assert.Contains(t, serverSide, "(P0001)")
 }

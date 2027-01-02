@@ -270,11 +270,12 @@ func TestMigration000007_IsIdempotentAndWalksDown(t *testing.T) {
 	db, m := freshDB(t, "canon_migration_idem")
 	require.NoError(t, m.Up())
 	seedHistory(t, db, lowerID, 1, 1)
-	require.NoError(t, m.Steps(-1)) // 000012: the ledger outcome column
-	require.NoError(t, m.Steps(-1)) // 000011: the actor pseudonymisation
-	require.NoError(t, m.Steps(-1)) // 000010: the (text)-signature lookup, back to the name-only one
-	require.NoError(t, m.Steps(-1)) // 000009: the catalog-derived pin, back to pg_catalog, pg_temp and public.
-	require.NoError(t, m.Steps(-1)) // 000008: the stricter function, back to the previous one
+	require.NoError(t, m.Migrate(12)) // 000013 to 000016: the audit redaction indexes and the indexed function
+	require.NoError(t, m.Steps(-1))   // 000012: the ledger outcome column
+	require.NoError(t, m.Steps(-1))   // 000011: the actor pseudonymisation
+	require.NoError(t, m.Steps(-1))   // 000010: the (text)-signature lookup, back to the name-only one
+	require.NoError(t, m.Steps(-1))   // 000009: the catalog-derived pin, back to pg_catalog, pg_temp and public.
+	require.NoError(t, m.Steps(-1))   // 000008: the stricter function, back to the previous one
 	assert.EqualValues(t, 1, count(t, db, `SELECT count(*) FROM pg_proc WHERE proname = 'canonical_customer_id'`))
 	require.NoError(t, m.Steps(-1))
 	assert.Zero(t, count(t, db, `SELECT count(*) FROM pg_trigger WHERE tgname = 'a_canonical_customer_id'`), "down drops the safety net")
