@@ -1,7 +1,7 @@
 {
   "title": "Chart and gitops env for the authenticated Service Inventory API",
   "description": "gap-025-service-inventory-api-auth makes Service Inventory refuse requests without a bearer token and start only with AUTH_ISSUER_URL and AUTH_AUDIENCE (docs/architecture/API_AUTH.md). The Helm chart (gap-025-service-inventory-chart) was not touched by that task. Wire the two settings so a deployment of the service starts; no service calls the API, so there is no client credential to add.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "releases/charts, tmf-gitops (separate repository)",
   "depends_on": [
@@ -11,17 +11,37 @@
   "checklist": [
     {
       "step": "releases/charts/service-inventory: AUTH_ISSUER_URL and AUTH_AUDIENCE values (https issuer; the service refuses a plain-http one in Kubernetes) wired into the deployment, and the umbrella guard refuses service-inventory.enabled=true without them, as for rating; helm lint passes",
-      "done": false
+      "done": true
     },
     {
       "step": "tmf-gitops items recorded (gitops work is on hold): the issuer and audience values for the service",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes (helm lint)",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T02:06:27Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 already delivered on main by commit e6235075 (#858, Deploy Service Inventory chart): releases/charts/service-inventory/values.yaml:84-85 (env.authIssuerUrl, env.authAudience), templates/deployment.yaml:53-60 (AUTH_ISSUER_URL and AUTH_AUDIENCE via `with`), releases/charts/tmf-platform/templates/guards.yaml:147-151 (fail unless both set). Verified here: helm template of the umbrella (deps built in a scratch copy) with service-inventory.enabled=true and no values fails with the guard message; with both values set it renders AUTH_AUDIENCE. scripts/check-helm-charts.sh (lines 336-340) asserts the guard for no values, issuer-only and audience-only.",
+      "rationale": "Built nothing: no chart change, so no chart or umbrella bump (0.67.2/0.68.0 not needed). Rejected re-implementing as it would duplicate and risk churn."
+    },
+    {
+      "timestamp": "2027-01-02T02:06:27Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 already delivered: task/done/raise-gitops-service-inventory-chart-items.json has the item 'MOVED to raise-gitops-service-inventory-chart-items-followups: Same tmf-gitops task: service-inventory.enabled=true in clusters/dev/release/apps/tmf-platform.yaml with service-inventory.env.authIssuerUrl and authAudience (the umbrella refuses to render without them), env.appEnv and optionally env.customerIdClaimKey; Auth0 scopes service:read (with the customer claim in customer tokens) and service:read:any granted to the operators' role'.",
+      "rationale": "It names the issuer and audience values for the service; gitops is on hold, so recording is what the item asks. No duplicate item created."
+    },
+    {
+      "timestamp": "2027-01-02T02:06:27Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3 verified: `helm lint --strict` on releases/charts/service-inventory gives 0 failed (only the INFO 'icon is recommended'); scripts/check-helm-charts.sh prints 'helm charts OK'.",
+      "rationale": "Run on current main (2d4cccbd) with no chart changes."
+    }
+  ],
+  "stage": "in_review"
 }
