@@ -93,6 +93,8 @@ type appointmentJSON struct {
 	Status        string `json:"status"`
 	StartDateTime string `json:"startDateTime"`
 	EndDateTime   string `json:"endDateTime"`
+	// place is the area the appointment was booked for; never sent to the customer.
+	place placeBody
 }
 
 type placeBody struct {
@@ -193,14 +195,24 @@ func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 }
 
 // Slots answers POST /api/me/orders/{id}/appointment/slots {city?, postcode?} with the free slots
-// (SearchTimeSlot) for the area.
+// (SearchTimeSlot) for the area. When the order already has a live appointment the search is for
+// the place it was booked for, whatever the body names: a technician must cover the booked place
+// (Reschedule refuses any other), so a retyped or mistyped area would only offer slots that fail.
 func (h *MeAppointmentHandler) Slots(w http.ResponseWriter, r *http.Request) {
-	if _, _, ok := h.authorizeSchedulable(w, r); !ok {
+	orderID, _, ok := h.authorizeSchedulable(w, r)
+	if !ok {
 		return
 	}
 	place, ok := readPlace(w, r)
 	if !ok {
 		return
+	}
+	live, ok := h.liveAppointment(w, r.Context(), orderID)
+	if !ok {
+		return
+	}
+	if live != nil {
+		place = live.place
 	}
 	req := map[string]any{}
 	if rp := place.relatedPlace(); rp != nil {
@@ -253,9 +265,10 @@ func (h *MeAppointmentHandler) liveAppointment(w http.ResponseWriter, ctx contex
 		return nil, false
 	}
 	var list []struct {
-		ID       string   `json:"id"`
-		Status   string   `json:"status"`
-		ValidFor slotJSON `json:"validFor"`
+		ID           string    `json:"id"`
+		Status       string    `json:"status"`
+		ValidFor     slotJSON  `json:"validFor"`
+		RelatedPlace placeBody `json:"relatedPlace"`
 	}
 	if json.Unmarshal(body, &list) != nil {
 		writeAppointmentUpstreamFailure(w, errors.New("unreadable appointment list"), status)
@@ -263,7 +276,7 @@ func (h *MeAppointmentHandler) liveAppointment(w http.ResponseWriter, ctx contex
 	}
 	for _, a := range list {
 		if a.Status != "cancelled" {
-			return &appointmentJSON{ID: a.ID, Status: a.Status, StartDateTime: a.ValidFor.StartDateTime, EndDateTime: a.ValidFor.EndDateTime}, true
+			return &appointmentJSON{ID: a.ID, Status: a.Status, StartDateTime: a.ValidFor.StartDateTime, EndDateTime: a.ValidFor.EndDateTime, place: a.RelatedPlace}, true
 		}
 	}
 	return nil, true

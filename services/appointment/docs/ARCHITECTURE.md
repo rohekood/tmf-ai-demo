@@ -373,8 +373,8 @@ port: `/healthz` (liveness), `/readyz` and `/health` (readiness: database ping).
   without a visit. A held, cancelled or rejected order is offered no slot; one live appointment per order, decided by the database: migration
   000006 adds the partial unique index `appointments_order_live_key` on `order_id` over the appointments that are not cancelled (an empty
   `order_id` is not limited). The loser of two simultaneous bookings gets `domain.ErrOrderAlreadyBooked`: `409` with code `orderAlreadyBooked`
-  (the BFF still checks first, for a friendly answer). A booking never retries another technician after it. The migration fails on a database
-  that already holds two live appointments of one order; an operator cancels the extra one first (no safe automatic choice).
+  (the BFF still checks first, for a friendly answer). A slot search for an order with a live appointment uses the place that appointment was booked for, whatever the customer typed: the BFF resolves it, so a retyped area cannot offer slots that `Reschedule` refuses. A booking never retries another technician after it. The migration fails on a database
+  that already holds two live appointments of one order; an operator cancels the extra one first (no safe automatic choice); the precheck query is in `docs/RELEASING.md` ("Database prechecks before a rollout").
 * **Release on order cancel (`gap-025-appointment-order-integration-followups`).** The service consumes `evt.order.management.cancelled` from its
   own queue `q.appointment.order.cancel` (bound to `ex.domain.order`, dead-letter chain `.dlx`/`.dlq`, `scripts/rabbitmq/definitions.json`;
   topology test `cmd/server/topology_test.go`): result `cancelled` or `already_cancelled` runs `CancelForOrder`, which cancels every confirmed

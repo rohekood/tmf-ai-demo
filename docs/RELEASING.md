@@ -92,6 +92,26 @@ pick one path:
    `<name>-v0.0.1` exists, and `ghcr.io/rohekood/<name>:<name>-v0.0.1` is pullable.
 3. Enable the chart in tmf-gitops and add the ImagePolicy for the service (`^<name>-v(.*)$`).
 
+## Chart version bumps
+
+A change under `releases/charts/<chart>/` bumps that chart and the `tmf-platform` umbrella by the same step:
+a comment-only, value or doc tweak with no new key or template is a **patch**; a new or changed template, a
+new or removed value key or a changed default is a **minor**; a **major** is only for a breaking change an
+operator must act on; a lock-only `Chart.lock` refresh bumps nothing. The full rule and the `Chart.lock`
+refresh are in [KUBERNETES.md section 6](KUBERNETES.md#6-chart-versions-and-the-umbrella-chartlock).
+
+## Database prechecks before a rollout
+
+Some migrations fail on data the older image allowed. Run the precheck on the live database before the new
+image reaches it (Flux rolls images out on its own, so do it before merging the change that ships the
+migration, or with the ImageUpdateAutomation suspended); an empty result means the migration applies.
+
+| Service | Migration | Precheck (must return no rows) | If it returns rows |
+|---|---|---|---|
+| appointment | `000006` (unique live appointment per order) | `SELECT order_id FROM appointments WHERE order_id <> '' AND status <> 'cancelled' GROUP BY order_id HAVING count(*) > 1;` | The migration would fail and the pod would not start. Cancel the extra live appointment of each listed order first (there is no safe automatic choice); see `services/appointment/docs/ARCHITECTURE.md`. |
+
+A new migration with a precheck adds its row here.
+
 ## Rollout: what merging the release pipeline sets off
 
 Read this before merging the PR that introduced this section (and before the first merge to `main` that
