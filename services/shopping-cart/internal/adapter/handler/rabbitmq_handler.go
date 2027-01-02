@@ -97,7 +97,7 @@ func (h *CartHandler) HandleAddItem(ctx context.Context, payload []byte) error {
 
 // priceUpdateMessage is the cmd.cart.price.update payload the Pricing service sends
 // (docs/design/03_cart_pricing_flow.md s.3.3). Discounts, which Pricing lists to explain a unit
-// price, are not read: the cart stores the resulting unit price and the oneTime fee beside it.
+// price, are stored as priceAlteration beside the resulting unit price and the oneTime fee.
 type priceUpdateMessage struct {
 	CartID     string `json:"cartId"`
 	ForVersion int    `json:"forVersion"`
@@ -106,7 +106,11 @@ type priceUpdateMessage struct {
 		UnitPrice float64  `json:"unitPrice"`
 		Currency  string   `json:"currency"`
 		TaxRate   *float64 `json:"taxRate"`
-		OneTime   *struct {
+		Discounts []struct {
+			Name   string  `json:"name"`
+			Amount float64 `json:"amount"`
+		} `json:"discounts"`
+		OneTime *struct {
 			UnitPrice float64 `json:"unitPrice"`
 			TaxRate   float64 `json:"taxRate"`
 			NetAmount float64 `json:"netAmount"`
@@ -159,6 +163,9 @@ func (h *CartHandler) HandleUpdatePrice(ctx context.Context, payload []byte) err
 		dto := ports.ItemPriceDTO{ItemID: p.ItemID, UnitAmount: p.UnitPrice, Currency: p.Currency, TaxRate: p.TaxRate}
 		if o := p.OneTime; o != nil {
 			dto.OneTime = &ports.OneTimeItemPrice{UnitAmount: o.UnitPrice, TaxRate: o.TaxRate, NetAmount: o.NetAmount, TaxAmount: o.TaxAmount}
+		}
+		for _, d := range p.Discounts {
+			dto.Discounts = append(dto.Discounts, ports.DiscountDTO{Name: d.Name, Amount: d.Amount})
 		}
 		cmd.Items = append(cmd.Items, dto)
 	}

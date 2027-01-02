@@ -234,6 +234,31 @@ func TestPostgresRepo_OneTimeFeeRoundTrip(t *testing.T) {
 	assert.Zero(t, got.Items[0].OneTimeUnitAmount)
 }
 
+// The priceAlteration list of an item survives a save and a get (migration 000011); an item saved
+// again without discounts reads back without alterations.
+func TestPostgresRepo_PriceAlterationRoundTrip(t *testing.T) {
+	repo := repository.NewCartRepository(setupDB(t))
+	ctx := context.Background()
+	cartID, itemID := uuid.New().String(), uuid.New().String()
+	want := []domain.PriceAlteration{domain.NewPriceAlteration("VIP tier discount", -4, "EUR"), domain.NewPriceAlteration("Summer", -1.01, "EUR")}
+	cart := &domain.Cart{
+		ID: cartID, Status: domain.CartStatusActive, Version: 1, TotalPriceCurrency: "EUR",
+		ValidForEnd: time.Now().UTC().Add(time.Hour),
+		Items:       []domain.CartItem{{ID: itemID, CartID: cartID, OfferingID: uuid.New().String(), Quantity: 1, UnitAmount: 35, Currency: "EUR", PriceAlterations: want}},
+	}
+	require.NoError(t, repo.Save(ctx, cart, nil))
+
+	got, err := repo.Get(ctx, cartID)
+	require.NoError(t, err)
+	assert.Equal(t, want, got.Items[0].PriceAlterations)
+
+	cart.Items[0].PriceAlterations = nil
+	require.NoError(t, repo.Save(ctx, cart, nil))
+	got, err = repo.Get(ctx, cartID)
+	require.NoError(t, err)
+	assert.Empty(t, got.Items[0].PriceAlterations)
+}
+
 // The per-item VAT rate is nullable (migration 000006): an unknown rate (Pricing sent none, or a
 // row priced before the column) is stored as NULL, never 0, and a real 0% rate as 0.
 func TestPostgresRepo_ItemTaxRateNullable(t *testing.T) {

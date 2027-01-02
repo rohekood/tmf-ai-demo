@@ -111,3 +111,34 @@ func TestAcceptedQuote_WithoutAFeeTheSnapshotHasOnlyARecurringTotal(t *testing.T
 		t.Errorf("itemPrice = %v, want %v", got, wantItem)
 	}
 }
+
+// A quote's priceAlteration becomes the priceAlteration of the recurring itemPrice entry of the
+// snapshot, so the order reads like the order of a cart checkout; an undiscounted item has none.
+func TestAcceptedQuote_CartSnapshotCarriesPriceAlterationOnTheRecurringEntry(t *testing.T) {
+	var q AcceptedQuote
+	raw := `{"quoteId":"q1","cartId":"c1","items":[
+		{"id":"i1","offeringId":"o1","quantity":2,"unitAmount":35,"currency":"EUR","taxRate":0.24,"priceAlteration":[
+			{"name":"Summer","priceType":"recurring","price":{"dutyFreeAmount":{"unit":"EUR","value":-1.01}}}]},
+		{"id":"i2","offeringId":"o2","quantity":1,"unitAmount":5,"currency":"EUR"}]}`
+	if err := json.Unmarshal([]byte(raw), &q); err != nil {
+		t.Fatal(err)
+	}
+	b, err := json.Marshal(q.CartSnapshot()["items"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var items []struct {
+		ItemPrice []map[string]any `json:"itemPrice"`
+	}
+	if err := json.Unmarshal(b, &items); err != nil {
+		t.Fatal(err)
+	}
+	want := []any{map[string]any{"name": "Summer", "priceType": "recurring",
+		"price": map[string]any{"dutyFreeAmount": map[string]any{"unit": "EUR", "value": -1.01}}}}
+	if !reflect.DeepEqual(items[0].ItemPrice[0]["priceAlteration"], want) {
+		t.Errorf("priceAlteration = %v, want %v", items[0].ItemPrice[0]["priceAlteration"], want)
+	}
+	if _, ok := items[1].ItemPrice[0]["priceAlteration"]; ok {
+		t.Errorf("an undiscounted item has no priceAlteration: %v", items[1].ItemPrice[0])
+	}
+}
