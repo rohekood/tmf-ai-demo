@@ -50,6 +50,12 @@
       "recorded_by": "task-worker",
       "decision": "Full e2e suite run (TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal, go test -count=1 -run TestE2ESuite in tests/e2e): ok, 135.9s, all cases including Test23 and Test24. The suite starts its own testcontainers and service binaries (not docker-compose); the containers were terminated by the suite's teardown.",
       "rationale": "Records checklist item 3."
+    },
+    {
+      "timestamp": "2027-01-02T03:07:39Z",
+      "recorded_by": "task-worker",
+      "decision": "Added 'tests/e2e services/service-ordering/' to scripts/ci-module-inputs.txt, after the recommendation line (the block is in buildService order, not alphabetical).",
+      "rationale": "tests/e2e/e2e_test.go now builds service-ordering, and scripts/check-e2e-module-inputs.sh (CI Scripts job) requires a matching line so e2e re-runs when that service changes. Rejected: re-sorting the block, which would be unrelated churn."
     }
   ],
   "git": {
