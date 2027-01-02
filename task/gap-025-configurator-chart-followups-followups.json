@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-configurator-chart-followups review",
   "description": "Non-blocking findings from the review of gap-025-configurator-chart-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/849).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "releases/charts, task board",
   "depends_on": [
@@ -14,11 +14,11 @@
     },
     {
       "step": "Step 3 of gap-025-cart-calls-configurator-followups (add env.configuratorUrl to the shopping-cart chart) is now done by gap-025-configurator-chart-followups (PR 849) and only recorded in a decision; its owner should tick or remove that step in its own checklist",
-      "done": false
+      "done": true
     },
     {
       "step": "raise-gitops-product-configurator-chart-items still tells gitops to set CART_CONFIGURATOR_URL through shopping-cart.env.extra, which now fails the render when env.configuratorUrl is also set; point that step at raise-gitops-cart-configurator-wiring (env.configuratorUrl) so nobody follows the old wording",
-      "done": false
+      "done": true
     },
     {
       "step": "The tmf-platform configurator guard keys on product-configurator.networkPolicy.enabled alone, so it also fires while product-configurator.enabled=false; consider scoping it to the enabled configurator -- done in PR 849 rework (guard needs product-configurator.enabled and networkPolicy.enabled)",
@@ -26,7 +26,28 @@
     },
     {
       "step": "docs/KUBERNETES.md (shopping-cart row) and the shopping-cart values.yaml comment say the umbrella refuses a configurator policy lacking ingress.cartPods, but the guard also accepts any ingress.from peer; say so there. Also note that an ingress.from peer is not checked to be the cart (a cart of another namespace cannot be recognised), so with the cart policy off an unrelated peer plus the cart url renders although the cart would be denied; with the cart policy on, the missing cart egress is still refused",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T23:59:36Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 (tick step 3 of gap-025-cart-calls-configurator-followups) is already resolved on main: that task is closed in task/done/ and its checklist item 'CART_CONFIGURATOR_URL has no chart wiring ...' is ticked done:true with a DONE note citing env.configuratorUrl since shopping-cart 0.6.0 (PR 849) and raise-gitops-cart-configurator-wiring.",
+      "rationale": "Evidence is in task/done/gap-025-cart-calls-configurator-followups.json. Editing another task's checklist is not allowed and is not needed."
+    },
+    {
+      "timestamp": "2027-01-01T23:59:36Z",
+      "recorded_by": "task-worker",
+      "decision": "MOVED item 3 to gap-025-raise-gitops-configurator-wiring-wording, which carries it verbatim: 'raise-gitops-product-configurator-chart-items still tells gitops to set CART_CONFIGURATOR_URL through shopping-cart.env.extra, which now fails the render when env.configuratorUrl is also set; point that step at raise-gitops-cart-configurator-wiring (env.configuratorUrl) so nobody follows the old wording'. Ticked here as handed off.",
+      "rationale": "The item edits another task's checklist (raise-gitops-product-configurator-chart-items-followups), which this task must not do; a later step of that task already carries a correction note but the old env.extra step is unchanged, so the premise is not resolved. Rejected: editing it here (board rule)."
+    },
+    {
+      "timestamp": "2027-01-01T23:59:36Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 5 done as a patch: docs/KUBERNETES.md shopping-cart row and the shopping-cart values.yaml comments (env.configuratorUrl and networkPolicy.egress.configurator) now say the guard accepts ingress.cartPods or any ingress.from peer, that a from peer is not checked to be the cart, and the behaviour with the cart policy off versus on. Bumped shopping-cart 0.7.0 -> 0.7.1 and tmf-platform 0.57.0 -> 0.57.3 (next free patch after open PRs claiming 0.57.1, 0.57.2), Chart.lock refreshed from a temp copy.",
+      "rationale": "Comment and doc only, no new key or template, so patch per docs/KUBERNETES.md 6. Rejected minor: nothing rendered changes."
     }
   ]
 }
