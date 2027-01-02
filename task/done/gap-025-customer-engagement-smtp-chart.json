@@ -20,7 +20,7 @@
       "done": true
     }
   ],
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "questions": [],
   "decisions": [
@@ -31,11 +31,17 @@
       "rationale": "Umbrella version reserved by the orchestrator. Adding a helm-unittest dependency or editing scripts/ was rejected as out of scope."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-customer-engagement-smtp-chart",
     "pr_number": 1336,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1336",
     "pushed_at": "2027-01-02T05:56:49Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T05:58:11Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1336",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Default log matches the service default (empty or log -> log). Password only via secretKeyRef; no plain value path (smtp.password is ignored). helm template verified: default, smtp without addr/from (fails), full with passwordSecret, bad channel (fails). Chart.lock matches helm dependency build; check-helm-charts.sh OK; board validator OK. Checklist only requires that the render fails, so the missing automated render test is a non-blocking follow-up. No Go changes."
   }
 }
