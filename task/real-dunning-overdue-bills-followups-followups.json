@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T06:09:06Z",
@@ -25,5 +25,11 @@
       "decision": "Keep OpenCases ordered and paged by bill id; no composite (overdue_at, bill_id) cursor and no schema change. The failing map is pruned at the end of each DunningPass to the bills that pass saw (open cases plus fresh overdue).",
       "rationale": "DunningPass pages through the whole open set every pass (workOpenCases runs until a short page), so ordering decides no bill's chance of being worked; it would matter only if a pass were capped, which it is not. Neither TMF (TMF678 defines no collection order or dunning) nor the repo design docs require oldest-first. A composite cursor would want an index on (overdue_at, bill_id), i.e. a migration, and #1248 and #1306 already add billing-invoicing migrations. Follow-up only if a per-pass cap is introduced: then order by overdue_at, bill_id with an index. Rejected: bounding the map by size (drops live counters arbitrarily). Side effect noted: a fresh overdue bill beyond the NewOverdue batch restarts its count."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-dunning-overdue-bills-followups-followups",
+    "pr_number": 1340,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1340",
+    "pushed_at": "2027-01-02T06:20:00Z"
+  }
 }
