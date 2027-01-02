@@ -144,8 +144,12 @@ row; the order consumer's writes keep their own audit user (`system.rating`), th
      fixed and deployed, such as a free item without `taxRate`, which is rated since this change). **Not fixable
      by replay:** the order carries no VAT rate (quote-started orders priced before the quote kept the rate,
      pre-migration carts, section 6) or is malformed: the event stays invalid and is dead-lettered again.
-     Rate it with the operator endpoint (section 6, "Orders without a VAT rate"): copy the message body, add
-     `taxRates`, post it, and only then purge the message. Malformed orders stay dead-lettered.
+     Rate it with the operator endpoint (section 6, "Orders without a VAT rate"): take the `orderId` from the
+     dead-lettered message and post only `{orderId, taxRates}` (the customer and the items are read from Order
+     Management, never from the message; a copied event body is a `400`), for example
+     `curl -X POST .../tmf-api/rating/v1/orderRating -H "Authorization: Bearer $OPERATOR_TOKEN" -H 'Content-Type: application/json'
+     -d '{"orderId":"<orderId of the message>","taxRates":{"<item id>":0.22}}'`. Purge the message only after a
+     `201` (or a `200` with `[]`, the charges exist already). Malformed orders stay dead-lettered.
   3. Replay goes **through the default exchange to the consumer's own queue** (routing key `q.rating`), never
      through `ex.domain.order`, which would fan the event out to every other consumer of
      `evt.order.management.completed` a second time. Use the shovel ("Move messages" in the management UI, or
@@ -190,7 +194,8 @@ row; the order consumer's writes keep their own audit user (`system.rating`), th
   replay cannot fix it (the order carries no rate): an operator rates that order through
   `POST /tmf-api/rating/v1/orderRating` (next item).
 * **Orders without a VAT rate: the operator endpoint (`gap-025-rating-quote-order-tax-rate-followups`).**
-  `POST /tmf-api/rating/v1/orderRating`, scope `order:rate` (an operator's; no customer token carries it, `403`
+  `POST /tmf-api/rating/v1/orderRating` is a **custom operator endpoint, not a TM Forum operation** (no TMF API
+  rates an order by hand), so its path is no TMF conformity claim. Scope `order:rate` (an operator's; no customer token carries it, `403`
   otherwise). The body is `orderId` and `taxRates` and **nothing else**: an object from item key (the item's `id`,
   or `#<position>` for an item without one) to the rate, a fraction from 0 to 1, for that item's **recurring**
   price. A body with any other member (`customerId`, `items`, a quantity, a price) is a `400`, so the caller can
@@ -203,7 +208,7 @@ row; the order consumer's writes keep their own audit user (`system.rating`), th
   Answers: `201` with the charges it stored; `200` with `[]` when a racing consumer stored them first (storing is
   idempotent per order, item and type, so nothing is charged twice); `400` for a body that is not exactly
   `{orderId, taxRates}` or rates that do not fit (an item key that matches no item, an item without a recurring
-  price, a rate outside 0 to 1, a recurring entry that carries a rate already: the rate of an order is never
+  price, a rate outside 0 to 1, an order with several `customer` parties (refused, not rated for the first), a recurring entry that carries a rate already: the rate of an order is never
   overridden; an `orderId` that is no UUID; an order without a customer); `404` for an unknown order; `409` for an
   order that is not `completed` (only a completed order is rated, as only its completed event triggers the
   consumer) or that has charges already (an order is rated once); `422` when the order still cannot be rated;

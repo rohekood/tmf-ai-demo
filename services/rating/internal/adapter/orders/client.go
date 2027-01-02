@@ -70,7 +70,9 @@ type orderJSON struct {
 
 // CompletedOrder returns the stored order as the event the consumer rates: domain.ErrNotFound for
 // an unknown order, domain.ErrOrderNotCompleted when its state is not completed, an error wrapping
-// domain.ErrOrdersUnavailable when Order Management cannot say.
+// domain.ErrOrdersUnavailable when Order Management cannot say, an error wrapping
+// domain.ErrInvalidRating (a 400) when the order has several customer parties: it is refused, not
+// rated for an arbitrary one.
 func (c *Client) CompletedOrder(ctx context.Context, orderID string) (domain.OrderEvent, error) {
 	unavailable := func(format string, args ...any) (domain.OrderEvent, error) {
 		return domain.OrderEvent{}, fmt.Errorf("%w: %s", domain.ErrOrdersUnavailable, fmt.Sprintf(format, args...))
@@ -107,10 +109,13 @@ func (c *Client) CompletedOrder(ctx context.Context, orderID string) (domain.Ord
 	}
 	e := domain.OrderEvent{OrderID: o.ID, Items: o.Items}
 	for _, p := range o.Party {
-		if p.Role == "customer" {
-			e.CustomerID = p.ID
-			break
+		if p.Role != "customer" {
+			continue
 		}
+		if e.CustomerID != "" {
+			return domain.OrderEvent{}, fmt.Errorf("%w: the order has several customers", domain.ErrInvalidRating)
+		}
+		e.CustomerID = p.ID
 	}
 	return e, nil
 }

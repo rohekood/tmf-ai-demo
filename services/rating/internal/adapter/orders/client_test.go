@@ -59,6 +59,15 @@ func TestCompletedOrder_AnOrderWithoutACustomerPartyHasNoCustomer(t *testing.T) 
 	assert.Empty(t, e.CustomerID)
 }
 
+func TestCompletedOrder_AnOrderWithSeveralCustomersIsRefused(t *testing.T) {
+	c := client(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"id":"` + orderID + `","state":"completed","relatedParty":[{"id":"c-1","role":"customer"},{"id":"c-2","role":"customer"}]}`))
+	})
+	_, err := c.CompletedOrder(context.Background(), orderID)
+	require.ErrorIs(t, err, domain.ErrInvalidRating)
+	assert.ErrorContains(t, err, "several customers")
+}
+
 func TestCompletedOrder_UnknownAndNotCompleted(t *testing.T) {
 	c := client(t, func(w http.ResponseWriter, _ *http.Request) { http.NotFound(w, nil) })
 	_, err := c.CompletedOrder(context.Background(), orderID)

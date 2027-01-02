@@ -22,7 +22,7 @@
     },
     {
       "step": "Document in services/rating/docs/ARCHITECTURE.md that POST /tmf-api/rating/v1/orderRating is a custom operator endpoint outside the TM Forum API set (no TMF operation rates an order by hand), so its path is not a TMF conformity claim",
-      "done": false
+      "done": true
     },
     {
       "step": "Add a services/rating/cmd/server integration test for orderRating against a real database like usage_test.go: the audit user is the operator's subject in the audit row, and the operator call racing the consumer for one order stores each charge once (today only fake-repository tests cover the endpoint; the DB-level ON CONFLICT race is covered by TestCreateCharges_ConcurrentRedeliveriesInsertOnce)",
@@ -34,7 +34,7 @@
     },
     {
       "step": "services/rating/internal/adapter/orders/client.go takes the first relatedParty with role customer and ignores any further one: an order with several customer parties should be refused (ErrInvalidRating or unavailable) rather than rated for an arbitrary one; add a test",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],

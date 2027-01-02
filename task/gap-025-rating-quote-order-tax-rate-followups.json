@@ -32,6 +32,12 @@
       "recorded_by": "task-worker",
       "decision": "Rework round 1: the orderRating endpoint takes only orderId and taxRates and reads customer, items and prices from Order Management (TMF622 GET productOrder/{id}); see the decision in gap-025-rating-quote-order-tax-rate-followups-followups. It is off (501) without ORDER_MANAGEMENT_URL; completed orders only; an order with charges is a 409. The architecture doc now says order:rate must be granted.",
       "rationale": "Review blocking findings: caller-supplied prices let an order:rate holder mint billable charges. TMF622 ProductOrder is the system of record; rejected storing the dead-lettered event (drift, new table and migration)."
+    },
+    {
+      "timestamp": "2027-01-02T08:30:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Review round 2: the DLQ runbook now says to post only {orderId, taxRates} with orderId from the dead-lettered message, with a curl example; no other doc described the old body (grepped docs, runbooks, READMEs, charts). Also, an order with several customer relatedParty entries is refused by the Order Management client with ErrInvalidRating, a 400 (same class as an order without a customer), and ARCHITECTURE.md says orderRating is a custom operator endpoint, not a TMF operation.",
+      "rationale": "400 rather than 422: like a missing customer, the order cannot be rated as it is; 422 is kept for an order the rating core cannot price. Rejected: picking the first customer (charges the wrong party silently)."
     }
   ],
   "git": {
@@ -53,5 +59,5 @@
     ],
     "notes": "Round 1 blockers are fixed and verified: body is exactly {orderId, taxRates} (DisallowUnknownFields; handler and run() tests prove forged customerId/items/prices are 400 and never reach Order Management); customer, items and prices come only from the OM order (TMF622 productOrder relatedParty role customer + productOrderItem, matching OM's own representation); 404/409/400/502/501 mapped; config requires AUTH_TOKEN_URL, AUTH_AUDIENCE and client id with ORDER_MANAGEMENT_URL, unset gives 501; token scope order:read:any; no token in errors; OrderRated check plus ON CONFLICT with the race test; order-management untouched. Mutations caught: skipping OrderRated fails TestRateOrderWithTaxRates_Refuses, a hard-coded customer fails TestCompletedOrder_Reads.... Tests -race -p 1 pass, coverage gate 100%, golangci-lint 0 issues, gofmt/vet clean. Only blocking item is the stale runbook line. CI was still pending at review time."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
