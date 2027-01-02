@@ -22,7 +22,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "questions": [],
   "decisions": [
     {
@@ -39,6 +39,9 @@
     }
   ],
   "git": {
-    "branch": "task/real-gdpr-erasure-audit-redact-index-service-ordering"
+    "branch": "task/real-gdpr-erasure-audit-redact-index-service-ordering",
+    "pr_number": 1333,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1333",
+    "pushed_at": "2027-01-02T05:43:31Z"
   }
 }
