@@ -30,6 +30,12 @@
       "recorded_by": "task-worker",
       "decision": "Re-bumped tmf-platform umbrella to 0.58.3 after rebase onto main (0.58.0).",
       "rationale": "Assigned version in the rebase batch; no subchart version changed, so Chart.lock is unchanged from main."
+    },
+    {
+      "timestamp": "2027-01-02T05:00:50Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-bumped umbrella after rebase onto main 0.58.5 (#1281): 0.58.3 -> 0.58.8 (no subchart change, Chart.lock unchanged).",
+      "rationale": "Mechanical rebase; main moved the umbrella to 0.58.5, so the PR takes its assigned next version 0.58.8."
     }
   ],
   "git": {
