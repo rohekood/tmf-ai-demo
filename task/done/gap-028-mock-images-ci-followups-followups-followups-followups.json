@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-028-mock-images-ci-followups-followups-followups review",
   "description": "Non-blocking findings from the review of gap-028-mock-images-ci-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1378).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": ".github/workflows",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T09:22:05Z",
@@ -41,26 +40,10 @@
     "pushed_at": "2027-01-02T09:22:15Z"
   },
   "review": {
-    "reviewed_at": "2027-01-02T09:32:23Z",
+    "reviewed_at": "2027-01-02T09:34:07Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1379",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Regression: four static caller jobs undo the merged anti-drift fix (plan job + matrix, PR #1378 / parent task). Each mock's with: block is duplicated again, to cure a cosmetic check label. Revert to plan + two matrix jobs.",
-        "file": ".github/workflows/mock-providers-ci.yml",
-        "line": 56
-      },
-      {
-        "summary": "No clean fix keeps the single list: a static name on a matrix job gives identical names and changes the PR check names; the name fallback already failed in CI (recorded by the worker); moving the gate into plan gives an empty matrix error. The same literal appears for the repo's own 'Go (${{ matrix.module }})' skipped job in ci.yml. Record a decision that this is a GitHub limitation (evidence: that check row in this PR, and the failed fallback run) and tick the item on that decision, with the mock list staying single.",
-        "file": "task/gap-028-mock-images-ci-followups-followups-followups-followups.json",
-        "line": 1
-      },
-      {
-        "summary": "docs/RELEASING.md: unrelated edit changed 'the untagged-service steps below' to 'above' (the steps are below) and re-wrapped a paragraph. Revert both hunks, and keep only a wording change that the revert makes true.",
-        "file": "docs/RELEASING.md",
-        "line": 103
-      }
-    ],
-    "notes": "actionlint v1.7.12 on .github/workflows: exit 0. Board validator: no violations. CI green for the PR jobs (mock-gis-pr, mock-billing-pr); non-PR mock jobs skipped."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Rework verified: diff vs origin/main is the task JSON only (workflow and docs/RELEASING.md restored to main). Decision 3 appended, earlier decisions untouched; ticking is justified by a documented GitHub limitation (skipped matrix job shows its raw name expression; ci.yml Go (${{ matrix.module }}) has the same). Old check-run names for the failed fallback attempt are no longer queryable via the API; not blocking. No code change, so no tests needed; board validator run."
   }
 }
