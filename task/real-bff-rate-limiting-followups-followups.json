@@ -30,5 +30,11 @@
       "rationale": "A hard startup failure on an empty list was rejected: the binary default is empty by design (narrowest) and the BFF cannot know the fronting proxy address. Per-user labels are rejected for cardinality and personal-data reasons."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/real-bff-rate-limiting-followups-followups",
+    "pr_number": 1355,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1355",
+    "pushed_at": "2027-01-02T07:27:00Z"
+  }
 }
