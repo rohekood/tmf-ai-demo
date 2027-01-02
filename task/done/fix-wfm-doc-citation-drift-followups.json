@@ -72,15 +72,10 @@
     "pushed_at": "2027-01-01T12:37:00Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T23:38:35Z",
+    "reviewed_at": "2027-01-02T10:30:23Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1077",
     "verdict": "accepted",
     "comments": [],
-    "notes": "Head 4620e95e, merges cleanly with origin/main. check-external-doc-citations.sh ok (254 citations), --self-test ok, shellcheck v0.12.0 -x clean, validate_tasks clean. Cited lines opened: main.go:195 usecase.New, workforce.go:87 readWorkforceConfig, handler.go:381 patchWorkOrder, scheduling.go:294 cancelDispatch, ports.go:110 DispatchRequest. All 3 checklist items done as worded; no MOVED items; no other task's checklist edited; decisions append-only. Non-blocking range-citation/duplicate-read finding tracked in the followups task. No Go module touched; GitHub CI still queued at review time."
-  },
-  "pr_decision": {
-    "confirmed_at": "2027-01-01T23:39:43Z",
-    "verdict": "merge",
-    "notes": "Head a91281d6 (only task JSON differs from reviewed 4620e95e). Re-ran check-external-doc-citations.sh ok (254), --self-test ok, shellcheck clean (koalaman image, stdin; local binary absent), validate_tasks clean, branch contains origin/main. Opened ports.go:110 DispatchRequest, handler.go:381 patchWorkOrder, workforce.go:87 readWorkforceConfig, main.go:195 usecase.New: all match. Mutation ports.go:110->111 in wfm.md made checker fail (1 bad citation), reverted. 3 checklist items met as worded; decisions append-only with real timestamps, reviewed_at precedes confirmed_at."
+    "notes": "Re-review of head 68f5b5270 after the squash rebase. Script diff vs origin/main is additive only: main's #1142 guards (unparsed-shape, Identifier file:N-M range, --files mode) and all their self-tests are intact; vs pre-rebase a2bc18f8 all Name,file:N and wrapped self-tests are kept (only an unused b.go fixture line was dropped). --self-test ok, checker ok (249 citations), --files lists cited files, bash -n clean, shellcheck v0.12.0 -x clean. Mutations: wfm.md ports.go:143 -> 144 fails (symbol Technicians not on line), the same citation wrapped across a line break with the wrong line also fails, wrapped with the right line passes; reverted. Re-pointed citations opened and correct: credit.go:267 Scored, :288 NormalizeCurrency, pocv credit.go:112 OperatorReviewLogMessage, domain.go:320-338 Message, :349-360 NewMessage, :413-418 NewBillMessage, saga.go:32/33 decline constants, address.go:21 zipPattern, workforce.go:87 readWorkforceConfig, handler.go:381 patchWorkOrder, domain.go:67 ErrWorkforceUnavailable. Stale pr_decision cleared. No Go module touched. CI was still pending at review time; the geo-address failure awaiting #1301 is expected. Non-blocking findings tracked in the followups task."
   }
 }
