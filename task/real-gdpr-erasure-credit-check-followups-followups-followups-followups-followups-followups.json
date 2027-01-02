@@ -1,0 +1,14 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-credit-check-followups-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #1335 (task real-gdpr-erasure-credit-check-followups-followups-followups-followups-followups).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/customer-management",
+  "depends_on": ["real-gdpr-erasure-credit-check-followups-followups-followups-followups-followups"],
+  "checklist": [
+    {
+      "step": "services/customer-management health_test.go awaitProbe: the Eventually condition writes the captured code/body variables and the timeout path reads them, which can race if testify's condition goroutine outlives the poll on timeout; guard them with a mutex or atomic (or return the last observation through a channel) so a genuine failure report is race-clean under -race",
+      "done": false
+    }
+  ]
+}
