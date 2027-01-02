@@ -1,0 +1,33 @@
+{
+  "title": "Follow-ups from check-helm-charts-null-autoscaling-targets-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #1270 (task check-helm-charts-null-autoscaling-targets-followups-followups-followups).",
+  "status": "closed",
+  "area": "scripts/check-helm-charts.sh, releases/",
+  "depends_on": [
+    "check-helm-charts-null-autoscaling-targets-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "check-helm-charts.sh: the has_guard self-test case 'real guard after a trim-marker comment' has only one comment, so it passes even if the regex turns greedy (.* instead of .*?), which would swallow a real guard sitting between two comments. Change the case to put the real guard between two {{- /* */ -}} comments",
+      "done": true
+    }
+  ],
+  "git": {
+    "branch": "task/check-helm-charts-null-autoscaling-targets-followups-followups-followups-followups",
+    "pr_number": 1327,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1327",
+    "pushed_at": "2027-01-02T05:28:27Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T05:29:52Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1327",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Case name and expectation correct: has_guard must accept a real guard between two trim-marker comments (|| fail). Same coverage as before (comment then guard) plus a trailing comment. Greedy .* mutation fails the case; reverted. check-helm-charts.sh passes, shellcheck -x clean, no findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T05:31:14Z",
+    "verdict": "merge",
+    "notes": "Skimmed diff (script-only: has_guard self-test case). Ran scripts/check-helm-charts.sh (helm charts OK), shellcheck -x clean, board validator clean. Own mutations: dropped the s flag (multi-line comment case failed) and replaced the non-greedy strip with strip-to-end (between-two-comments case failed); both reverted."
+  }
+}
