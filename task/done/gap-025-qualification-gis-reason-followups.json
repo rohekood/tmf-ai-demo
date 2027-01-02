@@ -54,5 +54,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Coverage gate (qualification, bff) 100% and UI gate 100% run locally; golangci-lint clean on both modules, eslint clean, ci-changed-modules self-test passes. Mutations (shortened ConstraintInvalidAddress; OfferingCard uppercasing the text) turned the qualification and UI contract tests red; reverted. No geo-address code/doc edited; the moved item is verbatim and unticked in geo-address-docs-pending-first-release. Non-blocking finding tracked in gap-025-qualification-gis-reason-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T03:23:40Z",
+    "verdict": "merge",
+    "notes": "Re-ran coverage gate (qualification, bff) 100% with TESTCONTAINERS_HOST_OVERRIDE; golangci-lint clean on both modules; ci-changed-modules self-test passes; board validator clean. Mutated BFF (offers forwarding in awaitQualificationResult, and session body in GetQualificationSession) to rewrite the constraint text: both BFF contract tests failed; restored. No geo-address files edited; moved item verbatim and unticked in geo-address-docs-pending-first-release. Skimmed whole diff; non-blocking finding has follow-up task."
   }
 }
