@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from billing-dlq-test-isolation-flake-followups-followups review",
   "description": "Non-blocking findings from the review of PR #1231 (task billing-dlq-test-isolation-flake-followups-followups).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/billing-invoicing",
   "depends_on": [
@@ -10,15 +10,36 @@
   "checklist": [
     {
       "step": "startContainer's worst case is 2 attempts x 3 minutes per container, 12 minutes for Postgres plus RabbitMQ, which exceeds the 9m go test timeout used by the gates: a fully hung start is reported as a package timeout with a goroutine dump rather than the container error. Consider a shorter per-attempt timeout (e.g. 2m) or a deadline shared across both attempts so the container error is what fails the run",
-      "done": false
+      "done": true
     },
     {
       "step": "The task decision says container-backed tests could not run locally; the reviewer ran them on 2027-01-01 and they pass. No code change, but the decision record is stale: note in the next related task that the local run is now proven (decisions are append-only, so add a new decision rather than edit)",
-      "done": false
+      "done": true
     },
     {
       "step": "isNil in cmd/server/main_test.go uses reflect to detect a nil typed pointer; a second type parameter or a `func() (C, error)` that returns the terminate function would avoid reflection and the extra import",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T00:23:24Z",
+      "recorded_by": "task-worker",
+      "decision": "startContainer now takes a shared deadline: each attempt waits min(2m, time left), and the two containers share a 5m budget (containerStartBudget), so the worst case (5m) sits inside the 9m go test timeout and a hung start fails with the container error.",
+      "rationale": "Rejected only shortening the per-attempt timeout to 2m: 2 attempts x 2 containers is 8m, still nearly all of the 9m package timeout before any test runs. Tests pin the per-attempt cap, the remaining-time cap and the exhausted-budget error."
+    },
+    {
+      "timestamp": "2027-01-02T00:23:24Z",
+      "recorded_by": "task-worker",
+      "decision": "The earlier decision that container-backed tests could not run locally is superseded: with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal the full services/billing-invoicing suite (-race -p 1 -count=1, 9m) passed on 2027-01-02, including cmd/server (168s), and the reviewer saw the same on 2027-01-01.",
+      "rationale": "Decisions are append-only, so this is a new entry rather than an edit of the stale one."
+    },
+    {
+      "timestamp": "2027-01-02T00:23:24Z",
+      "recorded_by": "task-worker",
+      "decision": "isNil and the reflect import are removed: startContainer is generic over [T any, C interface{*T; Terminate}], so c != nil is a plain pointer comparison; callers pin T (startContainer[postgres.PostgresContainer]).",
+      "rationale": "Rejected a second func returning the terminator: it would change every call site's shape for no gain over the *T constraint."
     }
   ]
 }
