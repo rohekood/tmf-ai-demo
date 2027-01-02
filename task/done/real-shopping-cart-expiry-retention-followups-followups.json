@@ -1,0 +1,56 @@
+{
+  "title": "Follow-ups from real-shopping-cart-expiry-retention-followups review",
+  "description": "Non-blocking findings from the review of PR #1365 (https://github.com/rohekood/tmf-ai-demo/pull/1365), parent task real-shopping-cart-expiry-retention-followups.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/shopping-cart, docs",
+  "depends_on": [
+    "real-shopping-cart-expiry-retention-followups"
+  ],
+  "checklist": [
+    {
+      "step": "ARCHITECTURE.md 4.3a: record why the per-pass cap cannot starve pruning (hourly x 10000 = 240,000 carts a day against the expected cart-expiry volume); only the cap's purpose is recorded now, not the throughput reasoning",
+      "done": true
+    },
+    {
+      "step": "ARCHITECTURE.md 4.3a and the no-index decision claim 'several hundred thousand carts cost well under a second an hour', but only 100,000 rows were measured (a 500,000 row run failed): either measure a larger table or word the figure as a linear extrapolation, and note the failed run",
+      "done": true
+    },
+    {
+      "step": "MOVED to real-audit-log-retention-shopping-cart-recheck: When real-audit-log-retention implements the audit delete, check that TestPruneCarts_TheAuditRowsOfAPrunedCartAreRedactedByALaterErasure (shopping-cart) still proves erasure redaction of a pruned cart's audit rows, and reference it from that task as a decision (its checklist item asked for the test there; this PR met it in shopping-cart without editing that task)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T08:44:57Z",
+      "recorded_by": "task-worker",
+      "decision": "Reworded the 'several hundred thousand carts' claim as a linear extrapolation from the 100,000-cart measurement and noted the failed 500,000 run, without re-measuring. Item 3 (audit-retention test reference) is a note for the future task real-audit-log-retention: recorded in ARCHITECTURE.md 4.3a only, its checklist left unticked, and that task's file not edited.",
+      "rationale": "Host load is very high and a 500,000-row run already failed, so a new measurement would not be reliable; rewording is honest. Editing another task's file is forbidden, and item 3 can only be met when that task implements the delete."
+    },
+    {
+      "timestamp": "2027-01-02T11:29:09Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3 moved to new task real-audit-log-retention-shopping-cart-recheck (depends_on real-audit-log-retention), which holds the original text verbatim; item 3 is ticked and this task closes.",
+      "rationale": "Owner rule 2027-01-02 (docs/TASK_BOARD_CONVENTIONS.md step 4): a MOVED item is ticked once a receiving task exists and holds it verbatim. Rejected editing real-audit-log-retention's checklist (another task's file) and leaving this task open until then."
+    }
+  ],
+  "git": {
+    "branch": "task/real-shopping-cart-expiry-retention-followups-followups",
+    "pr_number": 1377,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1377",
+    "pushed_at": "2027-01-02T08:45:11Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T08:46:02Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1377",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs-only. Items 1 and 2 verified against code (defaultPruneMax=10000, defaultPruneInterval=1h, 240k/day arithmetic, 105ms/100k measurement extrapolation, failed 500k run noted). Item 3 is triggered by the future real-audit-log-retention delete, so it stays unticked and the task stays inprogress; the reminder is recorded in ARCHITECTURE.md 4.3a and the named test exists."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T11:43:31Z",
+    "verdict": "merge",
+    "notes": "Rebased onto origin/main (was 14 behind); diff is docs/ARCHITECTURE.md plus board files only; new task real-audit-log-retention-shopping-cart-recheck is well formed (open, in task/, depends_on resolves, single unticked item holding the original item 3 text verbatim, no foreign checklist edited); validate_tasks.py clean; MOVED item ticked per owner 2027-01-02 rule."
+  }
+}
