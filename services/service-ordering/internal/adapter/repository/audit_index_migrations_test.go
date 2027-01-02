@@ -92,11 +92,18 @@ func TestTheAuditLookupMigrationsKeepTheEraseResult(t *testing.T) {
 	assert.EqualValues(t, 1, f.count(t, `SELECT count(*) FROM pg_proc WHERE proname = 'redact_subject' AND prosrc LIKE '%original_data ->> ''customer_id''%'`),
 		"the function reads through the indexed expressions")
 	require.NotZero(t, residue(subject))
+	const redacted = `(original_data ->> 'redacted' = 'true' OR new_data ->> 'redacted' = 'true')`
+	const withQuery = `SELECT count(*) FROM audit.logged_actions WHERE query IS NOT NULL AND `
+	require.NotZero(t, f.count(t, withQuery+`(new_data ->> 'customer_id' = ? OR original_data ->> 'customer_id' = ?)`, subject, subject),
+		"the subject's audit rows carry the statement text before the erase")
 
 	indexed, err := f.erase(t, subject)
 	require.NoError(t, err)
 
 	assert.Zero(t, residue(subject))
+	assert.NotZero(t, f.count(t, `SELECT count(*) FROM audit.logged_actions WHERE `+redacted), "the erase redacted audit rows")
+	assert.Zero(t, f.count(t, withQuery+redacted), "the indexed function nulls the statement text of every row it redacts")
+	assert.NotZero(t, f.count(t, withQuery+`new_data ->> 'customer_id' = ?`, bystander), "another customer's statement text is left alone")
 	assert.Equal(t, scanned, indexed, "the indexed function redacts as many rows as the scanning one did, and erases the same")
 	assert.NotZero(t, residue(bystander), "another customer's audit rows are left alone")
 
