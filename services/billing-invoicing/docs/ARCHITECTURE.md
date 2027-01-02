@@ -98,7 +98,15 @@ resource). The body is strict: an unknown field is a 400.
   walks Account Payment's accounts (a new dependency for a cycle nobody asked for yet).
 * **Which charges.** Unbilled charges rated **before the end of the period** go on the bill. A
   charge rated later waits for the bill of a later period; a late charge of an already billed period
-  is therefore billed with the next period's run.
+  is therefore billed with the next period's run. **The wait is explicit (decision, `gap-025-invoicing-followups`).** A charge rated
+  in an already billed period `P` (for example on 3 January for December) is not billed by a run for `P` (the period's bills are not
+  touched again: the re-run answers `alreadyBilled`, 200, and ignores it) and not by a run for the next period `P+1` until `P+1` has
+  begun (`ParsePeriod` refuses a period that has not begun: 400), and then the charge is on the bill of `P+1` (its `billingPeriod` is the
+  month the bill covers, the charge keeps its own `ratedAt`). So the customer waits for the next period's bill, at most one period
+  and a bit. Decided against a supplementary bill: TMF678 has a `CustomerBill` per billing cycle of an account and puts every
+  `AppliedCustomerBillingRate` on the bill of the cycle it is applied in (`isBilled`, `bill`), with no supplementary or correcting
+  bill; a second bill for the same (account, period, currency) is also what `bills_account_period_currency_key` forbids, and it would
+  need a migration. Nothing is lost silently: the charge stays unbilled in Rating and appears in the next run.
 * **Idempotent per (billing account, period).** One transaction: take a per-account advisory lock
   (`pg_advisory_xact_lock`), then look for bills of the period. If there are any, the run returns
   them (`state: alreadyBilled`, 200) and bills **nothing**. Otherwise it bills the charges not in the
@@ -117,11 +125,21 @@ resource). The body is strict: an unknown field is a 400.
   no charges gets a bill of its own (the last bill of a customer who ended everything, with a negative balance). A run that finds only
   credits therefore makes a bill (`created`), where one that finds nothing makes none. Like a charge, a credit is on exactly one bill
   and the period's bills, once made, are not touched again: a credit issued after the period's bill waits for the next period's run.
+* **State of a fully prepaid bill (decision, `gap-025-invoicing-followups`).** A bill whose every line is recurring and was paid at checkout
+  has `amountDue` 0 and is `settled` from the start, not `new`: TMF678 `CustomerBill.state` says what happened to the bill's payment
+  (`new`, `partiallyPaid`, `settled`), and `remainingAmount` 0 with the payment recorded (`payment[]`, `paidAtCheckoutAmount`) is a
+  settled bill; waiting for a payment allocation would leave a bill that owes nothing looking unpaid. The payment allocation
+  (`gap-025-invoicing-payment-allocation`) already sets this state when the bill is made (section 4a), so no schema change is needed.
+  `TestSelect_FullyPrepaidBillIsSettledWithNothingDue` pins it.
 * **State.** A bill's TMF678 `CustomerBill.state` is `new`, `partiallyPaid` or `settled` by what was paid on it, and
   `amountDue` = `remainingAmount` = the gross less what checkout paid, less what later payments paid, less the credit carried in
   (section 4a). The run reads Account Payment and allocates the later payments of the account before it bills.
 
 ## 4. VAT and the one-time fee (owner decisions)
+* **Bill tax is the sum of the per-line tax (pinned).** Rating rounds each line's VAT; the bill's `taxIncludedAmount` - `taxExcludedAmount`,
+  its `taxItem[]` (per rate) and the lines' `appliedTax` all add up to the same cents, and the bill never applies the rate to the summed net.
+  That can differ from `rate x summed net` by a cent (two lines of 0.05 at 10% are 0.02 of tax, the rate on 0.10 is 0.01).
+  `TestSelect_BillTaxIsTheSumOfTheLineTaxNotTheRateOnTheSummedNet` pins both directions.
 * **VAT is Rating's per-charge rate**, which Pricing took from the offering's catalog tax category.
   The service multiplies and rounds nothing: a line is a charge's net, tax and gross as Rating
   computed them (cents; the amounts must satisfy gross = net + tax, else the charge is held as
@@ -465,6 +483,11 @@ run, `gap-025-invoicing-periodic-run`, would use client-credentials tokens).
 | `GET .../customerBill/{id}` | one bill; 404 otherwise |
 | `GET .../creditNote?billingAccount.id=` (+ `offset`, `limit` 1-500, `X-Total-Count`) | the account's credit notes (section 9; not TMF678, which has none), newest first; 400 without an account id |
 | `GET .../creditNote/{id}` | one credit note; 404 otherwise |
+
+**Extensions to TMF678.** `paidAtCheckoutAmount` (on `CustomerBill` and on each `AppliedCustomerBillingRate`: what the order's checkout
+payment already paid, section 4a) is not a TMF678 field. So are `carriedCreditAmount`, `creditBalance`, `carriedFrom[]`, `carriedTo`, `paidAmount`,
+`collection` and `dunning`, and the `credit` line type. They are plain additional properties: the payload has no `@schemaLocation`, and a client that does
+not know them ignores them; the standard fields (`amountDue`, `remainingAmount`, `state`, `payment[]`) are always complete without them.
 
 A `CustomerBill` has `id`, `href`, `billDate`, `category` `normal`, `state`, `billingPeriod`,
 `amountDue`, `remainingAmount`, `taxExcludedAmount`, `taxIncludedAmount`, `paidAtCheckoutAmount`, `taxItem[]`,

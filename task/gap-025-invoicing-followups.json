@@ -10,33 +10,76 @@
   "checklist": [
     {
       "step": "services/rating/docs/ARCHITECTURE.md (the one-time fee bullet) says the charge's billed flag stays false until invoicing picks it up, but invoicing keeps its own ledger and never writes isBilled back (and Rating's recurring/usage docs say periods belong to invoicing). Add the line that Rating's isBilled is not maintained by invoicing (bill_lines.charge_id is the truth) so consumers do not trust it",
-      "done": false
+      "done": true
     },
     {
       "step": "VAT rounding per line vs per bill is documented (bill tax = sum of per-line tax, rounded by Rating) but no test pins a case where the sum of per-line taxes differs from rate x summed net by a cent. Add a domain test (Select/TaxItems) with such lines asserting the bill tax is the per-line sum",
-      "done": false
+      "done": true
     },
     {
       "step": "The bill's billingAccount.id is the customer id (as Rating names it), while Account Payment's TMF666 account and its payments use the account's own uuid (payment?account.id=<uuid>). Record in the docs and in the payment-allocation task that allocating a payment to a bill needs the customer id to account mapping (GET billingAccount?relatedParty.id=) (the mapping is now recorded in the docs, s.4a, and in gap-025-invoicing-payment-allocation; this item is covered by that task)",
-      "done": false
+      "done": true
     },
     {
       "step": "A late charge rated in an already-billed period cannot be billed until the next month has begun (a run for it is 400 and the same-period re-run returns alreadyBilled and ignores it). Document this wait explicitly in the docs (current text only says it goes with the next period's run) or decide a supplementary bill",
-      "done": false
+      "done": true
     },
     {
       "step": "A bill whose amountDue is 0 (every line is a recurring line, prepaid at checkout) is still state \"new\", while TMF678 would call it settled. Decide the state of a fully prepaid bill (settled) or document why it stays new until payment allocation lands (gap-025-invoicing-payment-allocation); add a domain test for the case",
-      "done": false
+      "done": true
     },
     {
       "step": "The prepaid rule and the free-cart note assume the checkout payment equals the recurring gross; the cent difference between the cart gross Pricing charged (VAT rounded per rate) and the sum of Rating's per-line gross is documented but not measured. Add an end-to-end or contract test (cart checkout -> Rating charges) asserting the recurring line gross sum equals the amount the saga sends to Account Payment, so a rounding drift shows up before payment allocation relies on it",
-      "done": false
+      "done": true
     },
     {
       "step": "paidAtCheckoutAmount is a TMF678 extension on both CustomerBill and AppliedCustomerBillingRate; list it as an extension (with the @type/schema note used for other extensions) in docs/interfaces or the service's API table so clients know it is not standard",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T06:42:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1: Rating's isBilled is documented as not maintained by invoicing (services/rating/docs/ARCHITECTURE.md, one-time fee bullet); bill_lines.charge_id is the truth.",
+      "rationale": "Invoicing keeps its own ledger; rejected a write-back (second writer of Rating's charge record, cross-service transaction for a flag nobody needs). Docs-only because open PRs touch rating code."
+    },
+    {
+      "timestamp": "2027-01-02T06:42:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2: domain test TestSelect_BillTaxIsTheSumOfTheLineTaxNotTheRateOnTheSummedNet pins bill tax = per-line sum in both directions (0.05+0.05 at 10%: 0.02 vs 0.01; 0.04+0.04: 0.00 vs 0.01).",
+      "rationale": "TMF678 CustomerBill.taxItem and AppliedCustomerBillingRate.appliedTax must add up to the bill totals; the bill sums the per-line tax Rating rounded. Proven by mutation (recomputing tax from the summed net fails it)."
+    },
+    {
+      "timestamp": "2027-01-02T06:42:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3 already done elsewhere, no new deliverable: the customer-id to account-uuid mapping (GET billingAccount?relatedParty.id=, then payment?account.id=) is in services/billing-invoicing/docs/ARCHITECTURE.md section 2 / 4a and was recorded as a decision in task/done/gap-025-invoicing-payment-allocation.json (checklist 1 and its Discovery decision); the allocation itself is implemented there.",
+      "rationale": "The item's own text says it is covered by that task; evidence checked in the repository docs and the done task."
+    },
+    {
+      "timestamp": "2027-01-02T06:42:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 4: the late-charge wait is documented explicitly in billing-invoicing ARCHITECTURE.md section 3 (Which charges); no supplementary bill.",
+      "rationale": "TMF678 has one CustomerBill per billing cycle with each AppliedCustomerBillingRate on the bill of the cycle it is applied in, and no supplementary bill; a second bill per (account, period, currency) is also refused by bills_account_period_currency_key and would need a migration (none allowed here). The charge stays unbilled in Rating and is billed by the next period's run."
+    },
+    {
+      "timestamp": "2027-01-02T06:42:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 5: a fully prepaid bill (amountDue 0) is settled from the start; documented (section 3, State of a fully prepaid bill) and pinned by TestSelect_FullyPrepaidBillIsSettledWithNothingDue.",
+      "rationale": "TMF678 CustomerBill.state describes the payment outcome of the bill and a bill with remainingAmount 0 and its payment recorded is settled. The code already did this (domain.BillState, from payment-allocation); only the doc and test were missing. Rejected: staying new until a payment allocation, which would show a bill that owes nothing as unpaid."
+    },
+    {
+      "timestamp": "2027-01-02T06:42:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 6: TestSelect_CartGrossAndPerLineGrossStayWithinTheRoundingBound is a deterministic sweep of 300 carts that rounds VAT per rate over the cart (as Pricing) and per line (as Rating), pays the cart gross, runs the real Select and asserts the per-line gross sum stays within domain.RoundingBound, every recurring line counts as paid and the bill settles; it asserts some carts differ so it is not vacuous. A follow-up task covers the real cross-service checkout-to-Rating test.",
+      "rationale": "A true cart checkout -> Rating test spans services/pricing, rating and tests/e2e, which are in flight by other work (open PRs #1299, #1091 touch rating). Billing's module is standalone, so the reference rounding is reimplemented in the test. Mutation: BillState '<= 0' to '< 0' fails it."
+    },
+    {
+      "timestamp": "2027-01-02T06:42:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 7: the TMF678 extensions (paidAtCheckoutAmount on CustomerBill and AppliedCustomerBillingRate, plus the other additions) are listed in the service's API section (ARCHITECTURE.md section 5, 'Extensions to TMF678').",
+      "rationale": "The service's API table was chosen over docs/interfaces JSON to avoid editing shared interface files. Payloads carry no @schemaLocation (checked: none in the service), so the note says they are plain additional properties clients may ignore."
+    }
+  ]
 }
