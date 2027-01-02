@@ -102,6 +102,9 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		log.Fatalf("failed to get rabbitmq URL: %v", err)
 	}
+	if err = awaitBroker(rabbitURL, brokerReadyTimeout); err != nil {
+		log.Fatalf("rabbitmq container started but the broker is not ready: %v", err)
+	}
 	sharedRabbitURL = rabbitURL
 
 	sharedConn, err = dialBroker(rabbitURL)

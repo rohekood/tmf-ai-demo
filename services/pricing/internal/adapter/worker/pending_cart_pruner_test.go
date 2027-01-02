@@ -44,15 +44,18 @@ func (*pruneRepo) RemoveUsagePrices(context.Context, string, time.Time) error { 
 func (*pruneRepo) GetUsagePrice(context.Context, string, string) (domain.UsagePrice, bool, error) {
 	return domain.UsagePrice{}, false, nil
 }
-func (*pruneRepo) UpsertCustomerTier(context.Context, string, string, time.Time) error { return nil }
+func (*pruneRepo) UpsertCustomerTier(context.Context, string, string, string, time.Time) error {
+	return nil
+}
 func (*pruneRepo) GetCustomerTier(context.Context, string) (string, bool, error) {
 	return "", false, nil
 }
-func (*pruneRepo) UpsertCampaign(context.Context, domain.Campaign) error     { return nil }
-func (*pruneRepo) RemoveCampaign(context.Context, string, time.Time) error   { return nil }
-func (*pruneRepo) GetCampaigns(context.Context) ([]domain.Campaign, error)   { return nil, nil }
-func (*pruneRepo) SavePendingCart(context.Context, domain.CartSession) error { return nil }
-func (*pruneRepo) DeletePendingCart(context.Context, string, int) error      { return nil }
+func (*pruneRepo) UpsertCampaign(context.Context, domain.Campaign) error      { return nil }
+func (*pruneRepo) RemoveCampaign(context.Context, string, time.Time) error    { return nil }
+func (*pruneRepo) GetCustomerCountry(context.Context, string) (string, error) { return "", nil }
+func (*pruneRepo) GetCampaigns(context.Context) ([]domain.Campaign, error)    { return nil, nil }
+func (*pruneRepo) SavePendingCart(context.Context, domain.CartSession) error  { return nil }
+func (*pruneRepo) DeletePendingCart(context.Context, string, int) error       { return nil }
 func (*pruneRepo) PendingCartsOfCustomer(context.Context, string) ([]domain.CartSession, error) {
 	return nil, nil
 }

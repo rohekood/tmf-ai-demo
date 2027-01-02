@@ -1,0 +1,51 @@
+/* "Recommended for you": the offers the recommendation service chose for the customer. */
+.recommendations {
+  margin-top: 2rem;
+}
+
+.recommendations__title {
+  font-size: 1.25rem;
+  font-weight: 600;
+  margin-bottom: 1rem;
+}
+
+.recommendations__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: 1rem;
+}
+
+.recommendations__item {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 1.25rem;
+}
+
+.recommendations__type {
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.recommendations__name {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  margin-top: 0.25rem;
+}
+
+.recommendations__price {
+  font-size: 1.25rem;
+  font-weight: 700;
+  margin-top: 0.5rem;
+}
+
+.recommendations__reason {
+  margin-top: 0.5rem;
+  color: var(--text-muted);
+}

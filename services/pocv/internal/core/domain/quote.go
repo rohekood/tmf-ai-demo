@@ -26,6 +26,22 @@ type QuoteItem struct {
 	TaxRate *float64 `json:"taxRate"`
 	// OneTime is the item's one-time fee (an install fee), absent without one.
 	OneTime *QuoteOneTime `json:"oneTime,omitempty"`
+	// PriceAlterations are the priceAlteration entries of the recurring price (the tier discount and
+	// campaigns, negative duty-free amounts per unit), passed on as the quote carries them.
+	PriceAlterations []QuotePriceAlteration `json:"priceAlteration,omitempty"`
+}
+
+// QuotePriceAlteration is a TMF622/TMF663 priceAlteration of the recurring price of one unit
+// (docs/interfaces/shopping-cart.json); it is emitted as is, in the same JSON shape.
+type QuotePriceAlteration struct {
+	Name      string `json:"name"`
+	PriceType string `json:"priceType"`
+	Price     struct {
+		DutyFreeAmount struct {
+			Unit  string  `json:"unit"`
+			Value float64 `json:"value"`
+		} `json:"dutyFreeAmount"`
+	} `json:"price"`
 }
 
 // QuoteOneTime is the one-time fee of a quote item: the net fee of one unit, the VAT rate, and
@@ -79,6 +95,9 @@ func (q AcceptedQuote) CartSnapshot() map[string]any {
 		recurring := map[string]any{"priceType": "recurring", "unitPrice": it.UnitAmount, "currency": currency}
 		if it.TaxRate != nil {
 			recurring["taxRate"] = *it.TaxRate
+		}
+		if len(it.PriceAlterations) > 0 {
+			recurring["priceAlteration"] = it.PriceAlterations
 		}
 		itemPrice := []any{recurring}
 		if it.OneTime != nil {

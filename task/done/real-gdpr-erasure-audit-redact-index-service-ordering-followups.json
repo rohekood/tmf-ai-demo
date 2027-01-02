@@ -1,0 +1,42 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-audit-redact-index-service-ordering review",
+  "description": "Non-blocking finding from the final check of PR #1333 (parent task real-gdpr-erasure-audit-redact-index-service-ordering). Removing the `query = NULL` line from migration 000017's indexed audit.redact_subject function in services/service-ordering fails only the kit-equality rendering pin (TestTheAuditLookupMigrationsAreTheKitsRendering); no behavioural test checks that an erased customer's audit rows have their query text nulled. Erasure must remove personal data held in the audit query text, so that guarantee should be proven by behaviour, not only by the rendered SQL matching the kit.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/service-ordering",
+  "depends_on": [
+    "real-gdpr-erasure-audit-redact-index-service-ordering"
+  ],
+  "checklist": [
+    {
+      "step": "Extend TestTheAuditLookupMigrationsKeepTheEraseResult (services/service-ordering/internal/adapter/repository/audit_index_migrations_test.go), or the erase test, to assert that the erased customer's audit rows have query IS NULL after erase, so that removing `query = NULL` from migration 000017's indexed audit.redact_subject function fails a behavioural test, not only the kit-equality rendering pin",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T07:12:36Z",
+      "recorded_by": "task-worker",
+      "decision": "Asserted the behaviour in TestTheAuditLookupMigrationsKeepTheEraseResult: before the erase the subject's audit rows have query IS NOT NULL; after the indexed erase no redacted row has a query, at least one row is redacted, and the bystander's rows keep theirs. Mutation check: replacing `query = NULL` with `query = query` in migration 000017 (equivalent to dropping it) made the test fail with 'the indexed function nulls the statement text of every row it redacts' (Should be zero, but was 5); the file was then restored.",
+      "rationale": "Rejected relying on the existing residue() helper: it only looks for the customer id inside query text, so it passes whenever the statement text does not happen to contain the id. Rejected a separate test: the migration-replay test already runs the indexed function on the same data."
+    }
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-audit-redact-index-service-ordering-followups",
+    "pr_number": 1350,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1350",
+    "pushed_at": "2027-01-02T07:12:55Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T07:21:08Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1350",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Test-only. Coverage gate services/service-ordering 100%; package tests -race -p 1 -count=1 all ok; golangci-lint 0 issues, gofmt/vet clean; board validator clean. Mutation (query = query in migration 000017) fails TestTheAuditLookupMigrationsKeepTheEraseResult ('Should be zero, but was 5') plus the kit-rendering pin; reverted. No visible surface, so no smoke run. No non-blocking findings. PR CI jobs were still pending at review time; local runs cover the same gates."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T07:22:38Z",
+    "verdict": "merge",
+    "notes": "Rebased onto origin/main. Read the diff (test-only). Repository package tests pass with -race -p 1 -count=1. Mutation query = NULL -> query = query in 000017 makes the new assertion fail (5 rows), reverted. golangci-lint 0 issues. Board validator clean."
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "title": "Follow-ups from gap-003-shellcheck-scripts-followup review",
+  "description": "Non-blocking findings from the review of gap-003-shellcheck-scripts-followup (PR https://github.com/rohekood/tmf-ai-demo/pull/399).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": ".devcontainer/, .claude/harness.json, scripts/README.md",
+  "skill": null,
+  "depends_on": [
+    "gap-003-shellcheck-scripts-followup"
+  ],
+  "checklist": [
+    {
+      "step": "MOVED to gap-003-devcontainer-shellcheck-install: Install shellcheck (>= 0.10.0, pinned static binary or apt if new enough) in the devcontainer (/workspaces/tmf-solution/.devcontainer, e.g. post-create.sh) so the new blocking shellcheck check runs for every agent instead of reporting 'not run'. Not deliverable from a tmf-ai-demo PR: /workspaces/tmf-solution/.devcontainer is not inside any git repository, so the edit cannot be reviewed or versioned here",
+      "done": true
+    },
+    {
+      "step": "Mention shellcheck in the 'setup' tool list of .claude/harness.json (human merge path) once the devcontainer installs it",
+      "done": true
+    },
+    {
+      "step": "Optionally make scripts/README.md's apt install line version-aware, since distro packages may be older than 0.10.0",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T22:41:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 handed off as MOVED to gap-003-devcontainer-shellcheck-install (unticked there). I did add a pinned shellcheck v0.10.0 static-binary install step to /workspaces/tmf-solution/.devcontainer/post-create.sh on disk (bash -n and shellcheck clean), but that folder is untracked and outside every repo, so it is not part of this PR and was not run. Items 2 and 3 are delivered: harness.json setup names shellcheck 0.10+, scripts/README.md apt line is version-aware.",
+      "rationale": "Rejected ticking item 1 because nothing reviewable ships in this PR. Rejected running the installer: host is overloaded and the task forbids containers."
+    },
+    {
+      "timestamp": "2027-01-02T00:30:01Z",
+      "recorded_by": "task-worker",
+      "decision": "On rebase, kept main's versions of .claude/harness.json (setup names shellcheck v0.12.0) and scripts/README.md (version-aware apt hint) and dropped this PR's equivalent edits to them.",
+      "rationale": "Main already delivers items 2 and 3 with a newer pinned version (0.12.0, matching CI); taking the PR's 0.10+ wording and the mention of post-create.sh would regress main. Rejected merging both wordings: they would duplicate the same hint."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-003-shellcheck-scripts-followup-followups",
+    "pr_number": 1243,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1243",
+    "pushed_at": "2027-01-01T22:41:24Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T00:31:01Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1243",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only diff after rebase. Items 2 and 3 are delivered by main (harness.json setup names shellcheck v0.12.0; scripts/README.md apt hint is version-aware), the worker's equivalent edits were dropped and a decision recorded. Item 1 is a correct MOVED hand-off to gap-003-devcontainer-shellcheck-install (original text verbatim, unticked there, decision recorded), ticked per board practice. Non-blocking README nit tracked in gap-003-shellcheck-scripts-followup-followups-followups. Board validator clean. CI on cc0b3ed0 had only CodeQL/Detect-changes pending at review time; diff has no code."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T00:31:46Z",
+    "verdict": "merge",
+    "notes": "Re-ran board validator (clean, 1277 files); git diff origin/main touches only task/ files. Items 2 and 3 verified on main: harness.json setup names shellcheck v0.12.0, scripts/README.md apt hint is version-aware. Item 1 text equals the original verbatim from main's task file plus one appended explanatory sentence, prefixed MOVED to gap-003-devcontainer-shellcheck-install; target carries the original verbatim, unticked. Decisions are new (main had none), follow-up task well-formed and validator-clean. No code in diff, so no coverage or smoke run applies."
+  }
+}

@@ -155,7 +155,8 @@ and fills an empty replica; it cannot overwrite a newer row.
 ## 7. Cart and order visibility (TMF `priceAlteration`)
 
 Owner: the cart and order should show the campaign effect as a TMF `priceAlteration`. Checked
-2026-12-31: **they do not.** Pricing's `cmd.cart.price.update` carries
+2026-12-31: **they did not; built by `cart-order-price-alteration`** (see the end of this section).
+Pricing's `cmd.cart.price.update` carries
 `itemPrices[].discounts [{name, amount}]` (tier discount and campaigns, named), but the cart,
 quote and order contracts (`docs/interfaces/shopping-cart.json`, `quote.json`,
 `order-management.json`) have no `priceAlteration`; only the catalog's `productOfferingPrice`
@@ -163,6 +164,19 @@ carries one (TMF620). Tracked as `cart-order-price-alteration` (cart/quote/order
 `discounts[]` entry to a TMF622/TMF663 `priceAlteration` with `name`, `priceType`,
 `price.dutyFreeAmount` (negative) and `applicationDuration`; the campaign is recognisable by its name,
 which is the promotion's name; no extra field in the Pricing contract).
+
+As built: the cart maps each `discounts[]` entry to one `priceAlteration` on the **recurring**
+`itemPrice` entry of its item (TMF663 cartItem / TMF622 orderItemPrice): `name` as Pricing sent it,
+`priceType: recurring`, `price.dutyFreeAmount {unit: the item's currency, value: Pricing's amount}`,
+negative, per unit, net, copied without rounding again (Pricing rounds to the cent). `unitPrice` stays
+the price after the alterations (TMF: `price` is what the customer pays, the alterations explain it).
+`applicationDuration` is omitted: Pricing states no duration and TMF622 makes it optional, so the
+alteration lasts as long as the price. A repricing replaces the list, so an ended campaign
+disappears. The cart stores the list on `cart_items.price_alterations` (jsonb, migration 000011),
+the quote carries it in its items (`items[].priceAlteration`, no migration: the items are JSON) and
+shows it as TMF648 `quoteItemPrice[].priceAlteration` on the `unitPrice` entry, POCV puts it back on
+the recurring entry of the order's cart snapshot, and Order Management stores and returns it as
+received (`productOrderItem[].itemPrice[].priceAlteration`).
 
 ## 8. Out of scope (documented, not built)
 

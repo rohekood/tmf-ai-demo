@@ -24,13 +24,19 @@ import (
 func startPostgres(t *testing.T) *gorm.DB {
 	t.Helper()
 	ctx := context.Background()
-	pg, err := tcpostgres.Run(ctx, "postgres:15",
-		tcpostgres.WithDatabase("testdb"),
-		tcpostgres.WithUsername("postgres"),
-		tcpostgres.WithPassword("postgres"),
-		testcontainers.WithWaitStrategy(wait.ForLog("database system is ready to accept connections").
-			WithOccurrence(2).WithStartupTimeout(30*time.Second)),
-	)
+	var pg *tcpostgres.PostgresContainer
+	// The first start in a package can hit the previous package's reaper still being removed.
+	err := retryReaperRace(startAttempts, func() error {
+		var runErr error
+		pg, runErr = tcpostgres.Run(ctx, "postgres:15",
+			tcpostgres.WithDatabase("testdb"),
+			tcpostgres.WithUsername("postgres"),
+			tcpostgres.WithPassword("postgres"),
+			testcontainers.WithWaitStrategy(wait.ForLog("database system is ready to accept connections").
+				WithOccurrence(2).WithStartupTimeout(30*time.Second)),
+		)
+		return runErr
+	})
 	if err != nil {
 		t.Fatalf("cannot start postgres: %v", err)
 	}

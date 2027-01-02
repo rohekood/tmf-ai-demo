@@ -2,6 +2,8 @@ package postgres
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -84,6 +86,97 @@ func TestErasureMigration000018IsTheKitsTemplateWithTheOptIn(t *testing.T) {
 	down, err := migrationSQL("000018_audit_redact_pseudonymise_actor.down.sql")
 	require.NoError(t, err)
 	assert.Equal(t, previous, down, "down restores the previous body")
+}
+
+// 000019 to 000023 are the kit's lookup indexes, one single-statement file each, and 000024 re-renders
+// audit.redact_subject with IndexedLookup. Files equal the kit's rendering; a drift fails here.
+func TestErasureIndexMigrationsAreTheKitsRenderedTemplates(t *testing.T) {
+	cfg := auditRedactConfig()
+	cfg.PseudonymiseActor = true
+	ms, err := erasure.AuditRedactIndexMigrations(cfg)
+	require.NoError(t, err)
+	require.Len(t, ms, 5)
+	for i, m := range ms {
+		base := fmt.Sprintf("%06d_%s", 19+i, m.Name)
+		up, err := migrationSQL(base + ".up.sql")
+		require.NoError(t, err)
+		assert.Equal(t, m.Up, up, base)
+		down, err := migrationSQL(base + ".down.sql")
+		require.NoError(t, err)
+		assert.Equal(t, m.Down, down, base)
+		assert.NotContains(t, up, "lock_timeout", "a CONCURRENTLY file holds the one statement")
+	}
+	cfg.IndexedLookup = true
+	up, _, err := erasure.AuditRedactMigration(cfg)
+	require.NoError(t, err)
+	got, err := migrationSQL("000024_audit_redact_indexed_lookup.up.sql")
+	require.NoError(t, err)
+	assert.Equal(t, up, got)
+	previous, err := migrationSQL("000018_audit_redact_pseudonymise_actor.up.sql")
+	require.NoError(t, err)
+	down, err := migrationSQL("000024_audit_redact_indexed_lookup.down.sql")
+	require.NoError(t, err)
+	assert.Equal(t, previous, down, "down restores the previous body")
+}
+
+// redactedAudit runs audit.redact_subject in a transaction it rolls back and returns what it did: the
+// row count and every audit row after it, so two runs can be compared.
+func redactedAudit(t *testing.T, db *gorm.DB, subject string) (int64, string) {
+	t.Helper()
+	var rows int64
+	var snapshot string
+	rollback := errors.New("rollback")
+	err := db.Transaction(func(tx *gorm.DB) error {
+		require.NoError(t, tx.Raw(`SELECT audit.redact_subject(?, 'erased-t')`, subject).Scan(&rows).Error)
+		require.NoError(t, tx.Raw(`SELECT COALESCE(jsonb_agg(r ORDER BY r::text), '[]')::text FROM (SELECT to_jsonb(a) - 'action_tstamp_clk' - 'transaction_id' AS r FROM audit.logged_actions a WHERE a.table_name <> 'schema_migrations') t`).Scan(&snapshot).Error)
+		return rollback
+	})
+	require.ErrorIs(t, err, rollback)
+	return rows, snapshot
+}
+
+func TestErasureIndexMigrations_SameRedactionOnExistingAuditRows(t *testing.T) {
+	mig, db := migrateOnFreshDatabase(t)
+	require.NoError(t, mig.Migrate(18))
+	for _, id := range []string{"c-1", "c-2"} {
+		require.NoError(t, db.Exec(`INSERT INTO customers (id, name, status, party_id) VALUES (?, 'Name '||?, 'ACTIVE', 'p-'||?)`, id, id, id).Error)
+		require.NoError(t, db.Exec(`INSERT INTO customer_accounts (id, customer_id, name, account_status) VALUES ('a-'||?, ?, 'acct', 'OPEN')`, id, id).Error)
+		require.NoError(t, db.Exec(`UPDATE customers SET status = 'SUSPENDED' WHERE id = ?`, id).Error)
+	}
+	require.NoError(t, db.Exec(`UPDATE audit.logged_actions SET user_name = 'c-1' WHERE table_name = 'customers' AND new_data ->> 'id' = 'c-2' AND action = 'I'`).Error)
+	var audited int
+	require.NoError(t, db.Raw(`SELECT count(*) FROM audit.logged_actions`).Scan(&audited).Error)
+	require.Greater(t, audited, 4, "the fixture has audit rows")
+
+	wantRows, wantSnapshot := redactedAudit(t, db, "c-1")
+	require.Positive(t, wantRows)
+
+	for range 5 {
+		require.NoError(t, mig.Steps(1)) // 19 to 23: the indexes, built while the rows are there
+	}
+	for _, name := range []string{"audit_redact_original_customer_id", "audit_redact_new_customer_id", "audit_redact_original_id", "audit_redact_new_id", "audit_redact_user_name"} {
+		assert.True(t, exists(t, db, `SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname = '`+name+`' AND i.indisvalid AND i.indisready`), name)
+	}
+	gotRows, gotSnapshot := redactedAudit(t, db, "c-1")
+	assert.Equal(t, wantRows, gotRows, "the indexes alone change nothing")
+	assert.Equal(t, wantSnapshot, gotSnapshot)
+
+	require.NoError(t, mig.Steps(1)) // 24
+	assert.True(t, exists(t, db, `SELECT 1 FROM pg_proc WHERE proname = 'redact_subject' AND prosrc LIKE '%a.new_data ->> ''customer_id'' = p_subject%'`), "the function looks rows up by expression")
+	gotRows, gotSnapshot = redactedAudit(t, db, "c-1")
+	assert.Equal(t, wantRows, gotRows, "an indexed erase redacts the same rows")
+	assert.Equal(t, wantSnapshot, gotSnapshot)
+
+	// Rolling back past the function needs nothing; past the indexes drops them.
+	require.NoError(t, mig.Steps(-1))
+	gotRows, gotSnapshot = redactedAudit(t, db, "c-1")
+	assert.Equal(t, wantRows, gotRows, "the older function works with the indexes")
+	assert.Equal(t, wantSnapshot, gotSnapshot)
+	for range 5 {
+		require.NoError(t, mig.Steps(-1))
+	}
+	assert.False(t, exists(t, db, `SELECT 1 FROM pg_class WHERE relname LIKE 'audit_redact_%' AND relkind = 'i'`))
+	require.NoError(t, mig.Up())
 }
 
 func migrateOnFreshDatabase(t *testing.T) (*migrate.Migrate, *gorm.DB) {

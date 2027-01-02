@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from cart-order-price-alteration review",
+  "description": "Non-blocking findings from the review of task cart-order-price-alteration, PR #1228 (https://github.com/rohekood/tmf-ai-demo/pull/1228).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/shopping-cart, services/quote, services/order-management, docs/interfaces",
+  "depends_on": [
+    "cart-order-price-alteration"
+  ],
+  "checklist": [
+    {
+      "step": "Smoke the quote path with a discounted line (accept a quote, confirm the order carries priceAlteration via POCV CartSnapshot); the parent's compose smoke exercised only cart -> checkout -> order",
+      "done": false
+    },
+    {
+      "step": "If a UI surface for priceAlteration is wanted, show the discount on the cart/order line in self-service and take a screenshot (the parent smoke started no BFF or UI)",
+      "done": false
+    }
+  ]
+}

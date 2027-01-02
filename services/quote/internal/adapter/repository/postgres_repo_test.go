@@ -544,6 +544,33 @@ func TestOneTimeFee_SurvivesTheReplicaTheQuoteAndTheAcceptedEvent(t *testing.T) 
 	assert.Contains(t, payload, "245.52")
 }
 
+// The alterations live in the items JSON, so they survive the replica, the quote and the accepted event.
+func TestPriceAlteration_SurvivesTheReplicaTheQuoteAndTheAcceptedEvent(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	ctx := context.Background()
+	cart := newCart("cart-"+uuid.NewString(), 2, 39.66)
+	cart.Items[0].PriceAlterations = []domain.PriceAlteration{
+		{Name: "Summer", PriceType: "recurring", Price: domain.AlterationPrice{DutyFreeAmount: domain.Money{Unit: "EUR", Value: -1.01}}}}
+	require.NoError(t, repo.UpsertPricedCart(ctx, cart))
+	got, err := repo.GetPricedCart(ctx, cart.CartID)
+	require.NoError(t, err)
+	assert.Equal(t, cart, got)
+
+	q, err := domain.NewQuote(uuid.NewString(), got, t0, time.Hour)
+	require.NoError(t, err)
+	require.NoError(t, repo.CreateQuote(ctx, q))
+	stored, err := repo.GetQuote(ctx, q.ID)
+	require.NoError(t, err)
+	assert.Equal(t, q.Items, stored.Items)
+
+	require.NoError(t, repo.MarkAccepted(ctx, q.ID, t0, acceptedEvent))
+	var payload string
+	require.NoError(t, db.Raw("SELECT payload::text FROM outbox_events WHERE payload->>'quoteId' = ?", q.ID).Scan(&payload).Error)
+	assert.Contains(t, payload, `"priceAlteration"`)
+	assert.Contains(t, payload, "-1.01")
+}
+
 // A stored one-time total that is not an object cannot be read back (a replica row or a quote).
 func TestOneTimeFee_ACorruptStoredTotalCannotBeReadBack(t *testing.T) {
 	db := setupDB(t)

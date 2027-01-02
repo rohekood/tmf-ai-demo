@@ -220,8 +220,11 @@ func TestConcurrentAccountCreationStoresOne(t *testing.T) {
 func TestListAccountsNewestFirstWithFilterAndPaging(t *testing.T) {
 	repo := repository.NewRepository(setupDB(t))
 	ctx := context.Background()
-	older := newAccount(t, t0.Add(-time.Hour).AddDate(10, 0, 0))
-	newer := newAccount(t, t0.AddDate(10, 0, 0))
+	// Ten years ahead of the real clock, not of a fixed date: the rows must be newer than every row the
+	// other tests of the package made, which were dated up to now, or the order would age with the calendar.
+	future := time.Now().UTC().Truncate(time.Microsecond).AddDate(10, 0, 0)
+	older := newAccount(t, future.Add(-time.Hour))
+	newer := newAccount(t, future)
 	require.NoError(t, repo.CreateAccount(ctx, older))
 	require.NoError(t, repo.CreateAccount(ctx, newer))
 

@@ -10,7 +10,7 @@ import (
 
 // CancelledButFinalMessage is the Warn log of a product order cancelled while its service order is
 // already final (completed or failed): the two orders disagree, and an operator finds the case by
-// this message (fields orderId, serviceOrderId, state). Documented in docs/ARCHITECTURE.md s.9.
+// this message (fields orderId, serviceOrderId, customerId, state). Documented in docs/ARCHITECTURE.md s.9.
 const CancelledButFinalMessage = "product order cancelled but its service order is final and stays"
 
 // CancelForProductOrder cancels the service order whose externalId is the id of the cancelled
@@ -40,18 +40,14 @@ func (s *Service) CancelForProductOrder(ctx context.Context, productOrderID stri
 		if err := s.repo.LockExternalID(ctx, productOrderID); err != nil {
 			return err
 		}
-		_, err := s.Transition(ctx, req)
+		final, err := s.Transition(ctx, req)
 		switch {
 		case errors.Is(err, domain.ErrNotFound):
 			slog.InfoContext(ctx, "product order cancelled before its service order exists, recorded for the create", "orderId", productOrderID)
 			return s.repo.RecordProductCancel(ctx, productOrderID, s.now())
 		case errors.Is(err, domain.ErrInvalidTransition):
-			// The order is final, so it has not moved since Transition read it under the lock held here.
-			final, findErr := s.repo.FindOrder(ctx, domain.OrderRef{ExternalID: productOrderID}, false)
-			if findErr != nil {
-				return findErr
-			}
-			slog.WarnContext(ctx, CancelledButFinalMessage, "orderId", productOrderID, "serviceOrderId", final.ID, "state", final.State)
+			// The order is final: Transition returns it as read under the lock held here.
+			slog.WarnContext(ctx, CancelledButFinalMessage, "orderId", productOrderID, "serviceOrderId", final.ID, "customerId", final.CustomerID, "state", final.State)
 			// A retry of a failed order is live although the order itself is final, and none is placed
 			// for a cancelled product order: the cancel is recorded for it (a ticket resolved later).
 			if err := s.repo.RecordProductCancel(ctx, productOrderID, s.now()); err != nil {

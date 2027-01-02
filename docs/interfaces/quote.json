@@ -13,7 +13,7 @@
       "taxRate": "number (fraction)",
       "totalPriceCurrency": "string",
       "cartTotalPrice": "[{priceType: recurring ...}, {priceType: oneTime, amount (gross), netAmount, taxAmount, taxRate, currency}] (optional oneTime entry, only when the cart has an install fee; the flat fields stay the recurring price)",
-      "items[].itemPrice": "[{priceType: recurring, unitPrice, currency, taxRate? (the VAT rate Pricing answered for the unit price; the quote keeps it per item as items[].taxRate, absent when the cart omits it)}, {priceType: oneTime, unitPrice (net, one unit), taxRate, netAmount, taxAmount}] (always present with the recurring entry first; the oneTime entry only on an item with a fee; a snapshot from before the cart always published it may lack it, the quote reads it as no fee)"
+      "items[].itemPrice": "[{priceType: recurring, unitPrice, currency, taxRate? (the VAT rate Pricing answered for the unit price; the quote keeps it per item as items[].taxRate, absent when the cart omits it)}, {priceType: oneTime, unitPrice (net, one unit), taxRate, netAmount, taxAmount}] (the recurring entry carries priceAlteration? [{name, priceType: recurring, price{dutyFreeAmount{unit, value (negative, net, per unit)}}}] on a discounted item, read as items[].priceAlteration; always present with the recurring entry first; the oneTime entry only on an item with a fee; a snapshot from before the cart always published it may lack it, the quote reads it as no fee)"
     }
   },
   "evt.cart.session.updated": {
@@ -32,7 +32,7 @@
       "customerId": "string",
       "acceptedAt": "date-time",
       "validUntil": "date-time",
-      "items": "[{id, offeringId, quantity, unitAmount (net), currency, taxRate? (VAT rate as a fraction Pricing answered for unitAmount, from the cart's recurring itemPrice entry; absent = unknown, never 0), oneTime?{unitAmount (net, one unit), taxRate, netAmount, taxAmount}}]",
+      "items": "[{id, offeringId, quantity, unitAmount (net), currency, taxRate? (VAT rate as a fraction Pricing answered for unitAmount, from the cart's recurring itemPrice entry; absent = unknown, never 0), oneTime?{unitAmount (net, one unit), taxRate, netAmount, taxAmount}, priceAlteration? (the cart's priceAlteration of the recurring entry, [{name, priceType: recurring, price{dutyFreeAmount{unit, value}}}], value negative and per unit as Pricing's discount; absent on an item without discount; unitAmount is already after them)}]",
       "totals": "{net, tax, gross, taxRate, currency, oneTime?{net, tax, gross, taxRate}}"
     }
   },
@@ -51,7 +51,7 @@
       "cartId": "string (vendor extension)",
       "cartVersion": "int (vendor extension: the cart version the quote's prices are for)",
       "relatedParty": "[{id, role: customer}]",
-      "quoteItem": "[{id, action: add, quantity, productOffering{id}, quoteItemPrice[{priceType: unitPrice, price{dutyFreeAmount{unit, value}}}, {priceType: oneTime, price{dutyFreeAmount (net fee of one unit), taxRate}} (only on an item with a fee)]}]",
+      "quoteItem": "[{id, action: add, quantity, productOffering{id}, quoteItemPrice[{priceType: unitPrice, price{dutyFreeAmount{unit, value}}, priceAlteration? [{name, priceType: recurring, price{dutyFreeAmount{unit, value (negative)}}}] (TMF648 QuotePrice, only on a discounted item; the unitPrice is already after them)}, {priceType: oneTime, price{dutyFreeAmount (net fee of one unit), taxRate}} (only on an item with a fee)]}]",
       "quoteTotalPrice": "[{priceType: total, price{dutyFreeAmount (net), taxIncludedAmount (gross), taxRate}}, {priceType: oneTime, price{dutyFreeAmount (net), taxIncludedAmount (gross), taxRate}} (only when the cart has a fee)]",
       "@type": "Quote"
     }

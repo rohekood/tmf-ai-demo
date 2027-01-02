@@ -8,6 +8,9 @@ import { ConfirmProvider } from '../../components/dialogs/ConfirmProvider'
 import { acceptConfirm, findConfirmDialog } from '../../test/confirmDialog'
 
 vi.mock('./api', async (orig) => ({ ...(await orig<typeof import('./api')>()), useMyProducts: vi.fn(), useTerminateProduct: vi.fn(), PRODUCTS_PAGE_SIZE: 2 }))
+vi.mock('../recommendations/RecommendationsSection', () => ({
+    RecommendationsSection: () => <div data-testid="recs" />,
+}))
 vi.mock('../catalog/api', () => ({ useOfferings: vi.fn() }))
 
 const refetch = vi.fn()
@@ -40,6 +43,12 @@ describe('MyProductsPage', () => {
         renderPage()
         expect(screen.getByRole('status')).toHaveTextContent('Loading products...')
         expect(screen.queryByRole('navigation', { name: 'Products pages' })).toBeNull()
+    })
+
+    it('shows the recommended offers under the products', () => {
+        setup(rows)
+        renderPage()
+        expect(screen.getByTestId('recs')).toBeInTheDocument()
     })
 
     it('shows a friendly error state and retries', () => {

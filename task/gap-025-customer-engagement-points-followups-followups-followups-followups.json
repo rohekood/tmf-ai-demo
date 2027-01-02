@@ -1,0 +1,18 @@
+{
+  "title": "Follow-ups from gap-025-customer-engagement-points-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-025-customer-engagement-points-followups-followups-followups (PR #1247).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/customer-engagement",
+  "depends_on": [
+    "gap-025-customer-engagement-points-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "pkg/rabbitmq/README.md (options list, line ~17) does not mention the new EffectiveRetryPolicy(opts ...ConsumerOption) RetryPolicy: document it next to WithMaxRetries / WithRetryBackoff",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

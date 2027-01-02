@@ -19,6 +19,7 @@ import (
 type fakeRepo struct {
 	prices          map[string]domain.ListPrice
 	tiers           map[string]string
+	countries       map[string]string
 	removed         map[string]time.Time
 	events          []domain.OutboxEvent
 	pending         map[string]domain.CartSession
@@ -31,7 +32,7 @@ type fakeRepo struct {
 }
 
 func newFakeRepo() *fakeRepo {
-	return &fakeRepo{prices: map[string]domain.ListPrice{}, tiers: map[string]string{}, pending: map[string]domain.CartSession{}, campaigns: map[string]domain.Campaign{}, failures: map[string]error{}}
+	return &fakeRepo{prices: map[string]domain.ListPrice{}, tiers: map[string]string{}, countries: map[string]string{}, pending: map[string]domain.CartSession{}, campaigns: map[string]domain.Campaign{}, failures: map[string]error{}}
 }
 
 func (f *fakeRepo) UpsertPrice(_ context.Context, p domain.ListPrice) error {
@@ -94,12 +95,20 @@ func (f *fakeRepo) GetUsagePrice(_ context.Context, id, usageType string) (domai
 	return domain.UsagePrice{}, false, nil
 }
 
-func (f *fakeRepo) UpsertCustomerTier(_ context.Context, id, tier string, _ time.Time) error {
+func (f *fakeRepo) UpsertCustomerTier(_ context.Context, id, tier, country string, _ time.Time) error {
 	if err := f.failures["UpsertCustomerTier"]; err != nil {
 		return err
 	}
 	f.tiers[id] = tier
+	f.countries[id] = country
 	return nil
+}
+
+func (f *fakeRepo) GetCustomerCountry(_ context.Context, id string) (string, error) {
+	if err := f.failures["GetCustomerCountry"]; err != nil {
+		return "", err
+	}
+	return f.countries[id], nil
 }
 
 func (f *fakeRepo) GetCustomerTier(_ context.Context, id string) (string, bool, error) {
@@ -217,11 +226,11 @@ func TestSyncCatalog_RemovesThePrice(t *testing.T) {
 
 func TestSyncCustomer_StoresTheTier(t *testing.T) {
 	repo := newFakeRepo()
-	require.NoError(t, usecase.NewSyncCustomerUseCase(repo, usecase.NewRepriceUseCase(repo, domain.FlatTax(0))).SyncCustomerTier(context.Background(), "u1", "VIP", at))
+	require.NoError(t, usecase.NewSyncCustomerUseCase(repo, usecase.NewRepriceUseCase(repo, domain.FlatTax(0))).SyncCustomerTier(context.Background(), "u1", "VIP", "", at))
 	assert.Equal(t, "VIP", repo.tiers["u1"])
 
 	repo.failures["UpsertCustomerTier"] = errors.New("db down")
-	assert.Error(t, usecase.NewSyncCustomerUseCase(repo, usecase.NewRepriceUseCase(repo, domain.FlatTax(0))).SyncCustomerTier(context.Background(), "u1", "VIP", at))
+	assert.Error(t, usecase.NewSyncCustomerUseCase(repo, usecase.NewRepriceUseCase(repo, domain.FlatTax(0))).SyncCustomerTier(context.Background(), "u1", "VIP", "", at))
 }
 
 func session() domain.CartSession {
@@ -307,6 +316,35 @@ func TestPriceCart_AnswersTheOneTimeFeeAsASeparatePrice(t *testing.T) {
 		"totalPrice": {"amount": 99.2, "netAmount": 80, "taxAmount": 19.2, "taxRate": 0.24, "currency": "EUR",
 			"oneTime": {"priceType": "oneTime", "amount": 217.8, "netAmount": 198, "taxAmount": 19.8, "taxRate": 0.1, "currency": "EUR"}}
 	}`, string(repo.events[0].Payload))
+}
+
+// The customer's country is the tax region: a "category@REGION" rate applies only to customers of
+// that country; every other customer (and one without a country) is taxed at the category's rate.
+func TestPriceCart_RegionRateFollowsTheCustomersCountry(t *testing.T) {
+	tax := domain.TaxTable{Default: 0.24, Rates: map[string]float64{"reduced": 0.10, "reduced@EE": 0.09}}
+	for country, want := range map[string]string{"EE": `"taxRate":0.09}],"totalPrice"`, "ee": `"taxRate":0.09}],"totalPrice"`, "LV": `"taxRate":0.1}],"totalPrice"`, "": `"taxRate":0.1}],"totalPrice"`} {
+		repo := seeded()
+		repo.tiers["u1"] = domain.TierStandard
+		repo.countries["u1"] = country
+		repo.prices["o1"] = domain.ListPrice{OfferingID: "o1", Amount: 50, Currency: "EUR", TaxCategory: "reduced"}
+		require.NoError(t, usecase.NewPriceCartUseCase(repo, tax).PriceCart(context.Background(), session()))
+		require.Len(t, repo.events, 1)
+		assert.Contains(t, string(repo.events[0].Payload), want, "country %q", country)
+	}
+}
+
+func TestPriceCart_CountryLookupFailureIsReturned(t *testing.T) {
+	repo := seeded()
+	repo.tiers["u1"] = domain.TierStandard
+	repo.failures["GetCustomerCountry"] = errors.New("db down")
+	assert.Error(t, usecase.NewPriceCartUseCase(repo, domain.FlatTax(0)).PriceCart(context.Background(), session()))
+	assert.Empty(t, repo.events)
+}
+
+func TestSyncCustomer_ReplicatesTheCountry(t *testing.T) {
+	repo := newFakeRepo()
+	require.NoError(t, usecase.NewSyncCustomerUseCase(repo, usecase.NewRepriceUseCase(repo, domain.FlatTax(0))).SyncCustomerTier(context.Background(), "u1", "VIP", "EE", time.Now()))
+	assert.Equal(t, "EE", repo.countries["u1"])
 }
 
 func TestSyncOffering_ReplicatesTheTaxCategory(t *testing.T) {
@@ -395,7 +433,7 @@ func TestPriceCart_PendingCartIsPricedWhenTheMissingRowArrives(t *testing.T) {
 		require.Empty(t, repo.events)
 		require.Contains(t, repo.pending, "c1")
 
-		require.NoError(t, usecase.NewSyncCustomerUseCase(repo, usecase.NewRepriceUseCase(repo, domain.FlatTax(0))).SyncCustomerTier(ctx, "u1", "VIP", at))
+		require.NoError(t, usecase.NewSyncCustomerUseCase(repo, usecase.NewRepriceUseCase(repo, domain.FlatTax(0))).SyncCustomerTier(ctx, "u1", "VIP", "", at))
 		require.Len(t, repo.events, 1)
 		assert.Contains(t, string(repo.events[0].Payload), `"forVersion":7`)
 		assert.Empty(t, repo.pending, "a priced cart is no longer pending")
@@ -468,7 +506,7 @@ func TestReprice_FailuresAreRetried(t *testing.T) {
 	t.Run("the replica write succeeded but repricing fails", func(t *testing.T) {
 		repo := seeded()
 		repo.failures["PendingCartsOfCustomer"] = errors.New("db down")
-		assert.Error(t, usecase.NewSyncCustomerUseCase(repo, usecase.NewRepriceUseCase(repo, domain.FlatTax(0))).SyncCustomerTier(ctx, "u1", "VIP", at))
+		assert.Error(t, usecase.NewSyncCustomerUseCase(repo, usecase.NewRepriceUseCase(repo, domain.FlatTax(0))).SyncCustomerTier(ctx, "u1", "VIP", "", at))
 		repo.failures["PendingCartsWithOfferings"] = errors.New("db down")
 		assert.Error(t, usecase.NewSyncCatalogUseCase(repo, usecase.NewRepriceUseCase(repo, domain.FlatTax(0))).SyncOffering(ctx, domain.ListPrice{OfferingID: "o1", Amount: 1, Currency: "EUR", TaxCategory: "", UpdatedAt: at}))
 	})

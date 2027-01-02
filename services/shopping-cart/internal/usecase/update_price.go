@@ -63,6 +63,8 @@ func (u *updatePriceUseCase) updatePrice(ctx context.Context, cmd ports.UpdateCa
 			cart.Items[i].TaxRate = p.TaxRate
 			// The fee is replaced, not merged: a repriced item without one loses the old fee.
 			setItemOneTime(&cart.Items[i], p.OneTime)
+			// Replaced like the fee: a repriced item that lost its discount loses the alterations.
+			cart.Items[i].PriceAlterations = alterations(p)
 		}
 	}
 
@@ -95,6 +97,15 @@ func (u *updatePriceUseCase) updatePrice(ctx context.Context, cmd ports.UpdateCa
 	}
 
 	return nil
+}
+
+// alterations maps Pricing's discounts of an item to priceAlterations (nil when there are none).
+func alterations(p ports.ItemPriceDTO) []domain.PriceAlteration {
+	var out []domain.PriceAlteration
+	for _, d := range p.Discounts {
+		out = append(out, domain.NewPriceAlteration(d.Name, d.Amount, p.Currency))
+	}
+	return out
 }
 
 // setItemOneTime stores the item's one-time fee, or clears it when Pricing answered none.

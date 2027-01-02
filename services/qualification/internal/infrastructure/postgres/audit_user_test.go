@@ -123,7 +123,7 @@ func TestWritesFailWhenTheAuditUserCannotBeSet(t *testing.T) {
 	_, err := db.Exec(`CREATE FUNCTION public.set_config(text, text, boolean) RETURNS text
 		LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'no audit user'; END $$`)
 	require.NoError(t, err)
-	_, err = db.Exec(`ALTER DATABASE testdb SET search_path = public, pg_catalog`)
+	_, err = db.Exec(`ALTER DATABASE ` + dbName(t, db) + ` SET search_path = public, pg_catalog`)
 	require.NoError(t, err)
 	broken, err := sql.Open("postgres", url)
 	require.NoError(t, err)

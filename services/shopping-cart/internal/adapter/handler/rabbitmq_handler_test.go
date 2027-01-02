@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"testing"
+	"time"
 
 	"tmf/pkg/contract"
 	"tmf/pkg/rabbitmq"
@@ -249,20 +250,22 @@ func TestCartHandler_HandleUpdatePrice(t *testing.T) {
 
 	t.Run("maps the Pricing service payload to the command, keeping the priced version", func(t *testing.T) {
 		mockPriceUC := new(MockUpdatePriceUseCase)
-		// Discounts are explanatory and ignored; unitPrice is the price after them. The total is
+		// unitPrice is the price after the discounts, which the command carries to become the item's
+		// priceAlteration. The total is
 		// the gross amount (net 76.25 + tax 9.25 = 85.5); netAmount, taxAmount and taxRate explain
 		// it and the cart stores them beside it.
 		payload := `{
 			"cartId": "cart-1", "forVersion": 4,
 			"itemPrices": [
-				{"itemId": "item-1", "unitPrice": 40, "currency": "EUR", "taxRate": 0.24, "discounts": [{"name": "VIP tier discount", "amount": -10}]},
+				{"itemId": "item-1", "unitPrice": 40, "currency": "EUR", "taxRate": 0.24, "discounts": [{"name": "VIP tier discount", "amount": -10}, {"name": "Summer", "amount": -2.5}]},
 				{"itemId": "item-2", "unitPrice": 5.5, "currency": "EUR"}],
 			"totalPrice": {"amount": 85.5, "netAmount": 76.25, "taxAmount": 9.25, "taxRate": 0.1213, "currency": "EUR"}}`
 		mockPriceUC.On("UpdatePrice", ctx, ports.UpdateCartPriceCommand{
 			CartID:     "cart-1",
 			ForVersion: 4,
 			Items: []ports.ItemPriceDTO{
-				{ItemID: "item-1", UnitAmount: 40, Currency: "EUR", TaxRate: fp(0.24)},
+				{ItemID: "item-1", UnitAmount: 40, Currency: "EUR", TaxRate: fp(0.24),
+					Discounts: []ports.DiscountDTO{{Name: "VIP tier discount", Amount: -10}, {Name: "Summer", Amount: -2.5}}},
 				{ItemID: "item-2", UnitAmount: 5.5, Currency: "EUR"},
 			},
 			Total:    85.5,
@@ -498,6 +501,29 @@ func TestCartHandler_HandleGetCart(t *testing.T) {
 		assert.NoError(t, err)
 		mockRepo.AssertExpectations(t)
 		mockPub.AssertExpectations(t)
+	})
+
+	// TMF663 ShoppingCart.validFor is a description of the cart, not a visibility rule: a cart past its
+	// validFor.endDateTime and still inside the abandoned-cart grace is served as stored, with its
+	// validFor and status unchanged, and the consumer judges the expiry (ARCHITECTURE.md 4.3a).
+	t.Run("Should serve a cart past its validity within the grace as stored", func(t *testing.T) {
+		mockRepo := new(MockCartRepository)
+		mockPub := new(MockPublisher)
+		h := handler.NewCartHandler(new(MockManageItemsUseCase), new(MockUpdatePriceUseCase), new(MockSyncCatalogUseCase), mockRepo, mockPub)
+		expired := &domain.Cart{ID: "cart-1", Status: domain.CartStatusActive, ValidForEnd: time.Now().UTC().Add(-48 * time.Hour)}
+		ctx := context.WithValue(ctx, rabbitmq.ContextKeyReplyTo, "reply-queue")
+		ctx = context.WithValue(ctx, rabbitmq.ContextKeyAMQPCorrelationID, "corr-1")
+		mockRepo.On("Get", ctx, "cart-1").Return(expired, nil)
+		var served *domain.Cart
+		mockPub.On("PublishToQueue", ctx, "reply-queue", "corr-1", mock.Anything).
+			Run(func(a mock.Arguments) { served = a.Get(3).(*domain.Cart) }).Return(nil)
+
+		err := h.HandleGetCart(ctx, []byte(`{"cartId":"cart-1"}`))
+
+		require.NoError(t, err)
+		require.NotNil(t, served)
+		assert.Equal(t, domain.CartStatusActive, served.Status, "the status is not rewritten to an expired one")
+		assert.True(t, served.ValidForEnd.Before(time.Now()), "validFor.endDateTime is served as stored")
 	})
 
 	t.Run("Should fail on invalid JSON", func(t *testing.T) {

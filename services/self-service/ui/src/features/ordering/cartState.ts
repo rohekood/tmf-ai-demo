@@ -11,5 +11,11 @@ export const isPricing = (cart: Cart | null | undefined): boolean => cart?.statu
 export const hasTax = (cart: Cart | null | undefined): boolean =>
     !!cart && cart.taxAmount !== undefined && cart.taxAmount > 0 && cart.netAmount !== undefined;
 
-export const percent = (rate: number | undefined): string =>
-    rate !== undefined && rate > 0 ? ` (${Number((rate * 100).toFixed(2))}%)` : '';
+/** A rate fraction as plain text, e.g. 0.09 is "9%"; empty when the rate is unknown or zero (never "0%"). */
+export const rateLabel = (rate: number | undefined): string =>
+    rate !== undefined && rate > 0 ? `${Number((rate * 100).toFixed(2))}%` : '';
+
+export const percent = (rate: number | undefined): string => {
+    const label = rateLabel(rate);
+    return label ? ` (${label})` : '';
+};

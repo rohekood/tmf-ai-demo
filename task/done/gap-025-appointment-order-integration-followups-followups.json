@@ -1,0 +1,72 @@
+{
+  "title": "Follow-ups from gap-025-appointment-order-integration-followups review",
+  "description": "Non-blocking findings from the review of PR #938 (task gap-025-appointment-order-integration-followups).",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/appointment, services/order-management, services/self-service",
+  "depends_on": [
+    "gap-025-appointment-order-integration-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Reschedule area mismatch: the customer must retype city and postcode, and slots are filtered by the typed area while the technician must cover the booked place, so a different or mistyped area gives slots that Reschedule refuses with 409. Let the slot search for a reschedule default to the booked place (BFF resolves it from the appointment, or the UI prefills it) instead of a customer-typed one",
+      "done": true
+    },
+    {
+      "step": "Make the migration 000006 precheck (SELECT order_id FROM appointments WHERE order_id <> '' AND status <> 'cancelled' GROUP BY order_id HAVING count(*) > 1) visible to an operator before deploy: it is only in the appointment ARCHITECTURE.md and the gitops task, add it to docs/RELEASING.md or the appointment chart notes",
+      "done": true
+    },
+    {
+      "step": "Chart version convention: recent chart-changing PRs bump the umbrella tmf-platform by a minor (0.49.0 to 0.50.0); this PR bumped the patch (bff 0.10.1, tmf-platform 0.50.1) for comment-only changes. Decide and document the rule (comment-only = patch or no bump) in docs/RELEASING.md",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T00:04:40Z",
+      "recorded_by": "task-worker",
+      "decision": "Reschedule area: the BFF slot search resolves the area itself. When the order has a live appointment, POST .../appointment/slots searches the place that appointment was booked for (its TMF646 relatedPlace) and ignores any city/postcode in the body; the UI hides the city/postcode fields while rescheduling.",
+      "rationale": "TMF646 relatedPlace is the appointment's place and the technician must cover it, so the booked place is the only correct area for a move. Rejected: only prefilling the UI (the customer could still clear or change it, and the BFF would still offer slots that Reschedule refuses with 409). Cost: one extra upstream list call per slot search."
+    },
+    {
+      "timestamp": "2027-01-02T00:04:41Z",
+      "recorded_by": "task-worker",
+      "decision": "Migration precheck made operator-visible in docs/RELEASING.md (new section 'Database prechecks before a rollout' with a table row for appointment 000006), linked from the appointment ARCHITECTURE.md.",
+      "rationale": "RELEASING.md is the operator runbook for rollouts; the chart has no NOTES.txt that an operator reads before a Flux rollout. Rejected: chart notes (appointment chart has no NOTES template; adding one would force a chart and umbrella version bump for a doc)."
+    },
+    {
+      "timestamp": "2027-01-02T00:04:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Chart version rule: docs/KUBERNETES.md section 6 on main already decides it (comment-only/value/doc tweak = patch, new/changed template or value key or default = minor, lock-only refresh = no bump). Added a short 'Chart version bumps' section to docs/RELEASING.md restating it and linking to section 6, rather than inventing a second rule.",
+      "rationale": "The premise (rule undocumented) is already resolved on main in KUBERNETES.md; the item asked for it in RELEASING.md, so it is mirrored there with a link to avoid the two drifting."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-appointment-order-integration-followups-followups",
+    "pr_number": 1268,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1268",
+    "pushed_at": "2027-01-02T00:17:26Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T00:31:39Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1268",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: the reschedule smoke scenario (ui/smoke/run.mjs installation-reschedule) does not assert that City/Postcode are absent or the slots request body; tracked in follow-ups"
+      },
+      {
+        "summary": "Non-blocking: BFF Slots still validates the typed city/postcode (400 over 100 chars) on a reschedule although it then ignores them; tracked in follow-ups"
+      },
+      {
+        "summary": "Non-blocking: no test that an empty relatedPlace on the live appointment searches everywhere, nor that the first non-cancelled of several appointments wins; tracked in follow-ups"
+      }
+    ],
+    "notes": "Ran: BFF full go test -race -p 1 -count=1 (all ok), coverage gate bff 100%, ui coverage gate 100% (one transient vitest failure under host load on first run; full vitest and gate rerun green), golangci-lint 0 issues, gofmt/vet clean, tsc -b and eslint clean. Mutation (use typed area on reschedule) made TestAppointmentSlots fail; reverted. Browser smoke (existing smoke harness, stubbed API): first booking shows City/Postcode (count 1/1), reschedule shows none (0/0). TMF646 relatedPlace is a single place on the Appointment and the appointment service returns city/postcode on it. Precheck query matches the 000006 partial index predicate exactly. Items 1 and 2 met as worded; item 3 (decide and document rule in RELEASING.md) met by the RELEASING.md section plus the decision citing KUBERNETES.md section 6. CI checks were still pending at review time; local runs cover tests and gates."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T00:41:19Z",
+    "verdict": "merge",
+    "notes": "Re-ran: BFF transport/http tests -race -p 1 (ok); coverage gates bff go 100% and ui 100%; golangci-lint bff 0 issues, yarn lint and tsc clean; board validator clean. Mutation (Slots ignores live.place, uses typed area) failed TestAppointmentSlots, reverted. Smoke screenshots show City/Postcode on first booking, none on reschedule. Migration 000006 precheck predicate matches the index predicate. Checklist items met as worded; follow-up task well-formed."
+  }
+}

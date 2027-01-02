@@ -48,8 +48,8 @@ func NewSyncCustomerUseCase(repo ports.Repository, repricing ports.RepriceUseCas
 	return &syncCustomer{repo: repo, repricing: repricing}
 }
 
-func (u *syncCustomer) SyncCustomerTier(ctx context.Context, customerID, tier string, at time.Time) error {
-	if err := u.repo.UpsertCustomerTier(ctx, customerID, tier, at); err != nil {
+func (u *syncCustomer) SyncCustomerTier(ctx context.Context, customerID, tier, country string, at time.Time) error {
+	if err := u.repo.UpsertCustomerTier(ctx, customerID, tier, country, at); err != nil {
 		return err
 	}
 	// Carts of this customer that were waiting for the tier are priced now.

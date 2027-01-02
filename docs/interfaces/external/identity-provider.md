@@ -102,5 +102,5 @@ Done by an Auth0 administrator; this repository does not script the tenant.
 
 ## 8. Tests
 
-`node --test identity/auth0/actions` (Node 20+, no dependencies; 100 % of the Action). CI does not run it
-yet (`real-auth0-customer-id-claim-ci`).
+`node --test identity/auth0/actions` (Node 20+, no dependencies; 100 % of the Action). The CI "Scripts" job runs it
+with a 100 % coverage gate.

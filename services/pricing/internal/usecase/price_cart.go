@@ -141,6 +141,11 @@ func (u *priceCart) price(ctx context.Context, session domain.CartSession) (outc
 	for _, item := range session.Items {
 		ids = append(ids, item.OfferingID)
 	}
+	// The customer's country is the tax region; without one the category's rate for every region applies.
+	session.Region, err = u.repo.GetCustomerCountry(ctx, session.CustomerID)
+	if err != nil {
+		return outcomeSkipped, err
+	}
 	prices, err := u.repo.GetPrices(ctx, ids)
 	if err != nil {
 		return outcomeSkipped, err

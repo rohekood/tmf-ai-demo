@@ -46,6 +46,10 @@ func run(m *testing.M) int {
 		log.Printf("failed to get rabbitmq URL: %v", err)
 		return 1
 	}
+	if err = awaitBroker(brokerURL, brokerReadyTimeout); err != nil {
+		log.Printf("rabbitmq container started but the broker is not ready: %v", err)
+		return 1
+	}
 
 	return m.Run()
 }

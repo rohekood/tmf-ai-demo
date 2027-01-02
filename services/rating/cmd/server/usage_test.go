@@ -53,6 +53,42 @@ func TestUsagePricer_Configuration(t *testing.T) {
 	assert.ErrorContains(t, err, "absolute http or https URL")
 }
 
+func TestOrderSource_Configuration(t *testing.T) {
+	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+
+	o, err := orderSource(env(nil))
+	require.NoError(t, err)
+	assert.Nil(t, o, "without ORDER_MANAGEMENT_URL rating by hand is refused (and the interface is really nil)")
+
+	full := map[string]string{
+		"ORDER_MANAGEMENT_URL": "http://order-management:8080", "AUTH_TOKEN_URL": "http://issuer/token", "AUTH_AUDIENCE": "aud",
+		"ORDER_MANAGEMENT_CLIENT_ID": "rating",
+	}
+	o, err = orderSource(env(full))
+	require.NoError(t, err)
+	assert.NotNil(t, o)
+
+	for _, missing := range []string{"AUTH_TOKEN_URL", "AUTH_AUDIENCE", "ORDER_MANAGEMENT_CLIENT_ID"} {
+		cfg := map[string]string{}
+		for k, v := range full {
+			if k != missing {
+				cfg[k] = v
+			}
+		}
+		_, err = orderSource(env(cfg))
+		assert.ErrorContains(t, err, missing)
+	}
+
+	full["ORDER_MANAGEMENT_URL"] = "order-management:8080"
+	_, err = orderSource(env(full))
+	assert.ErrorContains(t, err, "absolute http or https URL")
+}
+
+func TestRun_RefusesToStartWithAnUnusableOrderManagementConfiguration(t *testing.T) {
+	err := run(context.Background(), envWith(map[string]string{"DB_URL": testDBURL, "ORDER_MANAGEMENT_URL": "http://om"}))
+	assert.ErrorContains(t, err, "AUTH_TOKEN_URL")
+}
+
 func TestRun_RefusesToStartWithAnUnusablePricingConfiguration(t *testing.T) {
 	err := run(context.Background(), envWith(map[string]string{"DB_URL": testDBURL, "PRICING_URL": "http://pricing"}))
 	assert.ErrorContains(t, err, "AUTH_TOKEN_URL")
@@ -227,4 +263,69 @@ func TestAccountResolver_Configuration(t *testing.T) {
 func TestRun_RefusesToStartWithAnUnusableAccountPaymentURL(t *testing.T) {
 	err := run(context.Background(), envWith(map[string]string{"DB_URL": testDBURL, "ACCOUNT_PAYMENT_URL": "account-payment"}))
 	assert.ErrorContains(t, err, "Account Payment URL")
+}
+
+// The whole flow of rating an order by hand: the operator names the order and the rates, Rating reads
+// the order from Order Management with its own token and rates that, never what the body says.
+func TestRun_RatesACompletedOrderFromOrderManagementAndRefusesABodyThatSuppliesIt(t *testing.T) {
+	orderID := uuid.NewString()
+	customer := "cust-" + uuid.NewString()
+	var asked atomic.Int64
+	om := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked.Add(1)
+		assert.True(t, strings.HasPrefix(r.Header.Get("Authorization"), "Bearer "))
+		if r.URL.Path != "/tmf-api/productOrderingManagement/v4/productOrder/"+orderID {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = io.WriteString(w, `{"id":"`+orderID+`","state":"completed","relatedParty":[{"id":"`+customer+`","role":"customer"}],
+			"productOrderItem":[{"id":"i-1","offeringId":"o","quantity":2,"itemPrice":[{"priceType":"recurring","unitPrice":10,"currency":"EUR"}]}]}`)
+	}))
+	defer om.Close()
+
+	dbURL := newDatabase(t, "rating_order_by_hand")
+	probePort := boundProbePort(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, envWith(map[string]string{
+			"DB_URL": dbURL, "HTTP_PORT": testProbePort, "ORDER_MANAGEMENT_URL": om.URL,
+			"AUTH_TOKEN_URL": strings.TrimRight(testIssuer.URL, "/") + "/token", "ORDER_MANAGEMENT_CLIENT_ID": "rating",
+		}))
+	}()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	base := "http://127.0.0.1:" + probePort()
+	post := func(body string) (int, string) {
+		req, err := http.NewRequest(http.MethodPost, base+"/tmf-api/rating/v1/orderRating", strings.NewReader(body))
+		require.NoError(t, err)
+		req.Header.Set("Authorization", "Bearer "+token("ops-1", "", "order:rate"))
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		raw, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		return resp.StatusCode, string(raw)
+	}
+
+	// A body that names another customer or its own prices never reaches Order Management or the store.
+	code, _ := post(`{"orderId":"` + orderID + `","customerId":"victim","items":[{"id":"i-1"}],"taxRates":{"i-1":0.2}}`)
+	assert.Equal(t, http.StatusBadRequest, code)
+	assert.Zero(t, asked.Load())
+
+	code, raw := post(`{"orderId":"` + orderID + `","taxRates":{"i-1":0.2}}`)
+	require.Equal(t, http.StatusCreated, code, raw)
+	var charges []map[string]any
+	require.NoError(t, json.Unmarshal([]byte(raw), &charges))
+	require.Len(t, charges, 1)
+	assert.Equal(t, 24.0, charges[0]["taxIncludedAmount"].(map[string]any)["value"], "2 x 10.00 + 20%, the stored price")
+	_, scope := testIssuer.Calls()
+	assert.Equal(t, "order:read:any", scope, "Rating reads the order with its own token and scope")
+
+	code, raw = post(`{"orderId":"` + orderID + `","taxRates":{"i-1":0.2}}`)
+	assert.Equal(t, http.StatusConflict, code, raw)
+	code, raw = post(`{"orderId":"` + uuid.NewString() + `","taxRates":{"i-1":0.2}}`)
+	assert.Equal(t, http.StatusNotFound, code, raw)
 }

@@ -196,3 +196,16 @@ func TestRecurringTaxRateMatchesTheContracts(t *testing.T) {
 	}
 	assert.Contains(t, documented, "taxRate? (VAT rate")
 }
+
+// The priceAlteration the quote reads is what the cart publishes: the key on the recurring
+// itemPrice entry, and shopping-cart.json, quote.json document it (as the accepted item's key too).
+func TestPriceAlterationMatchesTheCartContract(t *testing.T) {
+	cart := string(repoFile(t, "services", "shopping-cart", "internal", "core", "domain", "cart.go"))
+	assert.Contains(t, cart, `recurring["priceAlteration"] = c.PriceAlterations`, "the cart puts the alterations on the recurring entry")
+	assert.Contains(t, string(repoFile(t, "docs", "interfaces", "shopping-cart.json")), `"priceAlteration?"`)
+
+	quoteDoc := string(repoFile(t, "docs", "interfaces", "quote.json"))
+	assert.Contains(t, quoteDoc, "priceAlteration? [{name, priceType: recurring", "the priced event's itemPrice")
+	assert.Contains(t, quoteDoc, "priceAlteration? (the cart's priceAlteration", "the accepted item's key")
+	assert.Contains(t, quoteDoc, "TMF648 QuotePrice", "the quoteItemPrice entry")
+}
