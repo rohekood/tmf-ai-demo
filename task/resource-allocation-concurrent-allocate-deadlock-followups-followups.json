@@ -21,5 +21,11 @@
       "decision": "Prove the cleanup by asserting, after a subtest that runs the body, that db.Callback().Row().Get returns nil for both probes.",
       "rationale": "A later test cannot observe leftover hooks because newDB gives every test its own gorm.DB, so the cross-test demonstration is impossible. Instead the callback chain of the same db is checked after the subtest ends; verified the test fails ('the lock hook was removed') when the Remove of probe:lock is commented out. Rejected: reusing one db across two tests (would change shared test infrastructure)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/resource-allocation-concurrent-allocate-deadlock-followups-followups",
+    "pr_number": 1347,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1347",
+    "pushed_at": "2027-01-02T06:45:32Z"
+  }
 }
