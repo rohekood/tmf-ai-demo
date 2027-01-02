@@ -33,7 +33,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "questions": [],
   "decisions": [
     {
@@ -90,5 +90,11 @@
       "decision": "Not done in this PR and carried in gap-025-pricing-usage-price-api-followups-followups: wiring scripts/republish-offerings.test.sh into the 'Script self-tests' step of .github/workflows/ci.yml (a humanMergePaths file; the seed-catalog test is not wired there either), the tmf-gitops and Auth0 enablement, the republish run in the rollout, and the rating ARCHITECTURE.md prose that waits for #1091.",
       "rationale": "Workflow files and gitops are owner-merged paths."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-pricing-usage-price-api-followups",
+    "pr_number": 1299,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1299",
+    "pushed_at": "2027-01-02T02:58:09Z"
+  }
 }
