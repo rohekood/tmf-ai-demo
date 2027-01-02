@@ -22,7 +22,7 @@
     }
   ],
   "questions": [],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T06:30:53Z",
@@ -30,5 +30,11 @@
       "decision": "The one-time fee's VAT rate is appended to the existing ItemFee line ('+ EUR 60.00 one-time install fee, incl. 20% VAT') using oneTime.taxRate; nothing when the rate is unknown or zero. ItemFee renders independently of the recurring price, so a one-time-only line shows its rate too.",
       "rationale": "TMF622/TMF678 carry tax per price entry, so the fee's own rate (which can differ from the recurring rate) is the source. Rejected: a second element (more vertical noise for one short line) and reusing the recurring rate (wrong for mixed rates)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-023-vat-rate-overrides-followups-ui-line-tax-followups",
+    "pr_number": 1344,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1344",
+    "pushed_at": "2027-01-02T06:32:30Z"
+  }
 }
