@@ -41,5 +41,10 @@
       }
     ],
     "notes": "Docs only. Runbook text matches ARCHITECTURE.md and pkg/rabbitmq DefaultMaxRetries=3 (limit 4, fresh budget on replay, test exists). Item 2 is a 'consider' item; decision with evidence recorded (main.go:195 is uc := usecase.New, guard passes 248 citations). check-external-doc-citations and board validator pass."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T07:25:34Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff (docs pointer, task moves, follow-up file). Checked DefaultMaxRetries=3 in pkg/rabbitmq/consumer.go (limit 4) and TestEraseCustomer_ADeadLetteredEraseIsFinishedByReplayingIt exists in erase_test.go; ARCHITECTURE.md runbook matches. Item 2 no-change tick backed by decision: main.go:195 is uc := usecase.New, check-external-doc-citations passes (248) after rebase onto origin/main. Board validator clean; follow-up file well-formed. Docs only, no tests needed."
   }
 }
