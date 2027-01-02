@@ -51,6 +51,12 @@
       "recorded_by": "task-worker",
       "decision": "On rebase, re-bumped the umbrella to 0.57.5 (patch, same step kind as before) instead of 0.56.1.",
       "rationale": "Main is at 0.57.0 and open PRs claim 0.57.1 to 0.57.4 and 0.58.0 to 0.63.0; 0.57.5 is the next patch version nobody holds. Rejected 0.56.1 (now below main) and a minor bump (the change is still documentation only). Supersedes the version number in the earlier decision."
+    },
+    {
+      "timestamp": "2027-01-02T01:54:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-bumped tmf-platform umbrella to 0.58.6 after rebase onto main (0.58.0).",
+      "rationale": "Main's umbrella moved past the PR's 0.57.5; assigned version 0.58.6 avoids collision with other rebased PRs. No subchart changed, so Chart.lock is untouched."
     }
   ],
   "git": {
