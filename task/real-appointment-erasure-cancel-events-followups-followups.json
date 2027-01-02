@@ -13,5 +13,11 @@
       "done": true
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/real-appointment-erasure-cancel-events-followups-followups",
+    "pr_number": 1308,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1308",
+    "pushed_at": "2027-01-02T04:56:00Z"
+  }
 }
