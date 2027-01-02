@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from bff-payment-method-refusal-echo-test-flake-followups review",
   "description": "Non-blocking findings from the review of PR #1102 (task bff-payment-method-refusal-echo-test-flake-followups). Context (added by bff-rabbitmq-debug-consumer-test-race-followups): the PRECONDITION_FAILED seen with -count>1 for TestFanoutConsumer_EveryInstanceReceivesEveryEvent, _QueueDisappearsWithConnectionAndGapEventsAreLost and _PassiveRequiresProvisionedExchanges only appears when they run after the other fanout tests in the same package run; each passes alone at -count=2. So the fix is exchange declaration hygiene between tests (declare identically, or delete on cleanup), not the tests themselves.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/self-service/bff",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T00:58:00Z",
@@ -39,5 +38,12 @@
     "pr_number": 1282,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1282",
     "pushed_at": "2027-01-02T01:01:21Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T01:09:41Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1282",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "rabbitmq package tests pass (-race, real broker); touched tests pass at -count=10; both mutations (cleanup after loop, delete on old channel) make the new tests fail; coverage gate 100%; golangci-lint, vet, gofmt clean. No blocking or non-blocking findings."
   }
 }
