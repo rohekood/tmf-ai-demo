@@ -280,6 +280,7 @@ func TestNewRPCClient(t *testing.T) {
 	t.Cleanup(func() { _ = rmq.Terminate(ctx) })
 	url, err := rmq.AmqpURL(ctx)
 	require.NoError(t, err)
+	require.NoError(t, awaitBroker(url, brokerReadyTimeout), "rabbitmq container started but the broker is not ready")
 
 	c, err := newRPCClient(url)
 	require.NoError(t, err)

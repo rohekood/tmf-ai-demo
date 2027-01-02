@@ -138,6 +138,8 @@ func TestMigration000008_DownAndUpAgain(t *testing.T) {
 		return n == 1
 	}
 	require.True(t, exists())
+	t.Cleanup(func() { _ = m.Up() })
+	require.NoError(t, m.Migrate(11), "past the audit lookup indexes (000012 to 000017), which these steps do not cover")
 
 	require.NoError(t, m.Steps(-4), "000011, 000010, 000009 and 000008 down")
 	assert.False(t, exists(), "the down file drops the table")
@@ -161,6 +163,8 @@ func TestMigration000011_DownAndUpAgain(t *testing.T) {
 		return n == 1
 	}
 	require.True(t, hasCountry())
+	t.Cleanup(func() { _ = m.Up() })
+	require.NoError(t, m.Migrate(11), "past the audit lookup indexes (000012 to 000017), which these steps do not cover")
 	id := uuid.NewString()
 	require.NoError(t, db.Exec(`INSERT INTO customer_tiers (id, tier, source_updated_at) VALUES (?, 'VIP', now())`, id).Error)
 	var country string

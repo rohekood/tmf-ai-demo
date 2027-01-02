@@ -1,0 +1,26 @@
+{
+  "title": "Follow-ups from gap-025-invoicing-periodic-run review",
+  "description": "Non-blocking findings from the review of PR 1248 (gap-025-invoicing-periodic-run).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/billing-invoicing",
+  "depends_on": [
+    "gap-025-invoicing-periodic-run"
+  ],
+  "checklist": [
+    {
+      "step": "Umbrella 0.59.0 skips 0.58.0 for PR 1244 (still open when PR 1248 was re-reviewed; main is at 0.57.0): if 1244 lands with a different version or not at all, renumber so the chart history has no gap or duplicate, and refresh Chart.lock",
+      "done": false
+    },
+    {
+      "step": "A charge held for a transient reason (orderNotRecorded, checkoutPaymentNotFound) that never clears (order completion event lost, payment never created) keeps the account unrecorded, so every pass (hourly) asks Rating, Order Management and Account Payment again for the rest of the month; decide a cap or a per-account backoff, and make it visible (Deferred is only logged, no metric or alert)",
+      "done": false
+    },
+    {
+      "step": "The cycle records no held count: add a held column or log line per account so an operator can see which accounts still have held charges",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

@@ -70,6 +70,8 @@ export interface CartItem {
     name?: string; // Optional if BFF resolves it
     /** The item's one-time fee (itemPrice priceType oneTime); absent when the item has none. */
     oneTime?: OneTimePrice;
+    /** The line's own VAT rate as a fraction (itemPrice recurring taxRate); undefined when the reply has none. */
+    taxRate?: number;
 }
 
 /**

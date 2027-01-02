@@ -156,6 +156,9 @@ bff_rate_limit_rejected_total{scope="user"} 0
 ... ip, ws-ip, ws-user, ws-message
 ```
 
+The only label is the bounded `scope`. The route must stay free of per-user or per-address labels
+(unbounded cardinality, and personal data); a test (`TestMetricsRoute`) fails if one appears.
+
 Every scope is always printed (zero until it rejects) so a rate query has a series from the start;
 the counters reset when the pod restarts (`rate()` handles that). With limiting off, `enabled` is 0
 and the counters stay 0. The route is outside `/api`: not authenticated and not limited. The
@@ -176,5 +179,12 @@ work, tracked in `real-bff-rate-limiting-chart-followups`.
   per-address connect limit and a token; only `/ws/events` has the per-user connect limit.
 - **Shared addresses.** A large NAT shares one `ip` bucket for its anonymous callers (qualification
   only; signed-in users are per user). Raise `RATE_LIMIT_IP_*` if a known site needs it.
+- **Shared `preauth` bucket.** `preauth` (100 req/s, burst 300) counts every `/api` request per
+  client address, signed in or not. Where the BFF sees one shared address, one noisy client can lock
+  everyone behind it out of `/api` with 429: an office or site NAT, or, when
+  `RATE_LIMIT_TRUSTED_PROXIES` does not match the fronting nginx/ingress, every user collapsed onto
+  the proxy pod's address. Make sure the trusted proxies match the fronting proxy: the BFF logs the
+  configured ranges at startup (`rate limiting: trusted proxies ...`) and warns when the list is
+  empty while limiting is on. Raise `RATE_LIMIT_PREAUTH_*` for a known shared site.
 - **Eviction resets a bucket**, so a flood of more than `RATE_LIMIT_MAX_KEYS` distinct keys can give
   each of them a fresh burst. The memory bound is the point of that trade.

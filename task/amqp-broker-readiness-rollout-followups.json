@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from amqp-broker-readiness-rollout review",
+  "description": "Non-blocking findings from the review of PR #1297 (https://github.com/rohekood/tmf-ai-demo/pull/1297) for task amqp-broker-readiness-rollout, plus the carried 'no recurrence' watch item.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/account-payment, services/agreement, services/appointment, services/assurance, services/billing-invoicing, services/credit-check, services/customer-engagement, services/customer-management, services/geo-address, services/order-decomposition, services/order-management, services/party-management, services/pocv, services/pricing, services/product-catalog-management, services/product-configurator, services/product-inventory, services/quote, services/rating, services/recommendation, services/resource-allocation, services/resource-inventory, services/self-service/bff, services/service-activation, services/service-inventory, services/service-ordering, services/shopping-cart",
+  "depends_on": [
+    "amqp-broker-readiness-rollout"
+  ],
+  "checklist": [
+    {
+      "step": "Carried from amqpconn-dial-tests-flake-followups (item 4): if an AMQP broker test suite flakes again after the handshake poll, capture the failing CI log text in this task before changing anything else (root cause of the original flake on PR #961 was inferred, its log was never found). Tick with 'no recurrence' once every suite above has the poll and a reasonable period has passed, or record the log.",
+      "done": false
+    },
+    {
+      "step": "services/pocv/internal/app/app_test.go rabbitURL(): a readiness failure from awaitBroker silently clears sharedRabbitURL and the tests t.Skip('cannot start rabbitmq'), so a broker that never becomes ready is reported as skipped tests (and could drop coverage) instead of a failure. Make it fail loudly (or log the awaitBroker error) like the other call sites, keeping the existing skip-when-no-container behaviour only for a container start failure.",
+      "done": false
+    },
+    {
+      "step": "Skipped from amqp-broker-readiness-rollout: pkg and e2e suites that also start tcrabbit.Run without a handshake poll: pkg/erasure/containers_test.go, pkg/rabbitmq/rpc_integration_test.go, pkg/rabbitmq/supervise_test.go, tests/e2e/e2e_test.go. pkg/ is a shared area: land as its own non-parallel PR with per-package awaitBroker copies (as decided in amqp-broker-readiness-rollout).",
+      "done": false
+    },
+    {
+      "step": "Nothing proves each tcrabbit.Run site calls awaitBroker (the per-package timeout test only covers the copied helper). Consider a small check script (like scripts/check-modules-standalone.sh) that fails when a *_test.go under a tagged service imports testcontainers-go/modules/rabbitmq in a package without a broker_ready_test.go, so new suites do not skip the poll.",
+      "done": false
+    }
+  ]
+}
