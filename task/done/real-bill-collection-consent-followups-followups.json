@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-bill-collection-consent-followups review",
   "description": "Non-blocking findings from the review of PR #1055 (task real-bill-collection-consent-followups).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/account-payment, services/self-service",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T07:28:00Z",
@@ -31,5 +30,12 @@
     "pr_number": 1356,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1356",
     "pushed_at": "2027-01-02T07:28:41Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T07:29:14Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1356",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs/board change only. Item 1 asks to amend the checkout task; the appended decision (checklist untouched, decisions append-only) states the ordering constraint and assigns the bff test and mock-gateway smoke to checkout item 6 (tests for bff routes, smoke of checkout), so the tick is earned. Item 2 verified against code: HasPaymentMethod uses status <> declined; GET account filters relatedParty.id and GET payment account.id; both routes are registered without a guard (open today); gap-025-account-payment-api-auth exists. validate_tasks, check-external-doc-citations and JSON validation pass. No smoke (no visible surface)."
   }
 }
