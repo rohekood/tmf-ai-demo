@@ -298,7 +298,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 // timeout and the dead-letter hook, and deliberately no WithMaxRetries / WithRetryBackoff, so the
 // consumer retries with the pkg/rabbitmq defaults. customer.BreakerCooldown is derived from
 // exactly those defaults (see its comment): TestEngagementConsumerOptions_KeepTheRetryDefaults
-// fails when an option is added, so whoever tunes the retries revisits the cool-down.
+// fails when a retry setting changes, so whoever tunes the retries revisits the cool-down.
 func engagementConsumerOptions(hook rabbitmq.DeadLetterHook) []rabbitmq.ConsumerOption {
 	return []rabbitmq.ConsumerOption{
 		rabbitmq.WithMessageTimeout(usecase.ConsumerMessageTimeout),
