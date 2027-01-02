@@ -28,10 +28,11 @@ To hand an item to another task:
 2. The receiving task (an existing open task, or a follow-up task created in the same PR) carries
    the item unticked, with its full original scope.
 3. Append a `decisions` entry on the original task naming the receiving task and why.
-4. Whether a MOVED item is ticked is an owner policy call that CLAUDE.md does not settle yet;
-   it is tracked in the task `owner-board-moved-item-tick-policy`. Until the owner decides,
-   ticking a MOVED item does not claim the work is done; the work is done only when the
-   receiving task delivers it.
+4. Tick the MOVED item once the receiving task exists and holds the item; the original text
+   stays verbatim after `MOVED to <id>: `, and the source task may then close. The receiving
+   task carries the work. Owner decision of 2027-01-02
+   (task `owner-board-moved-item-tick-policy`). The same applies to an item that can only be met
+   by a later task.
 
 ### Work that is dropped rather than moved
 
