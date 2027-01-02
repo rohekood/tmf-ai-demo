@@ -1,7 +1,7 @@
 {
   "title": "Pin lookup by (text) signature in customer-engagement and agreement (migration 000010)",
   "description": "Follow-up of gap-025-credit-check-canonicalise-search-path-pin-followups. Migration 000009 of customer-engagement and agreement takes the schema of canonical_customer_id by name alone (first row silently if an overload exists). Add a new 000010 in each, as credit-check did: to_regprocedure('canonical_customer_id(text)'), clear error when missing, tests for an overload in another schema and for the missing-function message.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/customer-engagement, services/agreement",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T07:14:40Z",
@@ -31,5 +30,12 @@
     "pr_number": 1353,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1353",
     "pushed_at": "2027-01-02T07:15:06Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T07:20:24Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1353",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Migrations customer-engagement 000011 and agreement 000014 follow MIGRATIONS.md (lock_timeout 5s, down keeps the older image working, no lossy change, no gap after main's 000010/000013). Coverage gate 100% for both modules, golangci-lint/vet/gofmt clean, board validator clean, mutation (name-only lookup) fails both overload tests. Ticks are honest given the recorded numbering decision. Renumbering clash with #1110/#1234 tracked in follow-ups."
   }
 }
