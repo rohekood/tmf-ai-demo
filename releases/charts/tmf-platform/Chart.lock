@@ -70,7 +70,7 @@ dependencies:
   version: 0.3.0
 - name: rating
   repository: file://../rating
-  version: 0.3.0
+  version: 0.5.0
 - name: recommendation
   repository: file://../recommendation
   version: 0.2.0
@@ -91,9 +91,9 @@ dependencies:
   version: 0.1.1
 - name: service-ordering
   repository: file://../service-ordering
-  version: 0.1.0
+  version: 0.1.1
 - name: shopping-cart
   repository: file://../shopping-cart
   version: 0.7.0
-digest: sha256:ab615b136d80c720e2b83653b5ef2d924aa8bc83344c9758f860a6c61dd4a95f
-generated: "2027-01-02T06:25:09.866265801Z"
+digest: sha256:432d76c0881c979cbc101f82a40fbada8535c8f33d3962b98f766b78a2feb6ad
+generated: "2027-01-02T07:44:15.614486808Z"
