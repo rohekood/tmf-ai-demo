@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-service-ordering-termination-after-retry-followups-followups-followups review",
   "description": "Non-blocking finding from the review of PR 1343 (https://github.com/rohekood/tmf-ai-demo/pull/1343) of gap-025-service-ordering-termination-after-retry-followups-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/service-ordering",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T07:29:44Z",
@@ -27,5 +26,12 @@
     "pr_number": 1359,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1359",
     "pushed_at": "2027-01-02T07:30:09Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T07:41:55Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1359",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Mutation (LockExternalID removed), -race -count=20: 20/20 failed; real code 20/20 passed. Coverage gate 100%, full service-ordering suite, golangci-lint, go vet, gofmt, board validator pass. Gates cannot deadlock (first gate 30s, second 1s; both callers always reach the first since no lock precedes it). Non-blocking findings tracked in the -followups task."
   }
 }
