@@ -64,5 +64,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "PERSONAL_DATA.md s.3.9 cites verified against billing-invoicing migrations (order_sagas 000008:7/:9, payment_allocations :23, terminated_items 000005:5, bill_collections 000011:21, bill_dunning 000012:15); no other billing_account_id table omitted (bills, credit_notes, plus the five). MOVED items byte-identical; receiving task carries them unticked. No other task edited. check-external-doc-citations ok (253). Docs/board-only: no code, no smoke surface. Only CodeQL Analyze jobs were still pending."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T00:45:04Z",
+    "verdict": "merge",
+    "notes": "Re-checked: every PERSONAL_DATA.md 3.9 file:line cite matches the billing-invoicing migrations (order_sagas 000008:7/:9, payment_allocations :23, terminated_items 000005:5, bill_collections 000011:21, bill_dunning 000012:15, bills 000001:8, credit_notes 000006:7) and grep shows no other table with billing_account_id; check-external-doc-citations.sh passes (253); items 1-3 byte-equal to MOVED prefix + main original, target verbatim and unticked; item 4 deliverable in diff; real-gdpr-erasure-billing-invoicing untouched; decisions append-only (0 -> 4); board validator clean (1276 files). Docs and board only, so no coverage or smoke run."
   }
 }
