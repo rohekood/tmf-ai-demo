@@ -39,6 +39,10 @@
     {
       "step": "Make the lock_timeout prefix of the function-only migrations consistent: assurance 000009 (up and down) carry SET LOCAL lock_timeout although MIGRATIONS.md s.3 exempts CREATE OR REPLACE FUNCTION/DROP FUNCTION files and the appointment siblings (000008 audit_redact_subject) are bare for the down; harmless, but pick one convention across services (prefix or bare) and pin it in the migration lint if there is one",
       "done": false
+    },
+    {
+      "step": "Add a behavioural test that the row lock in ErasureRepo.Anonymise (SELECT ... FROM trouble_tickets WHERE customer_id = ? FOR UPDATE) blocks a concurrent ticket write during an erase: open a second transaction that updates one of the customer's tickets (a status change) while the erase transaction holds the lock, assert it waits until the erase commits, and assert its outbox row is then scrubbed or the write sees the tombstone. Today the FOR UPDATE -> FOR SHARE mutation is caught only by a SQL-text assertion, not by behaviour",
+      "done": false
     }
   ]
 }
