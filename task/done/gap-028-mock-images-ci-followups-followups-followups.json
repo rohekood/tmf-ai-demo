@@ -49,5 +49,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review of the docs add-on: actionlint v1.7.12 via go run exits 0; version matches ACTIONLINT_VERSION in ci.yml; the RELEASING.md section is sensibly placed and tells readers to bump both together; ticking item 2 is justified by a documented, no-install command. Workflow change was accepted earlier. Non-blocking matrix.matrix.mock.name skipped-job label is tracked in -followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T09:13:26Z",
+    "verdict": "merge",
+    "notes": "Read the workflow diff: plan job has permissions {}; mock-pr (pull_request) has contents/packages read only; write only in mock (if event_name != pull_request); reusable-template inputs equal the old ones (paths, Dockerfiles, CMD_PATH, image names). On push to main plan runs unconditionally, so the mock matrix (fromJSON of both mocks, fail-fast false) runs with write and pushes as before. actionlint v1.7.12 on .github/workflows: clean; version matches ci.yml. Board validator: no violations. Rebased onto origin/main (was 5 behind) and force-pushed; PR checks mock-gis-pr and mock-billing-pr build-and-push passed on the rebased head. Skipped-job label matrix.mock.name is cosmetic and tracked in the followups task."
   }
 }
