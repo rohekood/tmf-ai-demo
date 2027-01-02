@@ -41,9 +41,15 @@
       "recorded_by": "task-worker",
       "decision": "Untagged hits are handed to the new task test-date-timebomb-untagged-followups (geo-address records_test.go:16 only). The fourth checklist item is met by the touched module account-payment (race tests, lint), the coverage gate and the 28-year run of all other modules; pkg and tests/e2e have no hit (tests/e2e has no date literals; pkg tests inject their clocks).",
       "rationale": "The task forbids editing untagged services."
+    },
+    {
+      "timestamp": "2027-01-02T04:47:15Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework: the follow-up task references geo-address-test-date-timebomb (PR #1301) in its description only, with no depends_on, and its first item is reworded to confirm that task covers the five listed tests. The shopping-cart TestRun_PrunesAbandonedCartsAndTheOldLedger 'erased_customers does not exist' flake is added as a third item of the same follow-up task.",
+      "rationale": "The task file exists only on the #1301 branch (task/done/), not on main, so depends_on would not resolve for the validator; rejected creating a separate task because the flake is a test-reliability item of the same kind and area-neighbour."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/test-date-timebomb-sweep",
     "pr_number": 1307,
