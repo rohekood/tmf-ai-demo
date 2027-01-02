@@ -13,5 +13,11 @@
       "done": true
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/real-gdpr-erasure-audit-redact-index-qualification-followups",
+    "pr_number": 1330,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1330",
+    "pushed_at": "2027-01-02T05:38:27Z"
+  }
 }
