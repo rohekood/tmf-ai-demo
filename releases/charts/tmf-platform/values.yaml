@@ -231,6 +231,8 @@ recommendation:
 # (cmd.inventory.resource.reserve and .release) and qualification's capacity query
 # (query.inventory.resource.capacity), and announces the outcome through the outbox
 # (evt.resource.order.completed, .failed, .cancelled); REST API for orders, catalog and pools.
+# A deployment that runs the checkout saga MUST enable it: it is the only answer to the saga's capacity
+# hold and to qualification's capacity query.
 # It stays off until the deployment provides what it needs: enabling it REQUIRES
 # resource-allocation.env.authIssuerUrl and authAudience (its API needs a bearer token, scopes
 # resourceorder:create:any, resourceorder:cancel:any, resourceorder:read:any,

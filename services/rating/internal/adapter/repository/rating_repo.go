@@ -50,6 +50,15 @@ func (r *Repo) CreateCharges(ctx context.Context, charges []domain.Charge) ([]do
 	return inserted, nil
 }
 
+// OrderRated reports whether the order has a charge stored.
+func (r *Repo) OrderRated(ctx context.Context, orderID string) (bool, error) {
+	var n int64
+	if err := GetTx(ctx, r.db).Model(&ChargeModel{}).Where("order_id = ?", orderID).Limit(1).Count(&n).Error; err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
 // GetCharge returns one charge or domain.ErrNotFound.
 func (r *Repo) GetCharge(ctx context.Context, id string) (domain.Charge, error) {
 	var m ChargeModel

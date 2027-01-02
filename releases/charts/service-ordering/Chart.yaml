@@ -2,5 +2,5 @@ apiVersion: v2
 name: service-ordering
 description: Service Ordering Management (TMF641 service order), consumes the decomposed service orders and drives them through fulfilment, REST API and state events
 type: application
-version: 0.1.0
+version: 0.1.1
 appVersion: "latest"

@@ -1,0 +1,42 @@
+{
+  "title": "Follow-ups from gap-025-service-ordering-termination-after-retry-followups-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR 1381 (https://github.com/rohekood/tmf-ai-demo/pull/1381) of gap-025-service-ordering-termination-after-retry-followups-followups-followups-followups-followups.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/service-ordering",
+  "depends_on": [
+    "gap-025-service-ordering-termination-after-retry-followups-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "termination_retry_test.go advisoryLockWaiting: the pg_locks query filters only locktype = 'advisory' AND NOT granted, cluster-wide. Scope it to the test's database (database = (SELECT oid FROM pg_database WHERE datname = current_database())) and, if practical, to the lock key (classid/objid of hashtextextended('service_orders:<product order id>', 0)), so an ungranted advisory lock from another database or lock can never release the gate early. Safe today (no t.Parallel, one Postgres per package run) but not specific",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T10:10:34Z",
+      "recorded_by": "task-worker",
+      "decision": "advisoryLockWaiting takes classid/objid/objsubid from a real LockExternalID call (read back from pg_locks for the holding backend in the test's database), instead of recomputing hashtextextended in the test.",
+      "rationale": "Rejected re-deriving the key with hashtextextended('service_orders:<id>', 0) split into high/low 32 bits in the test: that copies the prefix and hashing and would drift silently from LockExternalID. Reading the key the code actually locks cannot drift. Waiters are counted only in the same database and on that key."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-service-ordering-termination-after-retry-followups-followups-followups-followups-followups-followups",
+    "pr_number": 1383,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1383",
+    "pushed_at": "2027-01-02T10:10:55Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T10:15:58Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1383",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Test-only. lockedKey runs inside tm.Run (commit/rollback releases the xact lock) and filters pg_locks on pg_backend_pid() and the test database. -race -p 1 -count=5 passed; coverage 100%; golangci-lint clean. Mutations: objid+1 in the waiter query timed the gate out (gate not released within 1m0s); removing the lock in LockExternalID fails the concurrent test (in lockedKey, no row)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T10:19:33Z",
+    "verdict": "merge",
+    "notes": "Skimmed diff (test-only). Re-ran termination/retry tests -race -p 1 -count=3: pass. Mutation (perturbed objid key in advisoryLockWaiting): ConcurrentTickets fails 'gate not released', reverted. service-ordering coverage gate 100%, golangci-lint 0 issues, board validator clean. Branch not behind main."
+  }
+}

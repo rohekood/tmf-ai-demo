@@ -163,7 +163,10 @@ describe('OrderStatusPage', () => {
         expect(notice).toHaveTextContent('Order ID: order-held-1');
         expect(screen.queryByRole('alert')).toBeNull();
         expect(screen.queryByRole('link', { name: 'Modify Cart' })).toBeNull();
-        expect(screen.getByTestId('step-inventory')).toHaveAttribute('data-status', 'pending');
+        // TMF622 "held" is not "inProgress": own heading, no step tracker.
+        expect(screen.getByRole('heading', { level: 1, name: 'Order Under Review' })).toBeInTheDocument();
+        expect(screen.queryByText('Processing Order')).toBeNull();
+        expect(screen.queryByTestId('step-inventory')).toBeNull();
     });
 
     it('still says under review for a held order without reasons or an order id yet', () => {

@@ -3,6 +3,7 @@ package ratelimit
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"net/netip"
 	"strconv"
@@ -117,4 +118,25 @@ func parsePrefix(s string) (netip.Prefix, error) {
 		return netip.Prefix{}, err
 	}
 	return netip.PrefixFrom(a, a.BitLen()), nil
+}
+
+// LogTrustedProxies logs the trusted proxy ranges at startup so an operator can
+// compare them with the proxy that fronts the BFF. With limiting on and none
+// configured it warns: every request is then keyed by the TCP peer, so behind
+// nginx all clients share the proxy's address and one noisy client exhausts the
+// per-address buckets (preauth, ip) for everyone.
+func (c Config) LogTrustedProxies(log *slog.Logger) {
+	if !c.Enabled {
+		return
+	}
+	if len(c.TrustedProxies) == 0 {
+		log.Warn("rate limiting: RATE_LIMIT_TRUSTED_PROXIES is empty; every request is keyed by its TCP peer, " +
+			"so behind a proxy all clients share one per-address bucket (set it to match the fronting proxy)")
+		return
+	}
+	ranges := make([]string, len(c.TrustedProxies))
+	for i, p := range c.TrustedProxies {
+		ranges[i] = p.String()
+	}
+	log.Info("rate limiting: trusted proxies (must match the fronting proxy or ingress)", "trusted_proxy_ranges", ranges)
 }
