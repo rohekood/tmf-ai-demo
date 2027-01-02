@@ -77,5 +77,10 @@
       }
     ],
     "notes": "BFF go gate 100%, ui gate 100%, golangci-lint/go vet/gofmt/eslint/tsc clean, smoke my-notifications* passed and screenshots checked. Mutation (forwarding browser query to upstream) killed by TestEngagement_NotificationsAreScopedToTheVerifiedCustomer. Customer id only from verified session; :any scopes safe since every call carries server-resolved receiver.id/relatedParty.id; upstream text never relayed. MOVED item is verbatim original text, none deleted. Open: the MOVED item stays unticked, so closing depends on the owner MOVED tick policy. GitHub CI only showed Analyze jobs pending at review time."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T11:53:21Z",
+    "verdict": "merge",
+    "notes": "After the review, only the board file changed (MOVED item ticked under the owner's 2027-01-02 decision, docs/TASK_BOARD_CONVENTIONS.md step 4); no other checklist changed. Receiving task gap-025-customer-engagement-bff-ui-followups exists and carries the compose smoke with the dev-auth profile (open item). Rebased onto origin/main (was 25 behind). Re-ran: validate_tasks.py (no violations), bff Go coverage gate 100.0%, full UI vitest coverage gate 100% (187 files, 2099 tests pass). Skimmed the diff."
   }
 }
