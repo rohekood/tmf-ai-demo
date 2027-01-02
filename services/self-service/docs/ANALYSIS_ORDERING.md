@@ -743,7 +743,7 @@ Check over RPC, and only an `approved` or `referred` answer goes on. `declined` 
 **New BFF Endpoint**: `GET /api/orders/saga/{sagaId}`
 
 Response 200 (the POCV saga instance, forwarded unchanged; a completed example is
-[`contracts/saga-status-completed.json`](contracts/saga-status-completed.json), asserted by the
+[`testdata/contracts/saga/reply.pocv.saga.status.completed.json`](../../../testdata/contracts/saga/reply.pocv.saga.status.completed.json), asserted by the
 POCV, BFF and UI tests):
 
 ```

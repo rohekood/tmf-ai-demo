@@ -1,7 +1,9 @@
 package domain
 
 import (
+	"bytes"
 	"encoding/json"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -218,5 +220,19 @@ func TestNormalizeDeclineReason(t *testing.T) {
 		if got := NormalizeDeclineReason(in); got != want {
 			t.Errorf("NormalizeDeclineReason(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// services/order-management (untagged, not edited here) still reads its completed-saga example from the old
+// services/self-service/docs/contracts copy; until it moves to testdata/contracts/saga
+// (task order-management-saga-contract-fixture-path) the two must stay identical.
+func TestLegacySagaStatusCompletedCopyMatchesTheContractFixture(t *testing.T) {
+	legacy, err := os.ReadFile("../../../../self-service/docs/contracts/saga-status-completed.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	canonical := contract.Fixture(t, "saga/reply.pocv.saga.status.completed.json")
+	if !bytes.Equal(bytes.TrimSpace(legacy), bytes.TrimSpace(canonical)) {
+		t.Fatal("services/self-service/docs/contracts/saga-status-completed.json differs from testdata/contracts/saga/reply.pocv.saga.status.completed.json; keep them identical")
 	}
 }

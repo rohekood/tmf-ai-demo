@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T04:19:24Z",
@@ -40,6 +40,12 @@
       "recorded_by": "task-worker",
       "decision": "Left the comment in services/order-management/internal/usecase/contract_test.go that still names the old docs/contracts path.",
       "rationale": "order-management is an untagged service that must not be touched; it is a comment only (the test does not read the file)."
+    },
+    {
+      "timestamp": "2027-01-02T04:21:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Correcting the earlier decision about services/order-management/internal/usecase/contract_test.go: that test DOES read services/self-service/docs/contracts/saga-status-completed.json at runtime (line 64). The old completed copy is restored so the test keeps passing without editing untagged order-management, and TestLegacySagaStatusCompletedCopyMatchesTheContractFixture (services/pocv domain) fails if it diverges from testdata/contracts/saga/reply.pocv.saga.status.completed.json. Follow-up task order-management-saga-contract-fixture-path switches the reader and deletes the copy. ANALYSIS_ORDERING.md now links the canonical fixture.",
+      "rationale": "Any commit under an untagged service can cut its first release, so this PR must not touch order-management. Rejected: editing the test path (touches order-management) and leaving the file deleted (breaks the test). Only the completed fixture is restored since only it is read."
     }
   ],
   "git": {

@@ -17,6 +17,10 @@ services/account-payment services/customer-management/
 
 # order-management reads pocv's ARCHITECTURE.md. The saga-status fixtures are in testdata/contracts/saga (the "* testdata/" rule below).
 services/order-management services/pocv/docs/ARCHITECTURE.md
+# order-management's contract_test.go still reads the old completed-saga copy (task order-management-saga-contract-fixture-path);
+# pocv's TestLegacySagaStatusCompletedCopyMatchesTheContractFixture keeps it identical to testdata/contracts/saga.
+services/order-management services/self-service/docs/contracts/
+services/pocv services/self-service/docs/contracts/
 
 # The BFF's TestHelmChartsNeverEnableLocalIssuer walks every file of every chart.
 services/self-service/bff releases/charts/

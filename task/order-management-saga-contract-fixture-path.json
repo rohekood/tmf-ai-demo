@@ -1,0 +1,18 @@
+{
+  "title": "Point the order-management contract test at the canonical saga fixture",
+  "description": "Split from gap-043-cross-service-contract-tests-followups. services/order-management/internal/usecase/contract_test.go reads services/self-service/docs/contracts/saga-status-completed.json, a copy kept only for it (a POCV drift test keeps it identical to testdata/contracts/saga/reply.pocv.saga.status.completed.json). NOTE: this touches the untagged services/order-management, where any commit can cut its first release, so it waits for the owner's first-release decision.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/order-management",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "In services/order-management/internal/usecase/contract_test.go switch the read at line 64 and the comment at line 29 to testdata/contracts/saga/reply.pocv.saga.status.completed.json; run TestReplyMatchesTheDocumentedContract.",
+      "done": false
+    },
+    {
+      "step": "Delete services/self-service/docs/contracts/saga-status-completed.json and TestLegacySagaStatusCompletedCopyMatchesTheContractFixture in services/pocv/internal/core/domain/saga_test.go.",
+      "done": false
+    }
+  ]
+}

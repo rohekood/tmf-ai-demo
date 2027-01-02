@@ -287,6 +287,7 @@ real_case_absent import-guards-ignore-readme services/rating/README.md pkg
 real_case_absent import-guards-ignore-migration services/rating/internal/migrations/1_x.sql services/pocv
 real_case import-guards-go-mod services/rating/go.mod pkg,services/pocv
 real_case pocv-reads-saga-contracts testdata/contracts/saga/new.json services/pocv
+real_case legacy-saga-copy services/self-service/docs/contracts/saga-status-completed.json services/pocv,services/order-management
 real_case pkg-erasure-docs-personal-data docs/architecture/PERSONAL_DATA.md pkg
 real_case pkg-erasure-docs-secrets docs/PRODUCTION_SECRETS.md pkg
 real_case pkg-erasure-docs-backup docs/BACKUP_RESTORE.md pkg
