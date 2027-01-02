@@ -382,3 +382,27 @@ func TestDunningPass_ABillWhoseStepKeepsFailingIsReportedAsStuckUntilItMoves(t *
 	assert.Equal(t, 1, r.pass(t, 20))
 	assert.Empty(t, r.svc.failing, "a bill that moved is not remembered")
 }
+
+func TestDunningPass_ABillThatLeavesTheOpenSetIsForgottenByTheFailureCounter(t *testing.T) {
+	r := newDunningRig()
+	r.dun.fail["StartDunning"] = errors.New("db down")
+	r.pass(t, 20)
+	assert.Len(t, r.svc.failing, 1, "the failing bill is counted")
+
+	// The bill is paid out of band before it is ever recorded: it is in no set any more.
+	delete(r.dun.fail, "StartDunning")
+	r.dun.cases["b1"].AmountDue = 0
+	r.pass(t, 20)
+	assert.Empty(t, r.svc.failing, "a bill no pass sees any more is not remembered")
+}
+
+func TestDunningPass_AFailingOpenBillIsKeptWhileItStaysOpenAndForgottenWhenItLeaves(t *testing.T) {
+	r := newDunningRig()
+	assert.Equal(t, 1, r.pass(t, 20))
+	r.dun.fail["RecordReminder"] = errors.New("db down")
+	r.pass(t, 20)
+	assert.Equal(t, 1, r.svc.failing["b1"], "still open: its count stays")
+	r.dun.cases["b1"].State, r.dun.cases["b1"].AmountDue = domain.DunningResolved, 0
+	r.pass(t, 20)
+	assert.Empty(t, r.svc.failing, "left the open set")
+}
