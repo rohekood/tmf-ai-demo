@@ -49,7 +49,7 @@ func TestMigrate_ReportsAConflictingSchema(t *testing.T) {
 func TestMigrations_DownAndUpAgain(t *testing.T) {
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
-	require.NoError(t, repository.Steps(url, -4))
+	require.NoError(t, repository.Steps(url, -5))
 	var n int64
 	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM information_schema.tables WHERE table_name = 'charges'`).Scan(&n).Error)
 	assert.Zero(t, n)
@@ -62,7 +62,7 @@ func TestEveryTableHasTheAuditTrigger(t *testing.T) {
 	require.NoError(t, db.Raw(`SELECT table_name FROM information_schema.tables
 		WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name NOT IN ('schema_migrations', 'outbox_events')`).Scan(&tables).Error)
 	// outbox_events is deliberately not audited (migration 000004): transient relay bookkeeping.
-	require.ElementsMatch(t, []string{"charges"}, tables)
+	require.ElementsMatch(t, []string{"charges", "charge_reversals"}, tables)
 	for _, table := range tables {
 		var n int64
 		require.NoError(t, db.Raw(`SELECT count(*) FROM information_schema.triggers

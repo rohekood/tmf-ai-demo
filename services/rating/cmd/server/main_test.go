@@ -380,6 +380,45 @@ func TestRun_ConsumerFailures(t *testing.T) {
 	})
 }
 
+// The cancel consumer's own failures stop the service like the order consumer's do, and close the
+// consumer already created.
+func TestRun_CancelConsumerFailures(t *testing.T) {
+	env := func(t *testing.T) func(string) string {
+		return envWith(map[string]string{"DB_URL": newDatabase(t, "rating_cancel_consumer"), cancelQueueEnv: "q.rating.cancel"})
+	}
+	t.Run("create consumer", func(t *testing.T) {
+		calls := 0
+		orig := newConsumerFunc
+		newConsumerFunc = func(*amqp.Connection, string, string, ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			calls++
+			if calls == 2 {
+				return nil, errors.New("channel refused")
+			}
+			return fakeConsumer{calls: new(int), failOn: new(int)}, nil
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), env(t))
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to create consumer q.rating.cancel")
+	})
+
+	t.Run("subscribe", func(t *testing.T) {
+		calls, failOn := 0, 2
+		orig := newConsumerFunc
+		newConsumerFunc = func(*amqp.Connection, string, string, ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			return fakeConsumer{calls: &calls, failOn: &failOn}, nil
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), env(t))
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to subscribe q.rating.cancel to evt.order.management.cancelled")
+	})
+}
+
 func TestRun_ServesProbesAndShutsDown(t *testing.T) {
 	probePort := boundProbePort(t)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -564,6 +603,93 @@ func TestRun_EndToEnd(t *testing.T) {
 	var other []map[string]any
 	getJSON("/tmf-api/customerBillManagement/v4/appliedCustomerBillingRate?billingAccount.id=someone-else", &other)
 	assert.Empty(t, other)
+}
+
+// A cancelled order: with the cancel queue named, every charge of the order is reversed once (kept,
+// flagged reversedAt, announced), whatever the number of deliveries, and a cancel of an unknown
+// order, a not_found result or an order with no charges changes nothing.
+func TestRun_ReversesTheChargesOfACancelledOrder(t *testing.T) {
+	dbURL := newDatabase(t, "rating_cancel_e2e")
+	orderID, customer := uuid.NewString(), "cust-"+uuid.NewString()
+	probePort := boundProbePort(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, envWith(map[string]string{"DB_URL": dbURL, "HTTP_PORT": testProbePort, cancelQueueEnv: "q.rating.cancel"}))
+	}()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	base := "http://127.0.0.1:" + probePort()
+	pub, err := prabbit.NewPublisher(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = pub.Close() }()
+	publish := func(key string, payload map[string]any) {
+		require.NoError(t, pub.Publish(context.Background(), "ex.domain.order", key, payload))
+	}
+	charges := func() []map[string]any {
+		req, err := http.NewRequest(http.MethodGet, base+"/tmf-api/customerBillManagement/v4/appliedCustomerBillingRate?billingAccount.id="+customer, nil)
+		require.NoError(t, err)
+		req.Header.Set("Authorization", "Bearer "+operatorToken())
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		var out []map[string]any
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&out))
+		return out
+	}
+	reversed := func() int {
+		n := 0
+		for _, c := range charges() {
+			for _, ch := range c["characteristic"].([]any) {
+				if ch.(map[string]any)["name"] == "reversedAt" {
+					n++
+				}
+			}
+		}
+		return n
+	}
+	reversedEvents := func() int {
+		n := 0
+		for _, ev := range testPublisher.snapshot() {
+			if ev.Key == "evt.billing.charge.reversed" && strings.Contains(ev.Body, orderID) {
+				assert.Equal(t, "ex.domain.billing", ev.Exchange)
+				n++
+			}
+		}
+		return n
+	}
+	completed := map[string]any{
+		"sagaId": uuid.NewString(), "orderId": orderID, "customerId": customer,
+		"items": []map[string]any{{"id": "i1", "offeringId": "off-1", "quantity": 1, "currency": "EUR", "itemPrice": []map[string]any{
+			{"priceType": "recurring", "unitPrice": 10, "currency": "EUR", "taxRate": 0.2},
+			{"priceType": "oneTime", "unitPrice": 5, "currency": "EUR", "taxRate": 0.2, "netAmount": 5, "taxAmount": 1}}}},
+	}
+	require.Eventually(t, func() bool {
+		publish("evt.order.management.completed", completed)
+		return len(charges()) == 2
+	}, 30*time.Second, 500*time.Millisecond, "the charges were not created")
+
+	// A cancel that is not of a cancelled order, and one of an order that was never rated, change nothing.
+	publish("evt.order.management.cancelled", map[string]any{"orderId": orderID, "result": "not_found"})
+	publish("evt.order.management.cancelled", map[string]any{"orderId": uuid.NewString(), "result": "cancelled"})
+	publish("evt.order.management.cancelled", map[string]any{"orderId": "not-a-uuid", "result": "cancelled"})
+	time.Sleep(2 * time.Second)
+	assert.Zero(t, reversed(), "nothing is reversed yet")
+
+	cancelled := map[string]any{"sagaId": uuid.NewString(), "orderId": orderID, "customerId": customer, "result": "cancelled"}
+	require.Eventually(t, func() bool {
+		publish("evt.order.management.cancelled", cancelled)
+		return reversed() == 2
+	}, 30*time.Second, 500*time.Millisecond, "the charges were not reversed")
+	require.Eventually(t, func() bool { return reversedEvents() == 2 }, 30*time.Second, 50*time.Millisecond)
+
+	publish("evt.order.management.cancelled", cancelled)
+	publish("evt.order.management.cancelled", map[string]any{"orderId": orderID, "result": "already_cancelled"})
+	time.Sleep(2500 * time.Millisecond) // two relay polls
+	assert.Equal(t, 2, reversedEvents(), "one event per charge, however often the cancel is delivered")
+	assert.Len(t, charges(), 2, "the charges are kept")
 }
 
 // The production failure: the broker drops the service's connections while it runs. The consumer

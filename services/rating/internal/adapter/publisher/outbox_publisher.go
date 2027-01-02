@@ -27,6 +27,12 @@ func (p *OutboxPublisher) PublishChargeCreated(ctx context.Context, c domain.Cha
 	return p.save(ctx, RoutingKeyChargeCreated, ChargeCreatedPayload(c))
 }
 
+// PublishChargeReversed records evt.billing.charge.reversed: the charge's resource with the
+// reversedAt characteristic (set by the use case).
+func (p *OutboxPublisher) PublishChargeReversed(ctx context.Context, c domain.Charge) error {
+	return p.save(ctx, RoutingKeyChargeReversed, ChargeCreatedPayload(c))
+}
+
 // ChargeCreatedPayload is the body of evt.billing.charge.created for c, as stored in the outbox
 // row. It is exported so the read API's tests can hold the event to the same field set as the
 // resource the API returns for the charge.

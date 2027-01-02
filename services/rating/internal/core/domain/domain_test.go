@@ -311,3 +311,13 @@ func TestWithTaxRates_Refuses(t *testing.T) {
 		assert.ErrorContains(t, err, tc.msg, name)
 	}
 }
+
+func TestOrderCancelled(t *testing.T) {
+	ok := domain.OrderCancelled{OrderID: uuid.NewString(), Result: domain.CancelResultCancelled}
+	assert.NoError(t, ok.Validate())
+	assert.ErrorIs(t, domain.OrderCancelled{OrderID: "x"}.Validate(), domain.ErrInvalidEvent)
+
+	for result, want := range map[string]bool{"cancelled": true, "already_cancelled": true, "not_found": false, "": false} {
+		assert.Equal(t, want, domain.OrderCancelled{Result: result}.Reverses(), result)
+	}
+}

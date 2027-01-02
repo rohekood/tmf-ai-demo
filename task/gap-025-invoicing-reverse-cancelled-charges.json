@@ -1,0 +1,37 @@
+{
+  "title": "Invoicing does not bill, or credits, the reversed charges of a cancelled order",
+  "description": "Follow-up of gap-025-rating-reverse-on-cancel (TMF622 cancelProductOrder, TMF678). Rating now records a reversal per charge of a cancelled order (table charge_reversals), shows it as the characteristic reversedAt on the appliedCustomerBillingRate it returns and announces evt.billing.charge.reversed (docs/interfaces/billing.json; decision in services/rating/docs/ARCHITECTURE.md s.9). Rating cannot know whether a charge is on a bill, so billing-invoicing, which owns the bills, must act: a reversed charge not on a bill is not billed (held, reason orderCancelled, like productTerminated); a reversed charge already on a bill is credited by one credit note for its net, VAT and gross in full (no pro-rata: an order is cancelled before installation), applied to the next bill. Until this is built a reversed charge is still billed.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/billing-invoicing, docs/interfaces",
+  "depends_on": [
+    "gap-025-rating-reverse-on-cancel"
+  ],
+  "checklist": [
+    {
+      "step": "Ratingclient reads the reversedAt characteristic of a charge; a bill run skips a reversed charge that is not on a bill and reports it in heldCharge with reason orderCancelled",
+      "done": false
+    },
+    {
+      "step": "A reversed charge already on a bill gets one credit note (net, VAT and gross in full), once per charge under the account's lock, even if the event arrives before, after or during a bill run; a redelivery changes nothing",
+      "done": false
+    },
+    {
+      "step": "Consume evt.billing.charge.reversed only if a push is needed beyond the read (queue, binding and gated consumer in scripts/rabbitmq/definitions.json with the topology tests, and a raise-gitops task); otherwise record the decision to read reversedAt only",
+      "done": false
+    },
+    {
+      "step": "Tests for both cases and the race, docs in services/billing-invoicing/docs/ARCHITECTURE.md, full tests and the 100% coverage gate",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T01:13:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Created by gap-025-rating-reverse-on-cancel for the invoicing half of the reversal.",
+      "rationale": "services/billing-invoicing is being changed by other tasks and this task's area is services/rating, so the invoicing behaviour is its own task instead of being folded in."
+    }
+  ]
+}

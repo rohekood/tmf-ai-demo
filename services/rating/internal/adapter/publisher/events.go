@@ -15,7 +15,10 @@ import (
 // envelope (eventId, eventType, event), which the project's events do not use.
 const (
 	RoutingKeyChargeCreated = "evt.billing.charge.created"
-	ExchangeBilling         = "ex.domain.billing"
+	// RoutingKeyChargeReversed announces a charge reversed because its order was cancelled: the
+	// same resource as the created event, with the reversedAt characteristic.
+	RoutingKeyChargeReversed = "evt.billing.charge.reversed"
+	ExchangeBilling          = "ex.domain.billing"
 
 	// chargePath is the read API's collection (the handler package's ChargePath): href is the
 	// charge's address there.
@@ -106,6 +109,9 @@ func toChargeCreated(c domain.Charge) chargeCreated {
 			{Name: "offeringId", Value: c.OfferingID},
 			{Name: "quantity", Value: strconv.FormatInt(c.Quantity, 10)},
 		}
+	}
+	if !c.ReversedAt.IsZero() {
+		r.Characteristic = append(r.Characteristic, characteristic{Name: "reversedAt", Value: c.ReversedAt.UTC().Format(time.RFC3339)})
 	}
 	return chargeCreated{Rate: r}
 }

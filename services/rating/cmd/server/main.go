@@ -46,6 +46,11 @@ const (
 	// queue bound to its completed event (scripts/rabbitmq/definitions.json).
 	orderExchange = "ex.domain.order"
 	ratingQueue   = "q.rating"
+	// cancelQueueEnv names the queue of cancelled product orders (q.rating.cancel, bound to
+	// evt.order.management.cancelled). Unset means the consumer is off: the queue is provisioned by
+	// the broker topology (tmf-gitops), which must have it before the variable is set, because the
+	// apps declare passively and would not start without it.
+	cancelQueueEnv = "RATING_ORDER_CANCEL_QUEUE"
 	// defaultOutboxRetention is how long a published outbox row is kept, unless
 	// RATING_OUTBOX_RETENTION says otherwise.
 	defaultOutboxRetention = 7 * 24 * time.Hour
@@ -180,7 +185,27 @@ func run(ctx context.Context, getEnv func(string) string) error {
 			_ = c.Close()
 			return nil, fmt.Errorf("failed to subscribe %s to %s: %w", ratingQueue, rabbitmq.EvtOrderManagementCompleted, err)
 		}
-		return func() { _ = c.Close() }, nil
+		closers := []func(){func() { _ = c.Close() }}
+		// The cancel consumer has its own queue and connection channel; it is off unless the queue
+		// is named (see cancelQueueEnv).
+		if q := getEnv(cancelQueueEnv); q != "" {
+			cc, err := newConsumerFunc(conn, orderExchange, q, rabbitmq.WithMessageTimeout(30*time.Second))
+			if err != nil {
+				_ = c.Close()
+				return nil, fmt.Errorf("failed to create consumer %s: %w", q, err)
+			}
+			if err := cc.Subscribe(rabbitmq.EvtOrderManagementCancelled, events.HandleOrderCancelled); err != nil {
+				_ = cc.Close()
+				_ = c.Close()
+				return nil, fmt.Errorf("failed to subscribe %s to %s: %w", q, rabbitmq.EvtOrderManagementCancelled, err)
+			}
+			closers = append(closers, func() { _ = cc.Close() })
+		}
+		return func() {
+			for _, f := range closers {
+				f()
+			}
+		}, nil
 	}
 	conn, err := dialRabbit(rabbitURL)
 	if err != nil {

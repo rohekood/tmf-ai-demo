@@ -168,6 +168,53 @@ func (s *Service) rateOrder(ctx context.Context, e domain.OrderEvent) ([]domain.
 	return inserted, nil
 }
 
+// ReverseOrder reverses the charges of an order that was cancelled (TMF622 cancelProductOrder,
+// evt.order.management.cancelled): a reversal record per charge, never a delete, and one
+// evt.billing.charge.reversed per charge reversed, in the same transaction. It is idempotent per
+// charge by the reversal's primary key, so a redelivery, a duplicate or a second replica reverses
+// nothing more; an order with no charges (never rated, or a usage-only customer) and a not_found
+// result are no-ops. Usage charges belong to no order and are never reversed.
+func (s *Service) ReverseOrder(ctx context.Context, e domain.OrderCancelled) error {
+	if err := e.Validate(); err != nil {
+		return err
+	}
+	if !e.Reverses() {
+		slog.InfoContext(ctx, "order cancel without a cancelled order: nothing reversed", "orderId", e.OrderID, "result", e.Result)
+		return nil
+	}
+	existing, err := s.repo.OrderCharges(ctx, e.OrderID)
+	if err != nil {
+		return err
+	}
+	if len(existing) == 0 {
+		slog.InfoContext(ctx, "cancelled order has no charges: nothing reversed", "orderId", e.OrderID)
+		return nil
+	}
+	// A customer without an account still has its charges reversed (the account only names them).
+	accountID, err := s.readAccount(ctx, existing[0].CustomerID)
+	if err != nil {
+		return err
+	}
+	var reversed []domain.Charge
+	if err := s.tm.Run(ctx, func(ctx context.Context) (err error) {
+		if reversed, err = s.repo.ReverseOrderCharges(ctx, e.OrderID, s.now()); err != nil {
+			return err
+		}
+		for _, c := range reversed {
+			c.AccountID = accountID
+			if err := s.pub.PublishChargeReversed(ctx, c); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	slog.InfoContext(ctx, "order charges reversed", "orderId", e.OrderID, "customerId", existing[0].CustomerID,
+		"charges", len(existing), "reversed", len(reversed))
+	return nil
+}
+
 func (s *Service) GetCharge(ctx context.Context, id string) (domain.Charge, error) {
 	if _, err := uuid.Parse(id); err != nil {
 		return domain.Charge{}, domain.ErrNotFound

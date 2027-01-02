@@ -688,6 +688,15 @@
       "arguments": {}
     },
     {
+      "name": "q.rating.cancel.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
       "name": "q.service.ordering.activation.dlx",
       "vhost": "/",
       "type": "fanout",
@@ -1584,6 +1593,22 @@
     },
     {
       "name": "q.rating.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.rating.cancel",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.rating.cancel.dlx"
+      }
+    },
+    {
+      "name": "q.rating.cancel.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -3035,6 +3060,22 @@
       "source": "q.rating.dlx",
       "vhost": "/",
       "destination": "q.rating.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.order",
+      "vhost": "/",
+      "destination": "q.rating.cancel",
+      "destination_type": "queue",
+      "routing_key": "evt.order.management.cancelled",
+      "arguments": {}
+    },
+    {
+      "source": "q.rating.cancel.dlx",
+      "vhost": "/",
+      "destination": "q.rating.cancel.dlq",
       "destination_type": "queue",
       "routing_key": "",
       "arguments": {}

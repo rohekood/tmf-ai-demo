@@ -149,3 +149,92 @@ func TestDefinitionsDeclareTheBillingExchangeForTheChargeEvent(t *testing.T) {
 			"a consumer of the charge event is bound: update docs/interfaces/billing.json and this test")
 	}
 }
+
+// The cancel consumer is off unless RATING_ORDER_CANCEL_QUEUE names its queue (the queue must exist
+// in the broker first: the apps declare passively), and then it consumes exactly that queue, which
+// the definitions bind to the cancelled event.
+func TestRun_TheCancelConsumerIsOffByDefaultAndOnWhenTheQueueIsNamed(t *testing.T) {
+	var rec topologytest.Recorder
+	orig := newConsumerFunc
+	newConsumerFunc = rec.NewConsumerWithConnection
+	defer func() { newConsumerFunc = orig }()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, envWith(map[string]string{"DB_URL": newDatabase(t, "rating_cancel_topology"), cancelQueueEnv: "q.rating.cancel"}))
+	}()
+
+	require.True(t, rec.Await(2, 60*time.Second), "consumers recorded: %v", rec.Queues())
+	cancel()
+	require.NoError(t, <-done)
+
+	topologytest.AssertConsumes(t, &rec, "q.rating", "q.rating.cancel")
+	assert.Contains(t, topologytest.Routes(t, orderExchange, "evt.order.management.cancelled"), "q.rating.cancel")
+	assert.NotContains(t, topologytest.Routes(t, orderExchange, "evt.order.management.cancelled"), "q.rating",
+		"the completed-order queue never gets a cancel")
+	assert.NotContains(t, topologytest.Routes(t, orderExchange, "evt.order.management.completed"), "q.rating.cancel")
+}
+
+// Provisioned by definitions.json alone: its own dead-letter exchange and queue, and nothing else
+// feeding the queue.
+func TestDefinitionsBindTheCancelQueue(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "scripts", "rabbitmq", "definitions.json"))
+	require.NoError(t, err)
+	var defs struct {
+		Exchanges []struct {
+			Name       string `json:"name"`
+			Type       string `json:"type"`
+			Durable    bool   `json:"durable"`
+			AutoDelete bool   `json:"auto_delete"`
+		} `json:"exchanges"`
+		Queues []struct {
+			Name       string         `json:"name"`
+			Durable    bool           `json:"durable"`
+			AutoDelete bool           `json:"auto_delete"`
+			Arguments  map[string]any `json:"arguments"`
+		} `json:"queues"`
+		Bindings []struct {
+			Source          string `json:"source"`
+			Destination     string `json:"destination"`
+			DestinationType string `json:"destination_type"`
+			Key             string `json:"routing_key"`
+		} `json:"bindings"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &defs))
+
+	fed := map[string]bool{}
+	dead := false
+	for _, b := range defs.Bindings {
+		if b.Destination == "q.rating.cancel" {
+			assert.Equal(t, "queue", b.DestinationType)
+			fed[b.Source+" : "+b.Key] = true
+		}
+		dead = dead || (b.Source == "q.rating.cancel.dlx" && b.Destination == "q.rating.cancel.dlq" && b.Key == "")
+	}
+	assert.Equal(t, map[string]bool{"ex.domain.order : evt.order.management.cancelled": true}, fed)
+	assert.True(t, dead, "the dead-letter exchange feeds the dead-letter queue")
+
+	queues := map[string]map[string]any{}
+	for _, q := range defs.Queues {
+		queues[q.Name] = q.Arguments
+		if q.Name == "q.rating.cancel" || q.Name == "q.rating.cancel.dlq" {
+			assert.True(t, q.Durable, q.Name)
+			assert.False(t, q.AutoDelete, q.Name)
+		}
+	}
+	require.Contains(t, queues, "q.rating.cancel")
+	assert.Equal(t, map[string]any{"x-dead-letter-exchange": "q.rating.cancel.dlx"}, queues["q.rating.cancel"])
+	assert.Contains(t, queues, "q.rating.cancel.dlq")
+	found := 0
+	for _, e := range defs.Exchanges {
+		if e.Name == "q.rating.cancel.dlx" {
+			found++
+			assert.Equal(t, "fanout", e.Type)
+			assert.True(t, e.Durable)
+			assert.False(t, e.AutoDelete)
+		}
+	}
+	assert.Equal(t, 1, found)
+}

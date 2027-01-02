@@ -100,6 +100,36 @@ type Charge struct {
 	// Billed is false until an invoice picks the charge up (TMF678 isBilled).
 	Billed  bool
 	RatedAt time.Time
+	// ReversedAt is when the charge was reversed because its order was cancelled (zero when it
+	// was not). The charge itself is never changed or deleted: the reversal is a record beside it.
+	ReversedAt time.Time
+}
+
+// Results of evt.order.management.cancelled (docs/interfaces/order-management.json): an order that
+// is cancelled now, or was before (a redelivery), has its charges reversed; not_found has none.
+const (
+	CancelResultCancelled        = "cancelled"
+	CancelResultAlreadyCancelled = "already_cancelled"
+)
+
+// OrderCancelled is what Rating reads from evt.order.management.cancelled.
+type OrderCancelled struct {
+	OrderID string
+	Result  string
+}
+
+// Validate refuses an event that can never be processed: an orderId that is no UUID.
+func (e OrderCancelled) Validate() error {
+	if _, err := uuid.Parse(e.OrderID); err != nil {
+		return fmt.Errorf("%w: orderId is not a UUID", ErrInvalidEvent)
+	}
+	return nil
+}
+
+// Reverses reports whether the event cancels an order that existed: only then are its charges
+// reversed (not_found, or a result this version does not know, changes nothing).
+func (e OrderCancelled) Reverses() bool {
+	return e.Result == CancelResultCancelled || e.Result == CancelResultAlreadyCancelled
 }
 
 // OrderEvent is what Rating reads from evt.order.management.completed: the order, its customer

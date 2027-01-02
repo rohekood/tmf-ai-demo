@@ -4,6 +4,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"time"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -68,7 +69,91 @@ func (r *Repo) GetCharge(ctx context.Context, id string) (domain.Charge, error) 
 		}
 		return domain.Charge{}, err
 	}
-	return m.toDomain(), nil
+	c := m.toDomain()
+	if err := r.attachReversals(ctx, []*domain.Charge{&c}); err != nil {
+		return domain.Charge{}, err
+	}
+	return c, nil
+}
+
+// reversal is a charge_reversals row.
+type reversal struct {
+	ChargeID   string
+	ReversedAt time.Time
+}
+
+// attachReversals sets ReversedAt on the charges that have a reversal.
+func (r *Repo) attachReversals(ctx context.Context, charges []*domain.Charge) error {
+	if len(charges) == 0 {
+		return nil
+	}
+	ids := make([]string, len(charges))
+	for i, c := range charges {
+		ids[i] = c.ID
+	}
+	var rows []reversal
+	if err := GetTx(ctx, r.db).Table("charge_reversals").Where("charge_id IN ?", ids).Find(&rows).Error; err != nil {
+		return err
+	}
+	at := make(map[string]time.Time, len(rows))
+	for _, row := range rows {
+		at[row.ChargeID] = row.ReversedAt.UTC()
+	}
+	for _, c := range charges {
+		c.ReversedAt = at[c.ID]
+	}
+	return nil
+}
+
+// OrderCharges returns the charges of the order, oldest first, reversed ones included.
+func (r *Repo) OrderCharges(ctx context.Context, orderID string) ([]domain.Charge, error) {
+	var rows []ChargeModel
+	if err := GetTx(ctx, r.db).Where("order_id = ?", orderID).Order("rated_at, item_key, type, id").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	return r.withReversals(ctx, rows)
+}
+
+func (r *Repo) withReversals(ctx context.Context, rows []ChargeModel) ([]domain.Charge, error) {
+	out := make([]domain.Charge, len(rows))
+	ptrs := make([]*domain.Charge, len(rows))
+	for i, m := range rows {
+		out[i] = m.toDomain()
+		ptrs[i] = &out[i]
+	}
+	if err := r.attachReversals(ctx, ptrs); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ReverseOrderCharges inserts a reversal for every charge of the order that has none, in one
+// statement: ON CONFLICT DO NOTHING on the primary key is the idempotency, and RETURNING names the
+// charges this call reversed (a concurrent replica reverses the others, each charge once).
+func (r *Repo) ReverseOrderCharges(ctx context.Context, orderID string, at time.Time) ([]domain.Charge, error) {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	if err := tx.Raw(`INSERT INTO charge_reversals (charge_id, order_id, reversed_at)
+		SELECT id, order_id, ? FROM charges WHERE order_id = ?
+		ON CONFLICT (charge_id) DO NOTHING RETURNING charge_id`, at.UTC(), orderID).Scan(&ids).Error; err != nil {
+		return nil, err
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	var rows []ChargeModel
+	if err := tx.Where("id IN ?", ids).Order("rated_at, item_key, type, id").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]domain.Charge, len(rows))
+	for i, m := range rows {
+		out[i] = m.toDomain()
+		out[i].ReversedAt = at.UTC()
+	}
+	return out, nil
 }
 
 // ListCharges returns a page of the customer's charges (free usage, a stored zero charge, is not one), newest first, and their total.
@@ -82,9 +167,9 @@ func (r *Repo) ListCharges(ctx context.Context, customerID string, offset, limit
 	if err := q.Order("rated_at DESC, order_id, item_key, type, id").Offset(offset).Limit(limit).Find(&rows).Error; err != nil {
 		return nil, 0, err
 	}
-	out := make([]domain.Charge, len(rows))
-	for i, m := range rows {
-		out[i] = m.toDomain()
+	out, err := r.withReversals(ctx, rows)
+	if err != nil {
+		return nil, 0, err
 	}
 	return out, total, nil
 }
