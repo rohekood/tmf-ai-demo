@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from billing-dlq-test-isolation-flake-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #1339 (task billing-dlq-test-isolation-flake-followups-followups-followups-followups).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/billing-invoicing",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T07:44:24Z",
@@ -31,5 +30,12 @@
     "pr_number": 1364,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1364",
     "pushed_at": "2027-01-02T07:44:40Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T07:51:42Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1364",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full package race test and 100% coverage gate pass locally, golangci-lint clean. Mutation (postgres.Run with context.Background()) makes TestRealStartersUseTheGivenContext fail; pass path starts no containers. Leak analysis checked against testcontainers-go v0.45.0 docker.go (create error returns nil at 1329; later failures return ctr at 1368/1378). Source reading accepted for item 2 (check, otherwise document)."
   }
 }
