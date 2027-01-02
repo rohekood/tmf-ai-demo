@@ -305,7 +305,7 @@ func TestErasePerson_AuditRowsKeepOnlyTheWhitelist(t *testing.T) {
 // Migrations 000017, 000019, 000020 and 000021 walk down and up again.
 func TestMigrations17And19RoundTrip(t *testing.T) {
 	db, m := newMigrationDB(t)
-	require.NoError(t, m.Up())
+	require.NoError(t, m.Migrate(21))
 	has := func(q string) bool { return countOf(t, db, q) == 1 }
 
 	require.NoError(t, m.Steps(-1)) // 21: the child tables leave the audit

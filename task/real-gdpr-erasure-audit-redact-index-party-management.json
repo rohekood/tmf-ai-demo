@@ -1,7 +1,7 @@
 {
   "title": "party-management: index the audit redaction lookup",
   "description": "Parent task real-gdpr-erasure-audit-redact-scan-cost added to the erasure kit the opt-in indexed lookup of audit.redact_subject: audit.redact_subject scans all of audit.logged_actions in the erase transaction (measured 4 to 6 s over 1 000 000 audit rows, linear in the table, under the per-customer advisory lock). The kit now renders, as new migrations, the expression indexes (erasure.AuditRedactIndexMigrations: one CREATE INDEX CONCURRENTLY file each) and the function re-rendered with AuditRedactConfig.IndexedLookup true (13 to 24 ms). This task adopts them in party-management (services/party-management/internal/infrastructure/postgres/migrations). Read docs/architecture/MIGRATIONS.md s.3 (CONCURRENTLY files) first.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/party-management",
   "depends_on": [
@@ -10,15 +10,49 @@
   "checklist": [
     {
       "step": "Reuse the service's AuditRedactConfig (same Tables, AppRole and PseudonymiseActor as its current audit redact migration). Add one new migration pair per entry of erasure.AuditRedactIndexMigrations(cfg), in the order returned, each .up.sql and .down.sql being exactly the rendered Up and Down (single statement, no transaction, no lock_timeout), then one further pair whose up re-renders audit.redact_subject with IndexedLookup true (down restores the previous rendering). Next free versions on main; no edit to an applied file",
-      "done": false
+      "done": true
     },
     {
       "step": "The service's migration test asserts the files equal the kit's rendering (as its existing audit redact test does), applies them on a real Postgres from the previous version with audit rows in place, checks the indexes are valid and that an erase redacts the same rows as before",
-      "done": false
+      "done": true
     },
     {
       "step": "Run the service's erase tests and coverage gate; note in the service docs/ARCHITECTURE.md the indexes and that rolling back past the function migration needs nothing (the older function works with the indexes)",
-      "done": false
+      "done": true
     }
-  ]
+  ],
+  "stage": "in_review",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:02:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Migrations 000022-000032 are the 11 kit index files (five id keys as original/new pairs plus user_name) and 000033 re-renders audit.redact_subject with IndexedLookup true; the down of 000033 is the kit's non-indexed rendering of the 000021 whitelist. Existing TestMigrations17And19RoundTrip now migrates to 21 instead of Up so its Steps(-1) walk still starts at 000021. No chart change.",
+      "rationale": "Kit order and content are pinned by a test. The down restores the previous function (the 000021 rendering) rather than the 000019 body, since 000021 is the function in force before this change. Rejected: a chart bump, since migrations alone are enough (they run at service start)."
+    },
+    {
+      "timestamp": "2027-01-01T23:21:12Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed the migration test: the whole-row reference uses an alias (FROM audit.logged_actions a ... to_jsonb(a)); the 'nothing names the subject' check strips the tombstone erased-<id> before matching the id (the tombstone contains the id by design); redacted-content and row-count comparisons ignore table_name = 'schema_migrations' rows (audited migration bookkeeping that differs between runs); replaced a redundant second Migrate(21) (ErrNoChange) with an assertion that the DB is at version 21, clean, before m.Up().",
+      "rationale": "Rejected relaxing the indexes-valid or same-rows assertions: they stay (11 valid indexes, before == after redaction, non-empty). Rejected excluding more tables from the comparison: only migration bookkeeping is filtered. Proven with TESTCONTAINERS_HOST_OVERRIDE set: full services/party-management tests pass with -race -p 1, coverage gate prints 100.0%, golangci-lint 0 issues."
+    }
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-audit-redact-index-party-management",
+    "pr_number": 1173,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1173",
+    "pushed_at": "2027-01-01T21:02:41Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T23:07:08Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1173",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "TestAuditRedactIndexMigrations_RedactTheSameRowsAsBefore fails deterministically (CI and local, 12.9s run): the query `SELECT count(*) FROM audit.logged_actions WHERE to_jsonb(audit.logged_actions)::text LIKE ?` is invalid in Postgres (whole-row reference cannot be schema-qualified): ERROR missing FROM-clause entry for table \"audit\" (SQLSTATE 42P01). Alias the table (FROM audit.logged_actions a WHERE to_jsonb(a)::text LIKE ?), as redactAll already does.",
+        "file": "services/party-management/internal/infrastructure/postgres/audit_redact_index_test.go",
+        "line": 84
+      }
+    ],
+    "notes": "Not a flake: reproduced locally with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal -race -p 1 -count=1. The test fails before reaching the index-validity and same-rows assertions, so checklist items 2 and 3 stay unticked. Branch is 30 commits behind main: rebase after the fix. Full suite, coverage gate, lint not run further since the blocking failure is in the PR's own new test."
+  }
 }
