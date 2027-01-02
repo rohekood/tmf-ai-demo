@@ -155,18 +155,26 @@ func (f *fakeRepo) CreateMessage(_ context.Context, m domain.Message) (domain.Me
 	return m, true, nil
 }
 
-func (f *fakeRepo) MarkMessageSent(_ context.Context, id string, at time.Time) error {
+func (f *fakeRepo) MarkMessageSent(_ context.Context, id string, at, claimedAt time.Time) error {
 	if f.markErr != nil {
 		return f.markErr
 	}
 	for i := range f.messages {
 		if f.messages[i].ID == id {
+			if !f.holdsClaim(i, claimedAt) {
+				return domain.ErrClaimLost
+			}
 			f.messages[i].State = domain.StateCompleted
 			f.messages[i].SendTime = &at
 		}
 	}
 	f.marked = append(f.marked, id)
 	return nil
+}
+
+// holdsClaim is the repository's fence: the message's claim is still the one the sender took.
+func (f *fakeRepo) holdsClaim(i int, claimedAt time.Time) bool {
+	return f.messages[i].ClaimedAt != nil && f.messages[i].ClaimedAt.Equal(claimedAt)
 }
 
 func (f *fakeRepo) ClaimMessage(_ context.Context, id string, at time.Time) error {
@@ -182,12 +190,15 @@ func (f *fakeRepo) ClaimMessage(_ context.Context, id string, at time.Time) erro
 	return nil
 }
 
-func (f *fakeRepo) RecordSendFailure(_ context.Context, id string, ceiling int) (string, error) {
+func (f *fakeRepo) RecordSendFailure(_ context.Context, id string, claimedAt time.Time, ceiling int) (string, error) {
 	if f.failErr != nil {
 		return "", f.failErr
 	}
 	for i := range f.messages {
 		if f.messages[i].ID == id {
+			if !f.holdsClaim(i, claimedAt) {
+				return "", domain.ErrClaimLost
+			}
 			f.messages[i].Attempts++
 			f.messages[i].State, f.messages[i].ClaimedAt = domain.StateInitial, nil
 			if f.messages[i].Attempts >= ceiling {
@@ -217,12 +228,15 @@ func (f *fakeRepo) LockMessageForResend(_ context.Context, id string) (domain.Me
 	return domain.Message{}, domain.ErrNotFound
 }
 
-func (f *fakeRepo) CompleteResend(_ context.Context, id string, at time.Time) error {
+func (f *fakeRepo) CompleteResend(_ context.Context, id string, at, claimedAt time.Time) error {
 	if f.completeErr != nil {
 		return f.completeErr
 	}
 	for i := range f.messages {
 		if f.messages[i].ID == id {
+			if !f.holdsClaim(i, claimedAt) {
+				return domain.ErrClaimLost
+			}
 			f.messages[i].State, f.messages[i].Attempts, f.messages[i].SendTime = domain.StateCompleted, 0, &at
 		}
 	}
@@ -230,12 +244,15 @@ func (f *fakeRepo) CompleteResend(_ context.Context, id string, at time.Time) er
 	return nil
 }
 
-func (f *fakeRepo) FailResend(_ context.Context, id string) error {
+func (f *fakeRepo) FailResend(_ context.Context, id string, claimedAt time.Time) error {
 	if f.failResErr != nil {
 		return f.failResErr
 	}
 	for i := range f.messages {
 		if f.messages[i].ID == id {
+			if !f.holdsClaim(i, claimedAt) {
+				return domain.ErrClaimLost
+			}
 			f.messages[i].State, f.messages[i].Attempts = domain.StateFailed, 1
 		}
 	}

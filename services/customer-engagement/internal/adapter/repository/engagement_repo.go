@@ -55,14 +55,28 @@ func (r *Repo) CreateMessage(ctx context.Context, m domain.Message) (domain.Mess
 	return existing.toDomain(), false, nil
 }
 
-// MarkMessageSent moves the message to completed at sentAt.
-func (r *Repo) MarkMessageSent(ctx context.Context, id string, sentAt time.Time) error {
+// settleClaimed applies a settle to the message only while its claim is still claimedAt (the
+// claim the sender took in ClaimMessage); domain.ErrClaimLost when it is not (a takeover replaced
+// or released it) or the message is unknown, and nothing changes.
+func settleClaimed(ctx context.Context, id string, claimedAt time.Time, set map[string]any) error {
 	tx, err := WriteTx(ctx)
 	if err != nil {
 		return err
 	}
-	return tx.Model(&MessageModel{}).Where("id = ?", id).
-		Updates(map[string]any{"state": domain.StateCompleted, "send_time": sentAt, "claimed_at": nil}).Error
+	res := tx.Model(&MessageModel{}).Where("id = ? AND claimed_at = ?", id, claimedAt).Updates(set)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return domain.ErrClaimLost
+	}
+	return nil
+}
+
+// MarkMessageSent moves the message to completed at sentAt, while the claim is still claimedAt.
+func (r *Repo) MarkMessageSent(ctx context.Context, id string, sentAt, claimedAt time.Time) error {
+	return settleClaimed(ctx, id, claimedAt,
+		map[string]any{"state": domain.StateCompleted, "send_time": sentAt, "claimed_at": nil})
 }
 
 // ClaimMessage marks the message inProgress at at, before the channel is called: the claim is
@@ -86,15 +100,16 @@ func (r *Repo) ClaimMessage(ctx context.Context, id string, at time.Time) error 
 
 // RecordSendFailure adds one to the message's failed sends and moves it to failed when the count
 // reaches ceiling, in one statement, and releases the claim (below the ceiling the message is
-// initial again, for the next attempt); it returns the state afterwards.
-func (r *Repo) RecordSendFailure(ctx context.Context, id string, ceiling int) (string, error) {
+// initial again, for the next attempt); it returns the state afterwards. It applies only while the
+// claim is still claimedAt, else domain.ErrClaimLost.
+func (r *Repo) RecordSendFailure(ctx context.Context, id string, claimedAt time.Time, ceiling int) (string, error) {
 	tx, err := WriteTx(ctx)
 	if err != nil {
 		return "", err
 	}
 	var m MessageModel
 	res := tx.Model(&m).Clauses(clause.Returning{Columns: []clause.Column{{Name: "state"}}}).
-		Where("id = ? AND state IN ?", id, []string{domain.StateInitial, domain.StateInProgress}).
+		Where("id = ? AND claimed_at = ? AND state IN ?", id, claimedAt, []string{domain.StateInitial, domain.StateInProgress}).
 		Updates(map[string]any{
 			"attempts":   gorm.Expr("attempts + 1"),
 			"state":      gorm.Expr("CASE WHEN attempts + 1 >= ? THEN ? ELSE ? END", ceiling, domain.StateFailed, domain.StateInitial),
@@ -104,7 +119,7 @@ func (r *Repo) RecordSendFailure(ctx context.Context, id string, ceiling int) (s
 		return "", res.Error
 	}
 	if res.RowsAffected == 0 {
-		return "", domain.ErrNotFound
+		return "", domain.ErrClaimLost
 	}
 	return m.State, nil
 }
@@ -137,24 +152,18 @@ func (r *Repo) LockMessageForResend(ctx context.Context, id string) (domain.Mess
 	return m.toDomain(), nil
 }
 
-// CompleteResend moves the message to completed at sentAt and resets its failed-send count.
-func (r *Repo) CompleteResend(ctx context.Context, id string, sentAt time.Time) error {
-	tx, err := WriteTx(ctx)
-	if err != nil {
-		return err
-	}
-	return tx.Model(&MessageModel{}).Where("id = ?", id).
-		Updates(map[string]any{"state": domain.StateCompleted, "send_time": sentAt, "attempts": 0, "claimed_at": nil}).Error
+// CompleteResend moves the message to completed at sentAt and resets its failed-send count, while
+// the claim is still claimedAt.
+func (r *Repo) CompleteResend(ctx context.Context, id string, sentAt, claimedAt time.Time) error {
+	return settleClaimed(ctx, id, claimedAt,
+		map[string]any{"state": domain.StateCompleted, "send_time": sentAt, "attempts": 0, "claimed_at": nil})
 }
 
-// FailResend leaves the message failed, its count reset to the one refusal of the resend.
-func (r *Repo) FailResend(ctx context.Context, id string) error {
-	tx, err := WriteTx(ctx)
-	if err != nil {
-		return err
-	}
-	return tx.Model(&MessageModel{}).Where("id = ?", id).
-		Updates(map[string]any{"state": domain.StateFailed, "attempts": 1, "claimed_at": nil}).Error
+// FailResend leaves the message failed, its count reset to the one refusal of the resend, while the
+// claim is still claimedAt.
+func (r *Repo) FailResend(ctx context.Context, id string, claimedAt time.Time) error {
+	return settleClaimed(ctx, id, claimedAt,
+		map[string]any{"state": domain.StateFailed, "attempts": 1, "claimed_at": nil})
 }
 
 // OrderCustomer returns the customer of any message stored for the order, "" when there is none.

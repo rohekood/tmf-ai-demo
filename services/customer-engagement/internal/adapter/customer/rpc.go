@@ -62,8 +62,9 @@ type Requester interface {
 
 // Customers is the Customer Management query client.
 type Customers struct {
-	r   Requester
-	now func() time.Time
+	r            Requester
+	now          func() time.Time
+	contactToken string
 
 	mu        sync.Mutex
 	failures  int
@@ -81,6 +82,12 @@ var (
 	_ ports.Customers = (*Customers)(nil)
 	_ ports.Contacts  = (*Customers)(nil)
 )
+
+// WithContactToken sets the shared secret Customer Management requires before it answers a
+// contact=email query (its CUSTOMER_CONTACT_QUERY_TOKEN); it is sent with that query only, never
+// with the party type query, and never logged. Without it the address is refused (FORBIDDEN, a
+// failed lookup).
+func WithContactToken(token string) Option { return func(c *Customers) { c.contactToken = token } }
 
 // New returns a Customers over r.
 func New(r Requester, opts ...Option) *Customers {
@@ -140,7 +147,11 @@ func (c *Customers) PartyType(ctx context.Context, customerID string) (string, e
 // other failure wraps ErrLookup. The address is returned to the caller for one send; nothing here
 // stores or logs it, and no error carries it.
 func (c *Customers) Email(ctx context.Context, customerID string) (string, error) {
-	r, err := c.ask(ctx, map[string]string{"customerId": customerID, "contact": "email"})
+	req := map[string]string{"customerId": customerID, "contact": "email"}
+	if c.contactToken != "" {
+		req["contactToken"] = c.contactToken
+	}
+	r, err := c.ask(ctx, req)
 	switch {
 	case errors.Is(err, domain.ErrNotFound):
 		return "", domain.ErrNoContact

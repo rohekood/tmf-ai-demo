@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-customer-engagement-real-channel review",
   "description": "Non-blocking findings from the review of PR #1275 (https://github.com/rohekood/tmf-ai-demo/pull/1275), parent task gap-025-customer-engagement-real-channel.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/customer-engagement, services/customer-management",
   "skill": "service-architecture-review",
@@ -11,25 +11,51 @@
   "checklist": [
     {
       "step": "Who may ask for contact=email: the broker has one guest user with full rights and the query handler identifies no caller, so any client on the broker can read any customer's e-mail address. Decide and enforce (a caller identity/allow-list checked in HandleGetCustomer, or per-service broker users limited to the query) and document the trust model in services/customer-management/docs/ARCHITECTURE.md; add a test that an unauthorised asker gets no address",
-      "done": false
+      "done": true
     },
     {
       "step": "Fence the settle by the claim: MarkMessageSent, RecordSendFailure, CompleteResend and FailResend update by id only, so a sender that was frozen past domain.StaleClaim and settles late can overwrite the claim an operator took over (releasing it to initial while the second send runs). Match claimed_at (or a claim token) in the settle and test the takeover race with a late settle",
-      "done": false
+      "done": true
     },
     {
       "step": "Rolling deploy: the previous image's Resend sends an inProgress row (it skips only completed), so during a rollout an operator resend can duplicate a claimed message. Document it in the migration comment and service docs or gate Resend on state",
-      "done": false
+      "done": true
     },
     {
       "step": "Add a test that a server advertising STARTTLS but failing the handshake never gets the AUTH or the message (credentials not sent after a failed upgrade), next to the existing no-STARTTLS and untrusted-certificate tests",
-      "done": false
+      "done": true
     },
     {
       "step": "Verify against TM Forum's published table which API number is Privacy Management and which is Policy Management: docs/ANALYSIS.md labels TMF644 'Policy Management' while the task decision on gap-025-customer-engagement-real-channel cites TMF644 as Privacy Management (not checked against spec text); fix whichever doc is wrong",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T08:25:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Contact query authorisation: a shared secret (contactToken in the request, CUSTOMER_CONTACT_QUERY_TOKEN on both services), constant-time compared in HandleGetCustomer before the customer is read; an unauthorised or unconfigured ask gets a FORBIDDEN error reply with no customer data (fail closed).",
+      "rationale": "Rejected: an X-User-ID allow-list (the header is set by any publisher, proves nothing; the consumer context does not expose the authenticated AMQP user_id and pkg/ is out of scope); per-service broker users (needs scripts/rabbitmq/definitions.json, the broker chart and tmf-gitops, all out of scope here; recorded as a follow-up task). Rejected: replying without the email (looks like 'no contact', a silent definite refusal) in favour of FORBIDDEN, which engagement treats as a retried, visible lookup failure. Any non-empty contact needs the token, not only email. Chart/gitops wiring is the follow-up gap-025-customer-contact-query-token-wiring; the default channel is log, so nothing breaks by default. The trust model and its limits are in customer-management docs/ARCHITECTURE.md 3.4."
+    },
+    {
+      "timestamp": "2027-01-02T08:25:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Fenced the four settles by claimed_at with no migration: each takes the claimedAt its sender set (truncated to microseconds, as timestamptz stores) and updates WHERE id AND claimed_at; zero rows is the new domain.ErrClaimLost. A late event-path settle is logged and the event acknowledged; a late resend settle is answered 409 (ErrResendInProgress).",
+      "rationale": "Rejected: a claim-token column (needs a migration, and #1110/#1234 renumber migrations); failing the event (it would redeliver into an inProgress row and be acknowledged anyway, with an error log for a handled race). RecordSendFailure for an unknown or failed message now reports ErrClaimLost instead of ErrNotFound, and the concurrent-ceiling test became a one-claim-settles-once test because the first settle releases the claim."
+    },
+    {
+      "timestamp": "2027-01-02T08:25:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Rolling-deploy resend duplicate documented (customer-engagement docs/ARCHITECTURE.md 3.1), not gated.",
+      "rationale": "The old image's Resend has no claim concept, so the new image cannot gate it; the window is the rollout, the action is an operator's explicit one and Message-ID lets the provider deduplicate. The doc is the place, not the already applied migration 000010 (its comment stays unchanged; editing an applied migration file is avoided)."
+    },
+    {
+      "timestamp": "2027-01-02T08:25:05Z",
+      "recorded_by": "task-worker",
+      "decision": "TMF644 label: TMF644 is Privacy Management, so docs/ANALYSIS.md was wrong and the parent task's decision was right. No TM Forum Open API is a Policy Management API, so ANALYSIS.md now says so instead of relabelling.",
+      "rationale": "Source: TM Forum's TMF644 mirror https://github.com/tmforum-apis/TMF644_Privacy (swagger info.title 'Privacy', description 'TMF API Reference : TMF - 644 Privacy ... The Privacy Management API', Release 19.0 June 2019; paths /partyPrivacyProfile, /partyPrivacyProfileSpecification, /partyPrivacyAgreement). tmforum.org's own table returned 403 to a fetch; none of the 97 repositories of the tmforum-apis organisation is a policy API. Other 'TMF644-style' mentions in services/product-configurator and its chart are outside this task's area: follow-up gap-025-product-configurator-tmf644-label."
+    }
+  ],
+  "stage": "implementing"
 }

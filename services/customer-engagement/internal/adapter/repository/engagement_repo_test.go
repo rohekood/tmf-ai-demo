@@ -107,6 +107,12 @@ func TestEveryTableHasTheAuditTrigger(t *testing.T) {
 	}
 }
 
+// claim takes the message's claim at at, as the sender does before the channel is called.
+func claim(t *testing.T, db *gorm.DB, repo *repository.Repo, id string, at time.Time) {
+	t.Helper()
+	require.NoError(t, run(t, db, func(ctx context.Context) error { return repo.ClaimMessage(ctx, id, at) }))
+}
+
 func TestEveryWriteIsAuditedAsTheActingUser(t *testing.T) {
 	db := newDB(t)
 	repo := repository.NewRepo(db)
@@ -120,12 +126,15 @@ func TestEveryWriteIsAuditedAsTheActingUser(t *testing.T) {
 		return err
 	}))
 	require.NoError(t, tm.Run(context.Background(), func(ctx context.Context) error {
-		return repo.MarkMessageSent(ctx, m.ID, t0)
+		return repo.ClaimMessage(ctx, m.ID, t0)
+	}))
+	require.NoError(t, tm.Run(context.Background(), func(ctx context.Context) error {
+		return repo.MarkMessageSent(ctx, m.ID, t0, t0)
 	}))
 
 	var users []string
 	require.NoError(t, db.Raw(`SELECT user_name FROM audit.logged_actions WHERE table_name = 'communication_messages' ORDER BY action_tstamp_clk`).Scan(&users).Error)
-	assert.Equal(t, []string{"alice", repository.SystemUser}, users, "no user in the context: the service's system user, never the database login")
+	assert.Equal(t, []string{"alice", repository.SystemUser, repository.SystemUser}, users, "no user in the context: the service's system user, never the database login")
 	assert.Equal(t, "system.customer-engagement", repository.SystemUser)
 }
 
@@ -153,7 +162,8 @@ func TestMessages_AreCreatedOncePerOrderAndTypeAndMarkedSent(t *testing.T) {
 	assert.True(t, inserted, "another type for the same order is another message")
 
 	sent := t0.Add(2 * time.Second)
-	require.NoError(t, run(t, db, func(ctx context.Context) error { return repo.MarkMessageSent(ctx, first.ID, sent) }))
+	claim(t, db, repo, first.ID, t0)
+	require.NoError(t, run(t, db, func(ctx context.Context) error { return repo.MarkMessageSent(ctx, first.ID, sent, t0) }))
 	got, err := repo.GetMessage(ctx, first.ID)
 	require.NoError(t, err)
 	assert.Equal(t, domain.StateCompleted, got.State)
@@ -262,7 +272,7 @@ func TestClaimMessage_MarksItInProgressAndASettleReleasesIt(t *testing.T) {
 
 	// A failed send below the ceiling gives the claim back: initial again, for the next attempt.
 	var state string
-	require.NoError(t, run(t, db, func(ctx context.Context) (e error) { state, e = repo.RecordSendFailure(ctx, m.ID, 3); return }))
+	require.NoError(t, run(t, db, func(ctx context.Context) (e error) { state, e = repo.RecordSendFailure(ctx, m.ID, t0, 3); return }))
 	assert.Equal(t, domain.StateInitial, state)
 	got, _ = repo.GetMessage(ctx, m.ID)
 	assert.Nil(t, got.ClaimedAt)
@@ -272,10 +282,10 @@ func TestClaimMessage_MarksItInProgressAndASettleReleasesIt(t *testing.T) {
 		name   string
 		settle func(context.Context) error
 	}{
-		{"sent", func(ctx context.Context) error { return repo.MarkMessageSent(ctx, m.ID, t0) }},
-		{"resend", func(ctx context.Context) error { return repo.CompleteResend(ctx, m.ID, t0) }},
-		{"refusal", func(ctx context.Context) error { return repo.FailResend(ctx, m.ID) }},
-		{"ceiling", func(ctx context.Context) error { _, e := repo.RecordSendFailure(ctx, m.ID, 1); return e }},
+		{"sent", func(ctx context.Context) error { return repo.MarkMessageSent(ctx, m.ID, t0, t0) }},
+		{"resend", func(ctx context.Context) error { return repo.CompleteResend(ctx, m.ID, t0, t0) }},
+		{"refusal", func(ctx context.Context) error { return repo.FailResend(ctx, m.ID, t0) }},
+		{"ceiling", func(ctx context.Context) error { _, e := repo.RecordSendFailure(ctx, m.ID, t0, 1); return e }},
 	} {
 		require.NoError(t, db.Exec("UPDATE communication_messages SET state = 'initial' WHERE id = ?", m.ID).Error)
 		require.NoError(t, run(t, db, func(ctx context.Context) error { return repo.ClaimMessage(ctx, m.ID, t0) }), tc.name)
@@ -286,7 +296,8 @@ func TestClaimMessage_MarksItInProgressAndASettleReleasesIt(t *testing.T) {
 	}
 
 	// A completed message is not claimed again.
-	require.NoError(t, run(t, db, func(ctx context.Context) error { return repo.MarkMessageSent(ctx, m.ID, t0) }))
+	claim(t, db, repo, m.ID, t0)
+	require.NoError(t, run(t, db, func(ctx context.Context) error { return repo.MarkMessageSent(ctx, m.ID, t0, t0) }))
 	err = run(t, db, func(ctx context.Context) error { return repo.ClaimMessage(ctx, m.ID, t0) })
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 	err = run(t, db, func(ctx context.Context) error { return repo.ClaimMessage(ctx, uuid.NewString(), t0) })
@@ -311,7 +322,8 @@ func TestRecordSendFailure_CountsAndFailsAtTheCeiling(t *testing.T) {
 	require.NoError(t, run(t, db, func(ctx context.Context) error { _, _, err := repo.CreateMessage(ctx, m); return err }))
 
 	failure := func() (state string, err error) {
-		err = run(t, db, func(ctx context.Context) (e error) { state, e = repo.RecordSendFailure(ctx, m.ID, 3); return })
+		claim(t, db, repo, m.ID, t0)
+		err = run(t, db, func(ctx context.Context) (e error) { state, e = repo.RecordSendFailure(ctx, m.ID, t0, 3); return })
 		return
 	}
 	for i := 1; i <= 2; i++ {
@@ -330,22 +342,24 @@ func TestRecordSendFailure_CountsAndFailsAtTheCeiling(t *testing.T) {
 	assert.Equal(t, domain.StateFailed, got.State)
 	assert.Equal(t, 3, got.Attempts)
 
-	_, err = failure()
-	assert.ErrorIs(t, err, domain.ErrNotFound, "only an initial message is counted: a failed one stays failed")
-	_, err = repo.RecordSendFailure(ctx, m.ID, 3)
+	_, err = repo.RecordSendFailure(ctx, m.ID, t0, 3)
 	assert.ErrorIs(t, err, repository.ErrNoTransaction)
+	err = run(t, db, func(ctx context.Context) error { _, e := repo.RecordSendFailure(ctx, m.ID, t0, 3); return e })
+	assert.ErrorIs(t, err, domain.ErrClaimLost, "a failed message holds no claim: it stays failed")
 }
 
-// Many consumers failing the same message at once, each in its own transaction: the single UPDATE
-// serialises on the row, so the count stops at the ceiling and every later one finds it settled.
-func TestRecordSendFailure_ConcurrentFailuresStopAtTheCeiling(t *testing.T) {
-	const ceiling, workers = 3, 12
+// Many settles of the same claim at once, each in its own transaction: the single UPDATE
+// serialises on the row, so the claim settles the message once and every later one finds the claim
+// released (domain.ErrClaimLost).
+func TestRecordSendFailure_ConcurrentSettlesOfOneClaimCountOnce(t *testing.T) {
+	const workers = 12
 	db := newDB(t)
 	repo := repository.NewRepo(db)
 	m := domain.NewMessage(domain.TypeOrderCreated, "c1", uuid.NewString(), t0)
 	require.NoError(t, run(t, db, func(ctx context.Context) error { _, _, err := repo.CreateMessage(ctx, m); return err }))
+	claim(t, db, repo, m.ID, t0)
 
-	var counted, settled atomic.Int32
+	var counted, lost atomic.Int32
 	var wg sync.WaitGroup
 	start := make(chan struct{})
 	for range workers {
@@ -354,14 +368,14 @@ func TestRecordSendFailure_ConcurrentFailuresStopAtTheCeiling(t *testing.T) {
 			defer wg.Done()
 			<-start
 			err := run(t, db, func(ctx context.Context) error {
-				_, err := repo.RecordSendFailure(ctx, m.ID, ceiling)
+				_, err := repo.RecordSendFailure(ctx, m.ID, t0, 3)
 				return err
 			})
 			switch {
 			case err == nil:
 				counted.Add(1)
-			case errors.Is(err, domain.ErrNotFound):
-				settled.Add(1)
+			case errors.Is(err, domain.ErrClaimLost):
+				lost.Add(1)
 			default:
 				t.Errorf("unexpected error: %v", err)
 			}
@@ -372,10 +386,70 @@ func TestRecordSendFailure_ConcurrentFailuresStopAtTheCeiling(t *testing.T) {
 
 	got, err := repo.GetMessage(context.Background(), m.ID)
 	require.NoError(t, err)
-	assert.Equal(t, ceiling, got.Attempts, "never above the ceiling")
-	assert.Equal(t, domain.StateFailed, got.State)
-	assert.EqualValues(t, ceiling, counted.Load(), "exactly the ceiling's worth of failures is counted")
-	assert.EqualValues(t, workers-ceiling, settled.Load(), "the rest find the message settled")
+	assert.Equal(t, 1, got.Attempts, "one claim, one counted failure")
+	assert.EqualValues(t, 1, counted.Load())
+	assert.EqualValues(t, workers-1, lost.Load(), "the rest find the claim released")
+}
+
+// The takeover race: a sender frozen past StaleClaim settles late, after an operator's resend took
+// the claim over. Whatever the late settle is, it changes nothing and reports ErrClaimLost; the
+// takeover's claim settles the message.
+func TestSettles_AreFencedByTheClaim(t *testing.T) {
+	first, takeover := t0, t0.Add(time.Hour)
+	settles := map[string]func(ctx context.Context, repo *repository.Repo, id string) error{
+		"sent": func(ctx context.Context, r *repository.Repo, id string) error {
+			return r.MarkMessageSent(ctx, id, takeover, first)
+		},
+		"failure": func(ctx context.Context, r *repository.Repo, id string) error {
+			_, e := r.RecordSendFailure(ctx, id, first, 1)
+			return e
+		},
+		"resend": func(ctx context.Context, r *repository.Repo, id string) error {
+			return r.CompleteResend(ctx, id, takeover, first)
+		},
+		"refusal": func(ctx context.Context, r *repository.Repo, id string) error { return r.FailResend(ctx, id, first) },
+	}
+	for name, late := range settles {
+		t.Run(name, func(t *testing.T) {
+			db := newDB(t)
+			repo := repository.NewRepo(db)
+			m := seedMessage(t, db, repo, domain.StateInitial, 0)
+			claim(t, db, repo, m.ID, first)
+			claim(t, db, repo, m.ID, takeover) // the operator's takeover replaces the claim
+
+			err := run(t, db, func(ctx context.Context) error { return late(ctx, repo, m.ID) })
+			assert.ErrorIs(t, err, domain.ErrClaimLost)
+			got, err := repo.GetMessage(context.Background(), m.ID)
+			require.NoError(t, err)
+			assert.Equal(t, domain.StateInProgress, got.State, "the takeover's claim is untouched")
+			require.NotNil(t, got.ClaimedAt)
+			assert.True(t, got.ClaimedAt.Equal(takeover))
+			assert.Zero(t, got.Attempts)
+			assert.Nil(t, got.SendTime)
+
+			// The takeover settles with its own claim.
+			require.NoError(t, run(t, db, func(ctx context.Context) error { return repo.MarkMessageSent(ctx, m.ID, takeover, takeover) }))
+			got, _ = repo.GetMessage(context.Background(), m.ID)
+			assert.Equal(t, domain.StateCompleted, got.State)
+
+			// A settle of a message whose claim was released (a late one after the takeover settled).
+			err = run(t, db, func(ctx context.Context) error { return late(ctx, repo, m.ID) })
+			assert.ErrorIs(t, err, domain.ErrClaimLost)
+			got, _ = repo.GetMessage(context.Background(), m.ID)
+			assert.Equal(t, domain.StateCompleted, got.State, "a completed message is not reopened by a late settle")
+		})
+	}
+}
+
+// The claim is stored at microsecond precision: the time a sender claims at, truncated to it,
+// matches the row exactly, so the fence never refuses its own claim.
+func TestSettle_MatchesAMicrosecondClaim(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	m := seedMessage(t, db, repo, domain.StateInitial, 0)
+	at := t0.Add(123456 * time.Microsecond)
+	claim(t, db, repo, m.ID, at)
+	require.NoError(t, run(t, db, func(ctx context.Context) error { return repo.MarkMessageSent(ctx, m.ID, at, at) }))
 }
 
 func TestOrderCustomer_IsTheCustomerOfTheOrdersFirstMessage(t *testing.T) {
@@ -569,7 +643,7 @@ func TestWritesRefuseAContextWithoutATransaction(t *testing.T) {
 	ctx := context.Background()
 	_, _, err := repo.CreateMessage(ctx, domain.NewMessage(domain.TypeOrderCreated, "c", uuid.NewString(), t0))
 	assert.ErrorIs(t, err, repository.ErrNoTransaction)
-	assert.ErrorIs(t, repo.MarkMessageSent(ctx, uuid.NewString(), t0), repository.ErrNoTransaction)
+	assert.ErrorIs(t, repo.MarkMessageSent(ctx, uuid.NewString(), t0, t0), repository.ErrNoTransaction)
 	_, err = repo.Accrue(ctx, accrual("c", uuid.NewString(), 1), uuid.NewString())
 	assert.ErrorIs(t, err, repository.ErrNoTransaction)
 }
@@ -619,14 +693,14 @@ func TestDatabaseFailuresAreReturned(t *testing.T) {
 	t.Run("mark sent", func(t *testing.T) {
 		db := newDB(t)
 		boom := failOn(db, "update", "communication_messages")
-		err := run(t, db, func(ctx context.Context) error { return repository.NewRepo(db).MarkMessageSent(ctx, msg.ID, t0) })
+		err := run(t, db, func(ctx context.Context) error { return repository.NewRepo(db).MarkMessageSent(ctx, msg.ID, t0, t0) })
 		assert.ErrorIs(t, err, boom)
 	})
 	t.Run("record a send failure", func(t *testing.T) {
 		db := newDB(t)
 		boom := failOn(db, "update", "communication_messages")
 		err := run(t, db, func(ctx context.Context) error {
-			_, err := repository.NewRepo(db).RecordSendFailure(ctx, msg.ID, 3)
+			_, err := repository.NewRepo(db).RecordSendFailure(ctx, msg.ID, t0, 3)
 			return err
 		})
 		assert.ErrorIs(t, err, boom)
@@ -701,14 +775,17 @@ func TestResendRepository_LocksCompletesAndFails(t *testing.T) {
 		assert.Equal(t, domain.StateFailed, got.State)
 		return err
 	}))
-	require.NoError(t, run(t, db, func(ctx context.Context) error { return repo.CompleteResend(ctx, m.ID, t0) }))
+	claim(t, db, repo, m.ID, t0)
+	require.NoError(t, run(t, db, func(ctx context.Context) error { return repo.CompleteResend(ctx, m.ID, t0, t0) }))
 	got, err := repo.GetMessage(ctx, m.ID)
 	require.NoError(t, err)
 	assert.Equal(t, domain.StateCompleted, got.State)
 	assert.Zero(t, got.Attempts)
 	assert.Equal(t, t0, got.SendTime.UTC())
 
-	require.NoError(t, run(t, db, func(ctx context.Context) error { return repo.FailResend(ctx, m.ID) }))
+	require.NoError(t, db.Exec("UPDATE communication_messages SET state = 'failed' WHERE id = ?", m.ID).Error)
+	claim(t, db, repo, m.ID, t0)
+	require.NoError(t, run(t, db, func(ctx context.Context) error { return repo.FailResend(ctx, m.ID, t0) }))
 	got, err = repo.GetMessage(ctx, m.ID)
 	require.NoError(t, err)
 	assert.Equal(t, domain.StateFailed, got.State)
@@ -719,8 +796,8 @@ func TestResendRepository_LocksCompletesAndFails(t *testing.T) {
 
 	_, err = repo.LockMessageForResend(ctx, m.ID)
 	assert.ErrorIs(t, err, repository.ErrNoTransaction)
-	assert.ErrorIs(t, repo.CompleteResend(ctx, m.ID, t0), repository.ErrNoTransaction)
-	assert.ErrorIs(t, repo.FailResend(ctx, m.ID), repository.ErrNoTransaction)
+	assert.ErrorIs(t, repo.CompleteResend(ctx, m.ID, t0, t0), repository.ErrNoTransaction)
+	assert.ErrorIs(t, repo.FailResend(ctx, m.ID, t0), repository.ErrNoTransaction)
 }
 
 func TestLockMessageForResend_ARowAnotherTransactionHoldsIsInProgress(t *testing.T) {

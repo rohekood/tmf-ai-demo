@@ -323,3 +323,26 @@ func TestEmail_AFailedLookupIsRetryable(t *testing.T) {
 	require.ErrorIs(t, err, customer.ErrLookup)
 	assert.NotErrorIs(t, err, domain.ErrNoContact)
 }
+
+func TestEmail_PresentsTheContactTokenOnTheContactQueryOnly(t *testing.T) {
+	r := &fakeRequester{reply: `{"id":"c1","partyType":"Individual","email":"a@example.test"}`}
+	c := customer.New(r, customer.WithContactToken("s3cret-token"))
+	_, err := c.Email(context.Background(), "c1")
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"customerId": "c1", "contact": "email", "contactToken": "s3cret-token"}, r.payload)
+
+	_, err = c.PartyType(context.Background(), "c1")
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"customerId": "c1"}, r.payload, "the token goes only where it is needed")
+}
+
+// A refusal of the contact query (no or a wrong token) is a failed lookup, never "no contact": the
+// misconfiguration is retried and visible, not a silent no-address refusal.
+func TestEmail_AForbiddenReplyIsAFailedLookupThatDoesNotCarryTheToken(t *testing.T) {
+	r := &fakeRequester{reply: `{"error":"contact query not permitted","code":"FORBIDDEN"}`}
+	_, err := customer.New(r, customer.WithContactToken("s3cret-token")).Email(context.Background(), "c1")
+	require.ErrorIs(t, err, customer.ErrLookup)
+	assert.NotErrorIs(t, err, domain.ErrNoContact)
+	assert.NotContains(t, err.Error(), "s3cret-token")
+	assert.Contains(t, err.Error(), "FORBIDDEN")
+}

@@ -27,6 +27,10 @@ var (
 	// ErrResendInProgress is a resend of a message another resend holds right now: a 409. The
 	// message is sent by that one, so this one sends nothing.
 	ErrResendInProgress = errors.New("a resend of the message is in progress")
+	// ErrClaimLost is a settle of a send whose claim is no longer the message's: an operator took
+	// it over (domain.StaleClaim) and released or replaced it while this sender was frozen. The
+	// late settle changes nothing, the current claim settles the message.
+	ErrClaimLost = errors.New("the claim on the message is no longer this sender's")
 	// ErrSendFailed is a resend the channel refused: a 502. The message is failed again.
 	ErrSendFailed = errors.New("the channel refused the message")
 	// ErrInsufficientPoints is a redemption of more points than the customer's balance (or than

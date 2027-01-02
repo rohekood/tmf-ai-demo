@@ -579,7 +579,7 @@ func (s *Service) BillIssued(ctx context.Context, e domain.BillEvent) error {
 // returned after the settle commits.
 func (s *Service) deliver(ctx context.Context, m domain.Message) error {
 	m.ChannelType = s.channelType
-	msg, claimed, err := s.claim(ctx, m)
+	msg, claimedAt, claimed, err := s.claim(ctx, m)
 	if err != nil || !claimed {
 		return err
 	}
@@ -592,12 +592,19 @@ func (s *Service) deliver(ctx context.Context, m domain.Message) error {
 	if err := s.tm.Run(settleCtx, func(ctx context.Context) error {
 		if sendErr != nil {
 			var err error
-			failedAt, err = s.repo.RecordSendFailure(ctx, msg.ID, domain.MaxSendAttempts)
+			failedAt, err = s.repo.RecordSendFailure(ctx, msg.ID, claimedAt, domain.MaxSendAttempts)
 			return err
 		}
-		return s.repo.MarkMessageSent(ctx, msg.ID, s.now().UTC())
+		return s.repo.MarkMessageSent(ctx, msg.ID, s.now().UTC(), claimedAt)
 	}); err != nil {
 		refKey, refID := msg.Ref()
+		if errors.Is(err, domain.ErrClaimLost) {
+			// An operator took the stale claim over while this sender was frozen: the takeover
+			// settles the message, this late settle changes nothing and the event is done.
+			slog.WarnContext(ctx, "notification settle dropped, the claim was taken over",
+				"messageId", msg.ID, "type", msg.Type, refKey, refID, "sent", sendErr == nil)
+			return nil
+		}
 		slog.ErrorContext(ctx, "notification send not settled, the message stays inProgress for an operator",
 			"messageId", msg.ID, "type", msg.Type, refKey, refID, "sent", sendErr == nil)
 		return err
@@ -621,7 +628,7 @@ const settleTimeout = 10 * time.Second
 
 // claim is step 1 of deliver: it stores the message and claims it for sending. claimed is false
 // when there is nothing to send (the message is settled or another sender claimed it).
-func (s *Service) claim(ctx context.Context, m domain.Message) (msg domain.Message, claimed bool, err error) {
+func (s *Service) claim(ctx context.Context, m domain.Message) (msg domain.Message, claimedAt time.Time, claimed bool, err error) {
 	err = s.tm.Run(ctx, func(ctx context.Context) error {
 		stored, _, err := s.repo.CreateMessage(ctx, m)
 		if err != nil {
@@ -636,14 +643,19 @@ func (s *Service) claim(ctx context.Context, m domain.Message) (msg domain.Messa
 		if msg.State != domain.StateInitial {
 			return nil
 		}
-		if err := s.repo.ClaimMessage(ctx, msg.ID, s.now().UTC()); err != nil {
+		claimedAt = s.claimTime()
+		if err := s.repo.ClaimMessage(ctx, msg.ID, claimedAt); err != nil {
 			return err
 		}
 		claimed = true
 		return nil
 	})
-	return msg, claimed && err == nil, err
+	return msg, claimedAt, claimed && err == nil, err
 }
+
+// claimTime is the time a claim is taken at, at the microsecond precision the database stores, so
+// that the settle can match it exactly (the fence on claimed_at).
+func (s *Service) claimTime() time.Time { return s.now().UTC().Truncate(time.Microsecond) }
 
 func (s *Service) GetMessage(ctx context.Context, id string) (domain.Message, error) {
 	if _, err := uuid.Parse(id); err != nil {
@@ -666,6 +678,7 @@ func (s *Service) Resend(ctx context.Context, id string) (domain.Message, error)
 	}
 	var out domain.Message
 	var send bool
+	var claimedAt time.Time
 	if err := s.tm.Run(ctx, func(ctx context.Context) error {
 		m, err := s.repo.LockMessageForResend(ctx, id)
 		if err != nil {
@@ -679,7 +692,8 @@ func (s *Service) Resend(ctx context.Context, id string) (domain.Message, error)
 			return domain.ErrResendInProgress
 		}
 		send = true
-		return s.repo.ClaimMessage(ctx, id, s.now().UTC())
+		claimedAt = s.claimTime()
+		return s.repo.ClaimMessage(ctx, id, claimedAt)
 	}); err != nil {
 		return domain.Message{}, err
 	}
@@ -693,12 +707,17 @@ func (s *Service) Resend(ctx context.Context, id string) (domain.Message, error)
 		if refused {
 			// The cause is not logged: a real channel's error may carry the contact it resolved.
 			out.State, out.Attempts = domain.StateFailed, 1
-			return s.repo.FailResend(ctx, id)
+			return s.repo.FailResend(ctx, id, claimedAt)
 		}
 		at := s.now().UTC()
 		out.State, out.Attempts, out.SendTime = domain.StateCompleted, 0, &at
-		return s.repo.CompleteResend(ctx, id, at)
+		return s.repo.CompleteResend(ctx, id, at, claimedAt)
 	}); err != nil {
+		if errors.Is(err, domain.ErrClaimLost) {
+			// Another resend took this claim over while this one was frozen past StaleClaim: its
+			// send settles the message, this late settle changes nothing.
+			return domain.Message{}, domain.ErrResendInProgress
+		}
 		return domain.Message{}, err
 	}
 	if refused {

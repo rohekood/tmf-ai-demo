@@ -249,7 +249,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 	defer func() { _ = rpc.Close() }()
 
-	customers := customer.New(rpc)
+	customers := customer.New(rpc, customer.WithContactToken(getEnv("CUSTOMER_CONTACT_QUERY_TOKEN")))
 	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), chanSettings.build(logger, customers),
 		customers, usecase.WithRules(rules), usecase.WithChannelType(chanSettings.messageType))
 	events := handler.NewEvents(uc)
