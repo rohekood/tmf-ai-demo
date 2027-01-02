@@ -302,7 +302,7 @@ func TestErasePerson_AuditRowsKeepOnlyTheWhitelist(t *testing.T) {
 	assert.Zero(t, countOf(t, db, `SELECT count(*) FROM audit.logged_actions WHERE table_name IN ('parties','individuals') AND (original_data ->> 'id' = ? OR new_data ->> 'id' = ?)`, ind.ID, ind.ID))
 }
 
-// Migrations 000017, 000019, 000020 and 000021 walk down and up again.
+// Migrations 000017, 000019, 000020, 000021 and 000022 walk down and up again.
 func TestMigrations17And19RoundTrip(t *testing.T) {
 	db, m := newMigrationDB(t)
 	require.NoError(t, m.Up())
@@ -312,7 +312,7 @@ func TestMigrations17And19RoundTrip(t *testing.T) {
 		return countOf(t, db, `SELECT count(*) FROM information_schema.tables WHERE table_name = 'attachment_deletions'`) == 1
 	}
 	require.True(t, tableThere())
-	require.NoError(t, m.Steps(-1)) // 34: the queue of external attachment objects goes
+	require.NoError(t, m.Steps(-1)) // 22: the queue of external attachment objects goes
 	assert.False(t, tableThere())
 	require.NoError(t, m.Steps(1))
 	assert.True(t, tableThere())

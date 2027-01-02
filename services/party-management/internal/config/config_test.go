@@ -99,16 +99,22 @@ func TestLoadConfig_RejectsInvalidOutboxRetention(t *testing.T) {
 	}
 }
 
-func TestLoadConfig_AttachmentStoreMockIsAllowedOutsideProductionOnly(t *testing.T) {
+func TestLoadConfig_AttachmentStoreMockIsAllowedInDevelopmentOnly(t *testing.T) {
 	for _, tc := range []struct {
 		name, appEnv, allow string
 		want                bool
 	}{
-		{"unset", "", "", true},
-		{"development", "development", "", true},
-		{"production refuses", "production", "", false},
-		{"production, mixed case, padded", " Production ", "", false},
+		{"unset means production", "", "", false},
+		{"prod", "prod", "", false},
+		{"production", "production", "", false},
+		{"Production padded", " Production ", "", false},
+		{"staging", "staging", "", false},
+		{"dev", "dev", "", true},
+		{"development mixed case", "Development", "", true},
+		{"test", "test", "", true},
+		{"unset with opt-in", "", "true", true},
 		{"production with opt-in", "production", "true", true},
+		{"staging with opt-in", "staging", "true", true},
 		{"production with another value", "production", "yes", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

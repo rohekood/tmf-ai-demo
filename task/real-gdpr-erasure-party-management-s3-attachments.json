@@ -26,7 +26,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T07:43:00Z",
@@ -57,6 +57,18 @@
       "recorded_by": "task-worker",
       "decision": "docs/architecture/PERSONAL_DATA.md section 3.2 (lines about external_attachments_left and the manual step) is left as is; follow-up task real-gdpr-erasure-party-management-s3-attachments-personal-data-doc created for that edit. The root docs/ARCHITECTURE.md is also untouched (another task's area); the 'ARCHITECTURE doc' updated is services/party-management/docs/ARCHITECTURE.md section 8.",
       "rationale": "The task limits forbid editing PERSONAL_DATA.md; the text there is now stale and the follow-up fixes it."
+    },
+    {
+      "timestamp": "2027-01-02T07:55:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Supersedes the store-selection part of decision 3: the mock is allowed only when erasure.IsDevEnvironment(APP_ENV) (dev, development, test, local) or PARTY_MANAGEMENT_ATTACHMENT_STORE_ALLOW_MOCK=true. Unset APP_ENV, prod, production, Production and staging get the refusing store.",
+      "rationale": "Reviewer round 1: the repo convention is that an unset APP_ENV means production (chart values.yaml), and the deployed party-management pod sets none, so the old 'anything but production' rule gave the deployed cluster the mock, which confirms erasures without deleting. Rejected: keeping the exact-match production test (fails open for unset/prod). Staging/dev gitops must set the ALLOW_MOCK env until a real adapter exists (release notes; gitops follow-up exists)."
+    },
+    {
+      "timestamp": "2027-01-02T07:55:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Migration renumbered from 000034 to 000022 (main's latest is 000021); supersedes decision 4. Open PR 1173 (000022-000033) must renumber its migrations if it merges second (MIGRATIONS.md s.2); that PR is not touched here.",
+      "rationale": "Reviewer round 1 / owner rule: no gap for another open PR. Rejected: keeping 000034, which leaves a gap and was only defensible by the 'gaps are fine' reading."
     }
   ],
   "git": {

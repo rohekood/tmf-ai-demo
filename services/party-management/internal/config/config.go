@@ -2,10 +2,10 @@ package config
 
 import (
 	"os"
-	"strings"
 	"time"
 
 	"tmf/pkg/envconfig"
+	"tmf/pkg/erasure"
 	"tmf/pkg/httpport"
 )
 
@@ -26,8 +26,8 @@ type Config struct {
 	// (PARTY_MANAGEMENT_OUTBOX_RETENTION, a positive Go duration).
 	OutboxRetention time.Duration
 	// AttachmentStoreAllowMock is whether the attachment store port may be the mock
-	// (PARTY_MANAGEMENT_ATTACHMENT_STORE_ALLOW_MOCK=true, or any APP_ENV other than production).
-	// With APP_ENV=production and no opt-in the store refuses every deletion, so an erasure with
+	// (PARTY_MANAGEMENT_ATTACHMENT_STORE_ALLOW_MOCK=true, or APP_ENV a development value per
+	// erasure.IsDevEnvironment). Unset or any other APP_ENV means production: the store refuses every deletion, so an erasure with
 	// external attachment objects stays pending instead of being confirmed on a mock's word.
 	AttachmentStoreAllowMock bool
 }
@@ -52,7 +52,7 @@ func Load() (*Config, error) {
 		AutoDeclareTopology: getEnv("RABBITMQ_AUTO_DECLARE", "false") == "true",
 		OutboxRetention:     retention,
 
-		AttachmentStoreAllowMock: !strings.EqualFold(strings.TrimSpace(getEnv("APP_ENV", "")), "production") ||
+		AttachmentStoreAllowMock: erasure.IsDevEnvironment(getEnv("APP_ENV", "")) ||
 			getEnv("PARTY_MANAGEMENT_ATTACHMENT_STORE_ALLOW_MOCK", "") == "true",
 	}, nil
 }

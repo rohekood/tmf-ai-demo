@@ -281,7 +281,7 @@ FROM attachment_deletions WHERE deleted_at IS NULL GROUP BY customer_ref;
 
    Compute `customer_ref` from the party id as in section 1 to find one person.
 2. Read the warnings of the log for that `customerRef`. `no external attachment store is configured` means the service runs with
-   `APP_ENV=production` and no real adapter (the mock is refused unless `PARTY_MANAGEMENT_ATTACHMENT_STORE_ALLOW_MOCK=true`,
+   a non-development `APP_ENV` (including unset) and no real adapter (the mock is refused unless `PARTY_MANAGEMENT_ATTACHMENT_STORE_ALLOW_MOCK=true`,
    which must not be set in production: the mock deletes nothing): a real adapter has to be deployed, and the worker then
    deletes the backlog by itself. Any other error is the provider's: fix the credential, the permission or the outage.
 3. Nothing needs to be deleted or confirmed by hand. If the operator deletes an object at the provider on its own, the next

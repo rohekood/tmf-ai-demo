@@ -81,8 +81,9 @@ of the bucket(s) that hold attachments (for S3 `s3:DeleteObject`, and `s3:Delete
 the bucket is versioned: see section 9) and nothing else. Rotation: by the secret store; the adapter
 reads the credential per client, not once at start.
 
-Selection today: `APP_ENV=production` runs the refusing store unless
-`PARTY_MANAGEMENT_ATTACHMENT_STORE_ALLOW_MOCK=true`; any other `APP_ENV` runs the mock.
+Selection today: the mock runs only when `APP_ENV` is a development value (`dev`, `development`, `test`, `local`) or
+`PARTY_MANAGEMENT_ATTACHMENT_STORE_ALLOW_MOCK=true`; an unset `APP_ENV`, `prod`, `production` or `staging` runs the
+refusing store (unset means production).
 
 ## 7. Service levels and limits
 
