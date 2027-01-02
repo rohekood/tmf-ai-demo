@@ -134,5 +134,10 @@
       }
     ],
     "notes": "Re-review at head af7cf3aa after the pr-decision gofmt override. gofmt -l services/rating empty; go vet and golangci-lint clean; race tests (-p 1, all rating packages) pass; COVERAGE_MODULES=services/rating coverage gate 100.0%; scripts/check-helm-charts.sh OK; board validator clean (the 'addressed' field on the resolved gofmt comment is accepted by the schema, kept). Diff vs origin/main is the reviewed erasure change (main.go combination, domain errors, erasure consumer, repository erase/migrations, chart 0.3.0, docs). Only CodeQL Analyze jobs were still pending at review time. No new findings; follow-ups file unchanged."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T04:39:07Z",
+    "verdict": "merge",
+    "notes": "Re-ran rating race tests (-p 1, all packages pass), coverage gate services/rating 100.0%, golangci-lint 0 issues, gofmt -l empty, check-helm-charts OK, board validator clean. Mutation: neutering the charges tombstone UPDATE in erase.go:103 is killed by the repository erase tests (reverted). Other task files in the diff (raise-gitops-rating-erasure-items, real-gdpr-erasure-kit-lock-timeout, real-gdpr-rating-charge-retention, real-gdpr-erasure-rating-followups) are all new files absent on main; no other task's checklist edited or deleted."
   }
 }
