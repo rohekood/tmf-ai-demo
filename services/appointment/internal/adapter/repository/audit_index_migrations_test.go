@@ -12,6 +12,7 @@ import (
 	_ "github.com/golang-migrate/migrate/v4/source/file"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"tmf/pkg/erasure"
 )
@@ -97,9 +98,21 @@ func TestTheAuditLookupMigrationsKeepTheEraseResult(t *testing.T) {
 		"the function reads through the indexed expressions")
 	require.NotZero(t, residue(subject, "po-idx-2"))
 
+	// An audit row that names the subject only as its actor (the customer's own write to another
+	// customer's appointment): the indexed function must still reach it through user_name.
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+		require.NoError(t, tx.Exec(`SELECT set_config('app.current_user', ?, true)`, subject).Error)
+		return tx.Exec(`UPDATE appointments SET updated_at = updated_at + interval '1 minute' WHERE customer_id = ?`, bystander).Error
+	}))
+	const actorRows = `SELECT count(*) FROM audit.logged_actions WHERE user_name = ? AND new_data ->> 'customer_id' = ?`
+	require.EqualValues(t, 1, count(t, db, actorRows, subject, bystander), "the subject is the actor of a row about the bystander")
+
 	_, err = anonymise(t, db, subject)
 	require.NoError(t, err)
 
+	assert.Zero(t, count(t, db, `SELECT count(*) FROM audit.logged_actions WHERE user_name = ?`, subject), "the actor name is pseudonymised")
+	assert.EqualValues(t, 1, count(t, db, `SELECT count(*) FROM audit.logged_actions WHERE user_name LIKE 'erased-%' AND new_data ->> 'customer_id' = ?`, bystander),
+		"the row keeps the bystander's data and only loses the actor name")
 	assert.Zero(t, residue(subject, "po-idx-2"))
 	assert.Equal(t, 2*redactedByTwin, redacted(), "the indexed function redacts as many rows as the scanning one did")
 	assert.NotZero(t, residue(bystander, "po-idx-3"), "another customer's audit rows are left alone")
