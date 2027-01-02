@@ -25,5 +25,11 @@
       "decision": "Item 2 is satisfied by a note in the PR body (no CI smoke job exists yet; coverage-100-demo-ui-followups-smoke-wiring is still open and its checklist is not edited). The smoke job must run `yarn smoke:rate-limit`. Item 1 added a separate script rather than folding it into `yarn smoke`.",
       "rationale": "The item says to record it in the PR and not edit the other task. Folding into `yarn smoke` rejected: rate-limit.mjs starts its own vite server, needs no backend or Auth0, and run.mjs does not, so one failing should not mask the other and CI can run them independently."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-bff-rate-limiting-playwright-429-followups",
+    "pr_number": 1361,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1361",
+    "pushed_at": "2027-01-02T07:35:57Z"
+  }
 }
