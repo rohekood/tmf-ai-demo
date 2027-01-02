@@ -52,5 +52,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2 blocker fixed: the DLQ runbook now says to post only {orderId, taxRates} (orderId from the dead-lettered message) with a curl example; verified against the handler (201 stored, 200 [] for a racing consumer, 400 bad body, 404, 409, 422, 501) and no other doc describes the old body (grepped docs, charts, READMEs). Several customer parties: the Order Management client refuses with ErrInvalidRating (400), documented; mutation back to 'take the first' fails TestCompletedOrder_AnOrderWithSeveralCustomersIsRefused, reverted. ARCHITECTURE.md states orderRating is a custom non-TMF operator endpoint. Rounds 0 and 1 hold. Coverage gate services/rating 100%, go test -race -p 1 -count=1 ./... all pass, golangci-lint 0 issues, go vet and gofmt clean. One non-blocking item (runbook purge rules for 409 and 501) added to -followups-followups. GitHub CI was still pending at review time; the same tests ran locally."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T08:37:46Z",
+    "verdict": "merge",
+    "notes": "Rebased onto origin/main (9 behind). Read full diff: body is {orderId,taxRates} with DisallowUnknownFields; customer, items, quantities and prices come only from Order Management (TMF622 GET productOrder), several customers refused, 501 when ORDER_MANAGEMENT_URL unset, 409 for not completed/rated. Doc says order:rate scope must be granted, with grant tracked in the follow-up task. Mutation: removed DisallowUnknownFields, TestPostOrderRating_RefusesABodyThatSuppliesTheCustomerOrThePrices failed; reverted. go test -race -p 1 -count=1 ./... in services/rating all ok; golangci-lint 0 issues; board validator no violations; follow-up JSON present; services/order-management untouched."
   }
 }
