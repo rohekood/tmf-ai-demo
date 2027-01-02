@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from bff-rabbitmq-debug-consumer-test-race review",
   "description": "Non-blocking findings from the review of PR #1044 (task bff-rabbitmq-debug-consumer-test-race).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/self-service/bff",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T23:49:20Z",
@@ -41,5 +40,16 @@
     "pr_number": 1263,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1263",
     "pushed_at": "2027-01-02T00:01:02Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T00:20:28Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1263",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: item 3 delivered as an appended context note in another task's description (not its checklist, so allowed, and the decision is recorded); its 'only after other fanout tests' claim is not fully reproduced. Tracked in bff-rabbitmq-debug-consumer-test-race-followups-followups."
+      }
+    ],
+    "notes": "Full bff tests -race -p 1 pass; touched tests -count=20 pass; coverage gate 100%; golangci-lint, vet, gofmt clean. Mutation (ignore injected reasonWait) makes the new test fail. No write to closeReasonWait remains."
   }
 }
