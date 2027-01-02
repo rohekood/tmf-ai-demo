@@ -42,5 +42,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "UI coverage gate 100%, tsc and eslint clean, full yarn smoke passed on the branch (116 scenarios ok), checkout-malformed also passes alone. The single earlier checkout-malformed failure did not reproduce, so it is a load flake, tracked as a follow-up. VAT label uses oneTime.taxRate (per price entry, TMF620/TMF678), hidden when unknown or zero. cart-onetime-fee screenshot shows '+ EUR 60.00 one-time install fee, incl. 20% VAT'."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T06:41:19Z",
+    "verdict": "merge",
+    "notes": "Rebased onto origin/main (was 3 behind). Re-ran scripts/coverage-gate.sh ui (100%), eslint and tsc clean. Mutation (ItemFee using item.taxRate instead of oneTime.taxRate) fails 2 cartTotals tests. Ran smoke cart-onetime-fee and checkout-malformed: both ok; screenshot shows '+ EUR 60.00 one-time install fee, incl. 20% VAT'. Follow-up task for the checkout-malformed flake is well-formed. Board validator clean."
   }
 }
