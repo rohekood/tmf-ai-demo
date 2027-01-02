@@ -53,8 +53,8 @@
     "notes": "Comment-only chart change. Queue q.service.ordering.assurance, exchange ex.domain.assurance and key evt.troubleticket.resolved match scripts/rabbitmq/definitions.json (queue, dlx, dlq, binding) and services/service-ordering/cmd/server/main.go and handler.HandleTicketResolved. Chart 0.1.1 / umbrella 0.57.1 with Chart.lock refreshed; check-helm-charts.sh OK; validate_tasks.py clean. Non-blocking: umbrella 0.57.1 also claimed by #1254 (later merge rebases); the same comment still wrongly says the service reads no ERASURE_REF_KEY and consumes no erasure event (tracked in gap-025-assurance-resume-failed-service-order-followups-followups)."
   },
   "pr_decision": {
-    "confirmed_at": "2027-01-01T23:58:12Z",
+    "confirmed_at": "2027-01-02T05:06:16Z",
     "verdict": "merge",
-    "notes": "Re-ran helm lint --strict service-ordering (0 failed), scripts/check-helm-charts.sh (OK), board validator (1269 files clean). Queue q.service.ordering.assurance, exchange ex.domain.assurance, key evt.troubleticket.resolved match definitions.json (queue, dlx, dlq, binding) and service-ordering main.go and retry.go. Chart 0.1.1, umbrella 0.57.1 (main 0.57.0); Chart.lock rebuilt in a temp copy matches apart from the timestamp. Decisions is the single new entry; follow-ups file is well formed and records the residual comment issues, ERASURE comment, line width, and the 0.57.1 clash with #1254. Comment-only change, no smoke."
+    "notes": "Re-confirmed after rebase onto main (umbrella 0.58.5 -> 0.58.7). Diff vs origin/main is still the reviewed change (service-ordering values.yaml comment, chart 0.1.1) plus umbrella 0.58.7 and regenerated Chart.lock (service-ordering 0.1.1, no Go changes). scripts/check-helm-charts.sh OK. helm dependency build in a temp copy succeeded and its Chart.lock matches. Re-bump decision recorded (2027-01-02T04:59:39Z). Board validator: 1315 files, no violations. Comment-only change, no smoke."
   }
 }
