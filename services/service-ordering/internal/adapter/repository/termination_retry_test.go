@@ -90,6 +90,16 @@ func (s retriedSale) retry(t *testing.T, ticket string, done bool) domain.Order 
 	o, err := s.f.repo.FindOrder(ctx, domain.OrderRef{ExternalID: domain.RetryExternalID("ord-1", ticket)}, false)
 	require.NoError(t, err)
 	if done {
+		return s.complete(t, o)
+	}
+	return o
+}
+
+// complete runs the fulfilment of the retry o to its end.
+func (s retriedSale) complete(t *testing.T, o domain.Order) domain.Order {
+	t.Helper()
+	ctx := context.Background()
+	{
 		reqs, err := s.f.repo.ListRequests(ctx, o.ID)
 		require.NoError(t, err)
 		for _, r := range reqs {
@@ -105,6 +115,11 @@ func (s retriedSale) retry(t *testing.T, ticket string, done bool) domain.Order 
 		require.Equal(t, domain.StateCompleted, o.State)
 	}
 	return o
+}
+
+func (s retriedSale) setState(t *testing.T, id, state string) {
+	t.Helper()
+	require.NoError(t, s.f.db.Exec("UPDATE service_orders SET state = ? WHERE id = ?", state, id).Error)
 }
 
 // setCreatedAt stamps the creation time of the orders, which the usecase's clock made all equal.
@@ -174,8 +189,13 @@ func TestTermination_OfAFailedOrderWhoseRetryFailedTooHasNothingToUndoThroughThe
 func TestTermination_OfRetriesCreatedInTheSameInstantIsDeterministicThroughTheRepository(t *testing.T) {
 	for run := 0; run < 6; run++ { // the ids are random, so the row order of a tie varies from run to run
 		s := newRetriedSale(t)
-		a := s.retry(t, ticketA, true)
+		// RetryFailedOrder places no retry beside a live order, so the first is failed while the second is
+		// placed (the state of data stored before that rule) and runs to its end afterwards.
+		a := s.retry(t, ticketA, false)
+		s.setState(t, a.ID, domain.StateFailed)
 		b := s.retry(t, ticketB, false)
+		s.setState(t, a.ID, domain.StateInProgress)
+		a = s.complete(t, a)
 		s.setCreatedAt(t, t0.Add(time.Minute), a.ID, b.ID)
 
 		o, target := s.terminate(t)
