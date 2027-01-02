@@ -1,6 +1,6 @@
 {
   "title": "Follow-ups from real-gdpr-erasure-billing-invoicing",
-  "description": "Things the billing-invoicing erasure leaves for shared files, other repositories or other tasks (parent task real-gdpr-erasure-billing-invoicing). The consumer ships off (BILLING_INVOICING_ERASURE_QUEUE unset) until the first item lands: the queue, its DLQ and the binding are already in scripts/rabbitmq/definitions.json, but the parent was scoped to services/billing-invoicing and the shared entries (the chart, compose and tmf-gitops are other work). None blocks the parent's merge.",
+  "description": "Things the billing-invoicing erasure leaves for shared files, other repositories or other tasks (parent task real-gdpr-erasure-billing-invoicing). The consumer ships off (BILLING_INVOICING_ERASURE_QUEUE unset) until the first item lands: the queue, its DLQ and the binding are already in scripts/rabbitmq/definitions.json, but the parent was scoped to services/billing-invoicing and the shared entries (the chart, compose and tmf-gitops are other work). None blocks the parent's merge. Note: the last checklist step (no billing table reaches the person without account-payment's account) is delivered by real-gdpr-erasure-billing-invoicing-ledger; tick it when that task lands the confirmation and the docs.",
   "status": "open",
   "milestone": "M5",
   "area": "services/billing-invoicing, releases, tmf-gitops, docs",
@@ -29,7 +29,7 @@
       "done": false
     },
     {
-      "step": "Confirmed that no billing table can reach the person without account-payment's account (bills, bill_lines hold account and order ids only); recorded in the service docs (delivered by real-gdpr-erasure-billing-invoicing-ledger; tick when that task lands the confirmation and the docs)",
+      "step": "Confirmed that no billing table can reach the person without account-payment's account (bills, bill_lines hold account and order ids only); recorded in the service docs",
       "done": false
     }
   ],
