@@ -1,0 +1,29 @@
+{
+  "title": "Set PRICING_TAX_RATES in the tmf-gitops pricing values (follow-up of gap-023-vat-rate-overrides-followups)",
+  "description": "Split from gap-023-vat-rate-overrides-followups item 3. tmf-gitops sets no PRICING_TAX_RATES for Pricing yet: the chart default is 'reduced=0.10,zero=0', a demo table, and an unset table means every offering takes PRICING_VAT_RATE. The table can now also carry region rates: category@REGION=rate, where REGION is the country of the customer's postal address exactly as Customer Management holds it (ISO alpha-2 by convention, compared case-insensitively; see services/pricing/docs/ARCHITECTURE.md, Region). The real per-environment rates are legal VAT values and are the owner's. Per the owner (2026-12-31) the gitops PR is opened by the worker and merged by the owner.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "tmf-gitops (separate repository), releases",
+  "depends_on": [
+    "gap-023-vat-rate-overrides-followups"
+  ],
+  "checklist": [
+    {
+      "step": "tmf-gitops pricing values set PRICING_TAX_RATES once gitops is off hold",
+      "done": false
+    },
+    {
+      "step": "Open the tmf-gitops PR (values of the pricing HelmRelease per environment) with the rates the owner gives; link it here; the owner merges it",
+      "done": false
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2027-01-02T00:20:58Z",
+      "raised_by": "task-worker",
+      "question": "What are the real VAT rates for each environment's PRICING_TAX_RATES table (category=rate, and category@REGION=rate where a country differs), and what is the default PRICING_VAT_RATE?",
+      "context": "Legal VAT values are owner business values, so TM Forum intent cannot settle them. Categories in use: 'reduced' and 'zero' (the catalog seed uses 'reduced' on one-time fees). Regions are customer countries as Customer Management stores them (ISO alpha-2 by convention, for example EE). Until answered the deployment keeps the chart default reduced=0.10,zero=0 and PRICING_VAT_RATE 0.24."
+    }
+  ],
+  "decisions": []
+}

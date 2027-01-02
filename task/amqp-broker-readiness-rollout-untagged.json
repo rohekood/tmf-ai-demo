@@ -1,0 +1,30 @@
+{
+  "title": "Roll the AMQP-handshake readiness poll out to the untagged services' broker test suites",
+  "description": "Split from amqp-broker-readiness-rollout. These services have no release tag yet (geo-address, order-decomposition, order-management, product-inventory, resource-inventory), so any commit under services/<name>/, even a test, cuts their first release (docs/RELEASING.md, 'First release of services without a tag') and the owner has not approved that. This task waits for the owner's first-release decision: do not start it until the owner has approved releasing these services or cut their first release. The approach is the per-service awaitBroker copy decided in amqp-broker-readiness-rollout-helper-proposal and applied in amqp-broker-readiness-rollout (a broker_ready_test.go per package with brokerReadyTimeout, awaitBroker and TestAwaitBroker_TimesOutWhenUnreachable).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/geo-address, services/order-decomposition, services/order-management, services/product-inventory, services/resource-inventory",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "services/geo-address: after tcrabbit.Run and AmqpURL, poll an AMQP handshake until it succeeds before the URL is cached or dialled, and report a readiness failure distinctly from a container start failure. Files: services/geo-address/cmd/server/main_test.go, services/geo-address/internal/adapter/peerguard/peerguard_test.go. Run the package -race -count=3 with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal.",
+      "done": false
+    },
+    {
+      "step": "services/order-decomposition: after tcrabbit.Run and AmqpURL, poll an AMQP handshake until it succeeds before the URL is cached or dialled, and report a readiness failure distinctly from a container start failure. Files: services/order-decomposition/cmd/server/main_test.go. Run the package -race -count=3 with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal.",
+      "done": false
+    },
+    {
+      "step": "services/order-management: after tcrabbit.Run and AmqpURL, poll an AMQP handshake until it succeeds before the URL is cached or dialled, and report a readiness failure distinctly from a container start failure. Files: services/order-management/cmd/server/main_test.go. Run the package -race -count=3 with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal.",
+      "done": false
+    },
+    {
+      "step": "services/product-inventory: after tcrabbit.Run and AmqpURL, poll an AMQP handshake until it succeeds before the URL is cached or dialled, and report a readiness failure distinctly from a container start failure. Files: services/product-inventory/cmd/server/main_test.go. Run the package -race -count=3 with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal.",
+      "done": false
+    },
+    {
+      "step": "services/resource-inventory: after tcrabbit.Run and AmqpURL, poll an AMQP handshake until it succeeds before the URL is cached or dialled, and report a readiness failure distinctly from a container start failure. Files: services/resource-inventory/cmd/server/main_test.go. Run the package -race -count=3 with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal.",
+      "done": false
+    }
+  ]
+}

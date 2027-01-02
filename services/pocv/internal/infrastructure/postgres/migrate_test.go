@@ -763,6 +763,12 @@ func headingLevel(line string) int {
 // section. The section ends at the next heading of the same or a higher level than its own
 // (read from the document), so a deeper sub-heading does not cut it; lines inside a fenced
 // block are never headings, so a '#' line in the sql block does not cut it either.
+//
+// It is not a CommonMark parser; it reads one repo-owned file and supports only this subset:
+// ATX headings ('#'..'######' followed by a space) whose title ends the heading line, and a
+// fence starting at column 0 with ```. Other forms (tilde or indented fences, closing-'#'
+// headings) are not recognised and make the helper error rather than return a wrong
+// statement; see TestCleanupSQLFromNotesSupportedSubset.
 func cleanupSQLFromNotes(doc string) (string, error) {
 	lines := strings.Split(doc, "\n")
 	start, level := -1, 0
@@ -817,6 +823,36 @@ func TestCleanupSQLFromNotes(t *testing.T) {
 		{"other fence skipped", head + "```text\n### fake\n```\n```sql\nSELECT 1;\n```\n", "SELECT 1;\n", ""},
 		{"not a heading", head + "#nospace\n```sql\nSELECT 1;\n```\n", "SELECT 1;\n", ""},
 		{"unterminated", head + "```sql\nSELECT 1;\n", "", "unterminated"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := cleanupSQLFromNotes(c.doc)
+			if c.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), c.wantErr) {
+					t.Fatalf("err = %v, want containing %q", err, c.wantErr)
+				}
+				return
+			}
+			if err != nil || got != c.want {
+				t.Fatalf("got %q, %v; want %q", got, err, c.want)
+			}
+		})
+	}
+}
+
+// TestCleanupSQLFromNotesSupportedSubset pins the markdown subset the helper supports: the
+// column-0 ``` fence and a title at the end of the heading line work, and the unsupported
+// CommonMark forms fail loudly instead of yielding a wrong statement.
+func TestCleanupSQLFromNotesSupportedSubset(t *testing.T) {
+	const sect = "### Re-running the cleanup\n\n"
+	cases := []struct {
+		name, doc, want, wantErr string
+	}{
+		{"backtick fence at column 0", sect + "```sql\nSELECT 1;\n```\n", "SELECT 1;\n", ""},
+		{"any ATX level", "###### Re-running the cleanup\n```sql\nSELECT 1;\n```\n", "SELECT 1;\n", ""},
+		{"tilde fence", sect + "~~~sql\nSELECT 1;\n~~~\n", "", "lacks the sql block"},
+		{"indented fence", sect + "  ```sql\nSELECT 1;\n  ```\n", "", "lacks the sql block"},
+		{"closing-# heading", "### Re-running the cleanup ###\n```sql\nSELECT 1;\n```\n", "", "lack the 'Re-running"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

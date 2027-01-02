@@ -119,7 +119,7 @@ func fromDomain(q domain.Quote, now time.Time) quote {
 	for i, it := range q.Items {
 		items[i] = quoteItem{
 			ID: it.ID, Action: "add", Quantity: it.Quantity, ProductOffering: ref{ID: it.OfferingID},
-			QuoteItemPrice: []itemPrice{{PriceType: "unitPrice", Price: price{DutyFreeAmount: money{Unit: it.Currency, Value: it.UnitAmount}}}},
+			QuoteItemPrice: []itemPrice{{PriceType: "unitPrice", Price: price{DutyFreeAmount: money{Unit: it.Currency, Value: it.UnitAmount}, TaxRate: it.TaxRate}}},
 		}
 		for _, a := range it.PriceAlterations {
 			items[i].QuoteItemPrice[0].PriceAlteration = append(items[i].QuoteItemPrice[0].PriceAlteration, priceAlteration{

@@ -215,8 +215,9 @@ type CartSession struct {
 	CustomerID string
 	Version    int
 	Items      []CartItem
-	// Region selects region-specific tax rates (see TaxTable). The cart and the customer carry
-	// none yet, so it is empty and the category's rate for every region applies.
+	// Region selects region-specific tax rates (see TaxTable): the country of the customer's
+	// postal address, as replicated from customer-management. Empty when the customer has none,
+	// then the category's rate for every region applies.
 	Region string
 }
 

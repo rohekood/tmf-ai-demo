@@ -1,0 +1,34 @@
+{
+  "title": "Follow-ups from bff-debug-cost-stress-test-flake-followups review",
+  "description": "Non-blocking findings from the review of PR #997 (task bff-debug-cost-stress-test-flake-followups).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/self-service/bff",
+  "depends_on": [
+    "bff-debug-cost-stress-test-flake-followups"
+  ],
+  "checklist": [
+    {
+      "step": "In TestDebugSubscriber_ReconcileDoesNotStartWhileRunning, s.Stop() is only reached on the success path; the 5s-timeout t.Fatal path leaves the subscriber and its consumer running. Register it with t.Cleanup(s.Stop) (or defer) right after construction.",
+      "done": true
+    }
+  ],
+  "git": {
+    "branch": "task/bff-debug-cost-stress-test-flake-followups-followups",
+    "pr_number": 1274,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1274",
+    "pushed_at": "2027-01-02T00:35:32Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T00:42:56Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1274",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "t.Cleanup(s.Stop) registered right after construction; Stop is idempotent (closed flag, detachLocked returns nil when no consumer) and safe without Start. Test uses in-memory subFake, no broker container, so cleanup ordering is moot. No assertion weakened. TestDebugSubscriber* -race -count=10 pass; coverage gate 100%; golangci-lint 0 issues; gofmt clean."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T00:52:35Z",
+    "verdict": "merge",
+    "notes": "Re-ran TestDebugSubscriber* with -race -p 1 -count=5 (TESTCONTAINERS_HOST_OVERRIDE set) green; coverage gate services/self-service/bff 100%; golangci-lint 0 issues; board validator clean. Diff: t.Cleanup(s.Stop) registered right after newTestSubscriber, trailing s.Stop() removed, Stop idempotent (closed flag, detachLocked nil when no consumer). Checklist item met as worded."
+  }
+}

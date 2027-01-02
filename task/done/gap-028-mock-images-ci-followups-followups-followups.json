@@ -1,0 +1,58 @@
+{
+  "title": "Follow-ups from gap-028-mock-images-ci-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-028-mock-images-ci-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1325).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": ".github/workflows",
+  "depends_on": [
+    "gap-028-mock-images-ci-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "The per-mock caller jobs in .github/workflows/mock-providers-ci.yml are now duplicated (<name> and <name>-pr with identical inputs); consider a YAML-anchor-free guard such as a CI check (or comment-enforced test) that the pair's 'with:' blocks stay identical, or fold the inputs into one reusable wrapper, to avoid drift.",
+      "done": true
+    },
+    {
+      "step": "Make actionlint available in the reviewer/dev toolchain (it was not installed locally, so the workflow lint was only confirmed by the earlier reviewer and CI).",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T08:45:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Fold the paired <name>/<name>-pr jobs into two matrix jobs (mock-pr read-only, mock write) fed by one `plan` job that emits the mock list as JSON; job `name` keeps the old check names (mock-gis-pr, mock-billing-pr, mock-gis, mock-billing).",
+      "rationale": "Permissions cannot be an expression, so the read/write split must stay as two jobs; the matrix source must be shared, and a job output is the only way to share one list between two jobs without anchors. Rejected: a CI guard script (out of scope, workflow-only), a single job with conditional push (would give PRs a write token), editing ci.yml. Behaviour preserved: PR builds use contents/packages read, the template already skips login and push on pull_request; non-PR keeps write. The plan job has permissions: {}. Image names stay mock-gis/mock-billing, so the ghcr.io/rohekood allow-list is unaffected. Cost: one extra small runner job. actionlint and podman are not installed here, so validation was a YAML parse, a check that the embedded JSON parses, and a careful diff review; CI is the lint record."
+    },
+    {
+      "timestamp": "2027-01-02T08:45:01Z",
+      "recorded_by": "task-worker",
+      "decision": "Checklist item 2 (actionlint in the toolchain) left open and unticked.",
+      "rationale": "It needs a devcontainer change, outside this workflow-only scope."
+    },
+    {
+      "timestamp": "2027-01-02T08:59:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 is met by documenting the no-install path in docs/RELEASING.md (section \"Linting the workflows locally\"): go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -color, pinned to the same version as ACTIONLINT_VERSION in .github/workflows/ci.yml. Ran it on the 33 files in .github/workflows: exit 0, no findings.",
+      "rationale": "Supersedes the earlier decision that item 2 needed a devcontainer change: go run needs no install, so the devcontainer stays unchanged. Rejected a scripts/ wrapper and editing .claude/harness.json (out of scope; its checks list has no workflow-lint entry). docs/RELEASING.md is not mapped in scripts/ci-module-inputs.txt."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-028-mock-images-ci-followups-followups-followups",
+    "pr_number": 1378,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1378",
+    "pushed_at": "2027-01-02T08:46:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T08:59:37Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1378",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review of the docs add-on: actionlint v1.7.12 via go run exits 0; version matches ACTIONLINT_VERSION in ci.yml; the RELEASING.md section is sensibly placed and tells readers to bump both together; ticking item 2 is justified by a documented, no-install command. Workflow change was accepted earlier. Non-blocking matrix.matrix.mock.name skipped-job label is tracked in -followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T09:13:26Z",
+    "verdict": "merge",
+    "notes": "Read the workflow diff: plan job has permissions {}; mock-pr (pull_request) has contents/packages read only; write only in mock (if event_name != pull_request); reusable-template inputs equal the old ones (paths, Dockerfiles, CMD_PATH, image names). On push to main plan runs unconditionally, so the mock matrix (fromJSON of both mocks, fail-fast false) runs with write and pushes as before. actionlint v1.7.12 on .github/workflows: clean; version matches ci.yml. Board validator: no violations. Rebased onto origin/main (was 5 behind) and force-pushed; PR checks mock-gis-pr and mock-billing-pr build-and-push passed on the rebased head. Skipped-job label matrix.mock.name is cosmetic and tracked in the followups task."
+  }
+}

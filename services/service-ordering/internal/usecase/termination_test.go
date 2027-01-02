@@ -300,7 +300,19 @@ func retriedFibre(t *testing.T) (*usecase.Service, *fakeRepo, *fakePub, domain.O
 // retried places the retry of the failed order for the ticket and stamps its creation time.
 func retried(t *testing.T, svc *usecase.Service, repo *fakeRepo, failedID, ticket string, at time.Time) domain.Order {
 	t.Helper()
+	// RetryFailedOrder places no retry beside a live order (TestRetryFailedOrder_NotBesideALiveOrder);
+	// this is the state of data stored before that rule: the live orders are out of the way while it runs.
+	saved := map[string]string{}
+	for id, o := range repo.orders {
+		if o.OrderID == repo.orders[failedID].OrderID && o.State != domain.StateFailed && o.State != domain.StateCancelled {
+			saved[id] = o.State
+			setState(repo, id, domain.StateFailed)
+		}
+	}
 	require.NoError(t, svc.RetryFailedOrder(context.Background(), domain.RetryCommand{TicketID: ticket, ServiceOrderID: failedID}))
+	for id, st := range saved {
+		setState(repo, id, st)
+	}
 	o, ok := retryOf(repo, ticket)
 	require.True(t, ok)
 	o.CreatedAt = at

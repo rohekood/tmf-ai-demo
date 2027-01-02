@@ -1,0 +1,59 @@
+{
+  "title": "Follow-ups from gap-025-service-inventory-chart review",
+  "description": "Non-blocking findings from the review of PR #858 (https://github.com/rohekood/tmf-ai-demo/pull/858) of gap-025-service-inventory-chart.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "releases/charts, task board",
+  "depends_on": [
+    "gap-025-service-inventory-chart"
+  ],
+  "checklist": [
+    {
+      "step": "Close gap-025-service-inventory-api-auth-chart-env: its chart items are fully delivered by gap-025-service-inventory-chart (verified on PR #858: AUTH_ISSUER_URL/AUTH_AUDIENCE wired in the deployment, umbrella guard refuses service-inventory.enabled=true without them, check-helm-charts.sh cases, helm lint --strict passes) and its gitops item (issuer and audience) is recorded in raise-gitops-service-inventory-chart-items. Tick its checklist and move it to done/ (only its owner/orchestrator edits it).",
+      "done": true
+    },
+    {
+      "step": "releases/charts/service-inventory/values.yaml: the networkPolicy.ingress.from comment line ('List a caller (a BFF, an operator tool, ...) here as NetworkPolicyPeer items; they reach service.port. With `from` empty') is one over-long line; re-wrap it like the surrounding comments.",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T02:04:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 (tick and close gap-025-service-inventory-api-auth-chart-env) left unticked and that task untouched; the orchestrator must close it.",
+      "rationale": "The item itself says only that task's owner/orchestrator edits it, and the worker rules forbid editing another task's checklist or moving its file. Rejected: ticking it and git mv to done/ from this PR. I did verify its claims on main: AUTH_ISSUER_URL/AUTH_AUDIENCE are in the chart values (env.authIssuerUrl/authAudience), and helm lint --strict and scripts/check-helm-charts.sh pass."
+    },
+    {
+      "timestamp": "2027-01-02T02:04:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Bumped the service-inventory chart 0.1.0 -> 0.1.1 and the umbrella 0.58.0 -> 0.67.1 (patch), Chart.lock refreshed from a temp copy.",
+      "rationale": "The change is a comment-only re-wrap in values.yaml, so a patch step per docs/KUBERNETES.md section 6; 0.67.1 as directed by the orchestrator. Rejected: a minor bump (no new values or templates). PR #1289 also edits the umbrella Chart.yaml and guards.yaml; this PR does not touch guards.yaml and the Chart.yaml version line is the only umbrella edit, so the later merger rebases."
+    },
+    {
+      "timestamp": "2027-01-02T03:54:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Ticked item 1 after the orchestrator closed gap-025-service-inventory-api-auth-chart-env (PR #1293, now closed in task/done/). Kept umbrella 0.67.1.",
+      "rationale": "Verified on the rebased branch: task/done/gap-025-service-inventory-api-auth-chart-env.json has status closed; the deployment template wires AUTH_ISSUER_URL and AUTH_AUDIENCE; guards.yaml fails service-inventory.enabled=true without them; scripts/check-helm-charts.sh prints 'helm charts OK'; the gitops item is in task/done/raise-gitops-service-inventory-chart-items.json. origin/main umbrella is still 0.58.0 (below 0.67.1), so the 0.70.0 fallback does not apply."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-service-inventory-chart-followups",
+    "pr_number": 1292,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1292",
+    "pushed_at": "2027-01-02T02:04:37Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T03:57:10Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1292",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Verified with helm: tmf-platform render with service-inventory.enabled=true and no auth env fails in guards.yaml:150; with authIssuerUrl/authAudience it renders AUTH_ISSUER_URL and AUTH_AUDIENCE in the deployment. helm lint --strict and scripts/check-helm-charts.sh pass. api-auth-chart-env is closed in task/done/. values.yaml comment re-wrapped. service-inventory 0.1.1, umbrella 0.67.1 unique vs main (0.58.0) and open PRs. Chart.lock consistent. Chart-only, no code; only CodeQL checks were pending at review time."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T05:06:13Z",
+    "verdict": "merge",
+    "notes": "Re-confirmed after mechanical rebase onto main 0.58.5: diff vs origin/main is still the reviewed chart-only change (service-inventory 0.1.1 values comment re-wrap, umbrella 0.67.1, regenerated Chart.lock, task move); scripts/check-helm-charts.sh passes (helm charts OK); helm dependency build leaves Chart.lock unchanged, so it is consistent with Chart.yaml (service-inventory 0.1.1); board validator reports no violations."
+  }
+}

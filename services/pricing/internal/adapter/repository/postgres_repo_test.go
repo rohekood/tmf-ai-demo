@@ -177,12 +177,35 @@ func TestCustomerTiers_UpsertReplacesAndGetFindsOrNot(t *testing.T) {
 	assert.False(t, found)
 	assert.Empty(t, tier)
 
-	require.NoError(t, repo.UpsertCustomerTier(ctx, id, "Premium", t1))
-	require.NoError(t, repo.UpsertCustomerTier(ctx, id, "VIP", t2))
+	require.NoError(t, repo.UpsertCustomerTier(ctx, id, "Premium", "", t1))
+	require.NoError(t, repo.UpsertCustomerTier(ctx, id, "VIP", "", t2))
 	tier, found, err = repo.GetCustomerTier(ctx, id)
 	require.NoError(t, err)
 	assert.True(t, found)
 	assert.Equal(t, "VIP", tier)
+}
+
+func TestCustomerTiers_CountryIsReplicatedWithTheTier(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	ctx := context.Background()
+	id := uuid.NewString()
+
+	country, err := repo.GetCustomerCountry(ctx, id)
+	require.NoError(t, err)
+	assert.Empty(t, country, "an unreplicated customer has none")
+
+	require.NoError(t, repo.UpsertCustomerTier(ctx, id, "Premium", "EE", t2))
+	country, err = repo.GetCustomerCountry(ctx, id)
+	require.NoError(t, err)
+	assert.Equal(t, "EE", country)
+
+	require.NoError(t, repo.UpsertCustomerTier(ctx, id, "Premium", "LV", t1), "an older event is ignored")
+	country, _ = repo.GetCustomerCountry(ctx, id)
+	assert.Equal(t, "EE", country)
+
+	require.NoError(t, repo.UpsertCustomerTier(ctx, id, "Premium", "", t3), "a newer event without an address clears it")
+	country, _ = repo.GetCustomerCountry(ctx, id)
+	assert.Empty(t, country)
 }
 
 func TestCustomerTiers_Failures(t *testing.T) {
@@ -192,12 +215,18 @@ func TestCustomerTiers_Failures(t *testing.T) {
 	t.Run("upsert fails", func(t *testing.T) {
 		db := setupDB(t)
 		failWhen(t, db, "create", "customer_tiers")
-		assert.ErrorIs(t, repository.NewRepository(db).UpsertCustomerTier(ctx, id, "VIP", t1), errInjected)
+		assert.ErrorIs(t, repository.NewRepository(db).UpsertCustomerTier(ctx, id, "VIP", "", t1), errInjected)
 	})
 	t.Run("get fails", func(t *testing.T) {
 		db := setupDB(t)
 		failWhen(t, db, "query", "customer_tiers")
 		_, _, err := repository.NewRepository(db).GetCustomerTier(ctx, id)
+		assert.ErrorIs(t, err, errInjected)
+	})
+	t.Run("country get fails", func(t *testing.T) {
+		db := setupDB(t)
+		failWhen(t, db, "query", "customer_tiers")
+		_, err := repository.NewRepository(db).GetCustomerCountry(ctx, id)
 		assert.ErrorIs(t, err, errInjected)
 	})
 }
@@ -209,8 +238,8 @@ func TestWrites_AreAuditedToTheActingUserOrTheSystemUser(t *testing.T) {
 	repo := repository.NewRepository(db)
 	system, acting := uuid.NewString(), uuid.NewString()
 
-	require.NoError(t, repo.UpsertCustomerTier(context.Background(), system, "VIP", t1))
-	require.NoError(t, repo.UpsertCustomerTier(context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "alice"), acting, "VIP", t1))
+	require.NoError(t, repo.UpsertCustomerTier(context.Background(), system, "VIP", "", t1))
+	require.NoError(t, repo.UpsertCustomerTier(context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "alice"), acting, "VIP", "", t1))
 
 	user := func(id string) string {
 		var u string
@@ -362,17 +391,17 @@ func TestCustomerTiers_OnlyANewerEventReplacesTheRow(t *testing.T) {
 	ctx := context.Background()
 	id := uuid.NewString()
 
-	require.NoError(t, repo.UpsertCustomerTier(ctx, id, "VIP", t2))
-	require.NoError(t, repo.UpsertCustomerTier(ctx, id, "Standard", t1), "an older event is ignored without error")
+	require.NoError(t, repo.UpsertCustomerTier(ctx, id, "VIP", "", t2))
+	require.NoError(t, repo.UpsertCustomerTier(ctx, id, "Standard", "", t1), "an older event is ignored without error")
 	tier, _, err := repo.GetCustomerTier(ctx, id)
 	require.NoError(t, err)
 	assert.Equal(t, "VIP", tier, "older event overwrote the newer tier")
 
-	require.NoError(t, repo.UpsertCustomerTier(ctx, id, "Premium", t2), "the same timestamp is a redelivery")
+	require.NoError(t, repo.UpsertCustomerTier(ctx, id, "Premium", "", t2), "the same timestamp is a redelivery")
 	tier, _, _ = repo.GetCustomerTier(ctx, id)
 	assert.Equal(t, "VIP", tier)
 
-	require.NoError(t, repo.UpsertCustomerTier(ctx, id, "Premium", t3))
+	require.NoError(t, repo.UpsertCustomerTier(ctx, id, "Premium", "", t3))
 	tier, _, _ = repo.GetCustomerTier(ctx, id)
 	assert.Equal(t, "Premium", tier)
 }

@@ -1,0 +1,30 @@
+{
+  "title": "GDPR erasure: billing-invoicing erases or anonymises ledger rows keyed by billing_account_id (the customer id)",
+  "description": "Follow-up of gap-025-invoicing-api-auth-followups-followups, which hands its items 1-3 off here (MOVED, verbatim). Evidence: docs/architecture/PERSONAL_DATA.md s.3.9 (corrected by PR #1239): billing_account_id is the customer id in bills, credit_notes, order_sagas, payment_allocations, terminated_items, bill_collections and bill_dunning, so these rows are the erased customer's data, not data reachable only through account-payment's account. The open task real-gdpr-erasure-billing-invoicing still says the opposite in its description ('Bills and bill lines hold no customer column') and in its step 'Confirmed that no billing table can reach the person without account-payment's account'; this task delivers the erasure of those tables and its worker or reviewer reconciles that task's contradicting wording through that task's owner, never by editing its checklist from another PR.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/billing-invoicing",
+  "depends_on": [
+    "real-gdpr-erasure-billing-invoicing"
+  ],
+  "checklist": [
+    {
+      "step": "docs/architecture/PERSONAL_DATA.md s.3.9 says bills.billing_account_id is 'a UUID; no customer column' reached only through Account Payment's account, but Billing, Rating and evt.bill.issued all use billing_account_id = the customer id (and the API now authorises on it). Correct the row and make real-gdpr-erasure-billing-invoicing treat bills/credit_notes by billing_account_id as customer-keyed data",
+      "done": false
+    },
+    {
+      "step": "The docs/architecture/PERSONAL_DATA.md s.3.9 correction (billing_account_id is the customer id for bills and credit_notes) was already delivered in PR #1239; what remains here is the erasure task's own change (real-gdpr-erasure-billing-invoicing checklist/description and implementation)",
+      "done": false
+    },
+    {
+      "step": "real-gdpr-erasure-billing-invoicing's step 'Confirmed that no billing table can reach the person without account-payment's account (bills, bill_lines hold account and order ids only)' and its description ('Bills and bill lines hold no customer column') now contradict PERSONAL_DATA.md 3.9 (billing_account_id is the customer id). Its owner must rewrite that step and description so the task erases or anonymises bills, credit_notes, payment_allocations, order_sagas, terminated_items, bill_collections and bill_dunning by billing_account_id (a follow-up here may not edit that task's checklist; do it as part of that task or by its own task)",
+      "done": false
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes; PERSONAL_DATA.md s.3.9 and billing-invoicing ARCHITECTURE.md describe the delivered erase",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

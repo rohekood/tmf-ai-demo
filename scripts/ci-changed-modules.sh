@@ -7,7 +7,8 @@
 # .golangci.yml, pkg/ (the shared library and its nested modules), scripts/ and the Go workflow itself.
 # A module is also listed when a file it reads from outside its own directory changed, as declared in
 # scripts/ci-module-inputs.txt (e.g. account-payment's contract test reads customer-management's sources).
-# A rule may end in the filter `go-only`: only changed *.go, go.mod and go.sum files under the path count.
+# A rule may end in the filter `go-only`: only changed *.go, go.mod and go.sum files under the path count
+# (not on `ui` rules). More than three fields is an error.
 # The pseudo-module `ui` in that file lists the files the self-service UI tests read from outside
 # services/self-service/ui/; it is never a go.work module, so it never appears in the matrix: only
 # scripts/ci-plan.sh reads those lines (for its ui output).
@@ -64,11 +65,12 @@ if [ -n "$base" ]; then
     exit 1
   fi
   extra=""
-  while read -r mod prefix filter _; do
+  while read -r mod prefix filter more; do
     # A CRLF rules file must not leave a \r on the prefix or the filter (it would never match).
     mod="${mod%$'\r'}"
     prefix="${prefix%$'\r'}"
     filter="${filter%$'\r'}"
+    more="${more%$'\r'}"
     case "$mod" in "" | "#"*) continue ;; esac
     if [ -z "$prefix" ] || { [ "$mod" != "*" ] && [ "$mod" != "ui" ] && ! grep -qxF "$mod" <<<"$modules"; }; then
       echo "FAIL: bad rule in $inputs: $mod $prefix" >&2
@@ -81,6 +83,16 @@ if [ -n "$base" ]; then
     fi
     if [ -n "$filter" ] && [ "$filter" != "go-only" ]; then
       echo "FAIL: unknown filter in $inputs: $mod $prefix $filter" >&2
+      exit 1
+    fi
+    # A rule has at most three fields: a fourth would be silently ignored, so it is an error.
+    if [ -n "$more" ]; then
+      echo "FAIL: too many fields in $inputs: $mod $prefix $filter $more" >&2
+      exit 1
+    fi
+    # ui rules feed scripts/ci-plan.sh, which takes no filter: one here would silently over-trigger.
+    if [ "$mod" = "ui" ] && [ -n "$filter" ]; then
+      echo "FAIL: a ui rule takes no filter in $inputs: $mod $prefix $filter" >&2
       exit 1
     fi
     while IFS= read -r f; do

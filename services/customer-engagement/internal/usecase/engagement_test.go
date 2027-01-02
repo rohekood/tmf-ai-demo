@@ -57,6 +57,8 @@ type fakeRepo struct {
 	completeErr error
 	failResErr  error
 	completed   []string
+	claimErr    error
+	claimed     []string
 	failedRes   []string
 
 	// dead-letter side
@@ -167,6 +169,19 @@ func (f *fakeRepo) MarkMessageSent(_ context.Context, id string, at time.Time) e
 	return nil
 }
 
+func (f *fakeRepo) ClaimMessage(_ context.Context, id string, at time.Time) error {
+	if f.claimErr != nil {
+		return f.claimErr
+	}
+	for i := range f.messages {
+		if f.messages[i].ID == id {
+			f.messages[i].State, f.messages[i].ClaimedAt = domain.StateInProgress, &at
+		}
+	}
+	f.claimed = append(f.claimed, id)
+	return nil
+}
+
 func (f *fakeRepo) RecordSendFailure(_ context.Context, id string, ceiling int) (string, error) {
 	if f.failErr != nil {
 		return "", f.failErr
@@ -174,6 +189,7 @@ func (f *fakeRepo) RecordSendFailure(_ context.Context, id string, ceiling int) 
 	for i := range f.messages {
 		if f.messages[i].ID == id {
 			f.messages[i].Attempts++
+			f.messages[i].State, f.messages[i].ClaimedAt = domain.StateInitial, nil
 			if f.messages[i].Attempts >= ceiling {
 				f.messages[i].State = domain.StateFailed
 			}

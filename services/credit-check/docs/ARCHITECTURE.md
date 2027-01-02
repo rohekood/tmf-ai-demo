@@ -104,7 +104,7 @@ One row per customer, `customer_id` the key:
   `gap-025-credit-history-admin-api`. Writes are audited like every table (`audit.logged_actions`,
   migration `000002_add_audit`).
 
-## 2d. Erasure (`evt.customer.deleted`, migrations `000004` to `000012`)
+## 2d. Erasure (`evt.customer.deleted`, migrations `000004` to `000016`)
 Credit Check consumes `evt.customer.deleted` (`customer.events`) from its **own durable queue
 `q.credit-check.customer.erasure`** (dead-letter exchange `q.credit-check.customer.erasure.dlx`, DLQ `.dlq`, all in
 `scripts/rabbitmq/definitions.json`, pinned by `cmd/server/topology_test.go`) and erases the customer
@@ -202,6 +202,18 @@ design of a file that runs once, so it stays one transaction in the window; what
 `audit.redact_subject` (a kit function) scans the whole audit table too, 2.9 s for a call that matches nothing over 600 000 rows, inside
 the erase transaction. That is a kit-wide design question (an index rendered by `AuditRedactMigration`, in `pkg/`), moved to task
 `real-gdpr-erasure-audit-redact-scan-cost`.
+
+*Indexed audit lookup (migrations `000013` to `000016`, task `real-gdpr-erasure-audit-redact-index-credit-check`).* The kit's
+opt-in indexed lookup is adopted: `000013` and `000014` create `audit.audit_redact_original_customer_id` and
+`audit.audit_redact_new_customer_id` (expression indexes on `original_data ->> 'customer_id'` and `new_data ->> 'customer_id'`),
+`000015` creates `audit.audit_redact_user_name` (the actor is pseudonymised), each a single `CREATE INDEX CONCURRENTLY` file (no
+transaction, no `lock_timeout`, MIGRATIONS.md section 3), and `000016` re-renders `audit.redact_subject` with `IndexedLookup` (the kit
+measured 13 to 24 ms instead of 4 to 6 s over 1 000 000 audit rows). The files are the kit's rendering
+(`TestMigrations000013To000016AreTheKitsIndexedLookup`); the erase redacts the same rows with and without them
+(`TestMigrations000013To000016_IndexesAreValidAndEraseRedactsTheSameRows`). Rolling back past the function migration needs nothing:
+the older function works with the indexes in place, and the index downs only drop indexes (no data lost). A build that fails leaves an
+`INVALID` index that `IF NOT EXISTS` skips: drop it by hand (`DROP INDEX CONCURRENTLY audit.<name>`) and rerun. The indexes grow the
+audit table's write cost slightly (three more index entries per audited row).
 
 *Rolling deploy window (000007).* Writes are safe: a pod of the previous release that writes an id in another form (upper case, braced,
 `urn:uuid:`) is canonicalised by the trigger. **Reads are not**: that pod looks a customer up by the id as it arrived, the rows are now

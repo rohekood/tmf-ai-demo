@@ -55,6 +55,11 @@ func setupRabbitMQ(t *testing.T) string {
 			return
 		}
 		sharedRabbitURL, sharedRabbitErr = container.AmqpURL(ctx)
+		if sharedRabbitErr == nil {
+			if e := awaitBroker(sharedRabbitURL, brokerReadyTimeout); e != nil {
+				sharedRabbitErr = fmt.Errorf("rabbitmq container started but the broker is not ready: %w", e)
+			}
+		}
 	})
 
 	if sharedRabbitErr != nil {

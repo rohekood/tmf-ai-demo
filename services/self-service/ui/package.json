@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "smoke": "node smoke/run.mjs",
+    "smoke:rate-limit": "node smoke/rate-limit.mjs",
     "lint:classes": "node scripts/check-dead-classes.mjs && node scripts/check-hardcoded-colours.mjs",
     "preview": "vite preview",
     "test": "vitest",

@@ -67,12 +67,19 @@ export interface PriceAlteration {
     type: 'discount' | 'fee';
 }
 
+/** TMF620 TaxItem, reduced to the tax category: the rate is Pricing's to decide. */
+export interface TaxItem {
+    taxCategory: string;
+}
+
 export interface ProductOfferingPrice {
     id?: string;
     priceType: 'recurring' | 'one_time' | 'usage';
     price: Money;
     unitOfMeasure?: string;
     priceAlteration?: PriceAlteration;
+    /** Tax category of the price (e.g. "reduced"); empty = Pricing's default VAT rate. */
+    tax?: TaxItem[];
 }
 
 export interface ProductOffering {

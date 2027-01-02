@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
+	"time"
 
 	"tmf/pkg/rabbitmq"
 	"tmf/services/customer-management/internal/domain"
@@ -35,6 +37,9 @@ func NewRPCHandler(repo domain.Repository, publisher rabbitmq.Publisher, logger 
 func (h *RPCHandler) HandleGetCustomer(ctx context.Context, payload []byte) error {
 	var req struct {
 		CustomerID string `json:"customerId"`
+		// Contact asks for the customer's contact in the reply: "email" adds the address. Without
+		// it the reply holds no personal data (Pricing, Recommendation and Assurance never ask).
+		Contact string `json:"contact"`
 	}
 
 	if err := json.Unmarshal(payload, &req); err != nil {
@@ -72,6 +77,12 @@ func (h *RPCHandler) HandleGetCustomer(ctx context.Context, payload []byte) erro
 		// Customer Engagement's loyalty points basis. Additive; tier and segment are unchanged.
 		"partyType": customer.PartyType,
 	}
+	if req.Contact == "email" {
+		// The e-mail channel of Customer Engagement resolves the address here at send time (it never
+		// stores it). Only asked for, never logged: the log line above names the customer id only.
+		// "" when the customer has no usable e-mail contact medium.
+		response["email"] = emailOf(customer, time.Now())
+	}
 
 	// fmt.Printf("DEBUG: Sending response object: %v\n", response)
 
@@ -99,6 +110,22 @@ func (h *RPCHandler) replyError(ctx context.Context, err error) error {
 	errResponse := logAndReplyRead(ctx, correlationID.(string), err)
 	// Publisher marshals the body
 	return h.publisher.PublishToQueue(ctx, replyTo.(string), correlationID.(string), errResponse)
+}
+
+// emailOf returns the customer's e-mail address: a contact medium of type Email that is valid at
+// now, the preferred one first, else the earliest created; "" when there is none.
+func emailOf(c *domain.Customer, now time.Time) string {
+	best, found := domain.ContactMedium{}, false
+	for _, m := range c.ContactMediums {
+		if !strings.EqualFold(m.MediumType, "email") || strings.TrimSpace(m.Value) == "" ||
+			m.ValidForStart.After(now) || (m.ValidForEnd != nil && !m.ValidForEnd.After(now)) {
+			continue
+		}
+		if !found || (m.Preferred && !best.Preferred) || (m.Preferred == best.Preferred && m.CreatedAt.Before(best.CreatedAt)) {
+			best, found = m, true
+		}
+	}
+	return strings.TrimSpace(best.Value)
 }
 
 // extractTier extracts tier from customer characteristics

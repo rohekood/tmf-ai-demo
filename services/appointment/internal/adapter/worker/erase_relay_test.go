@@ -40,7 +40,7 @@ func (c relayingCanceller) CancelForErasure(ctx context.Context, id string) (*do
 // wiring the plain Scheduling.Cancel (both cancel events with the customer and order) fails the
 // customer assertions; wiring CancelForErasure to record nothing removes the cancel events from the
 // relayed keys (the scrub exclusion is covered in the repository package).
-func TestEraseCustomer_TheRelayNeverPublishesTheCancelEventsOfTheErasedCustomer(t *testing.T) {
+func TestEraseCustomer_TheRelayPublishesOnlyAnonymisedCancelEvents(t *testing.T) {
 	db := newDB(t)
 	at := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
 	now := time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC)

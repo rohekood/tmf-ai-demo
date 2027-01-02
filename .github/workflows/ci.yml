@@ -282,6 +282,18 @@ jobs:
           go-version-file: go.work
           cache: false
 
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+
+      # Auth0 Login Action (identity/auth0/actions): node:test, no dependencies; fails on a failing
+      # test or below 100% lines, branches or functions.
+      - name: Auth0 Login Action tests and coverage
+        run: |
+          node --test --experimental-test-coverage --test-coverage-lines=100 \
+            --test-coverage-branches=100 --test-coverage-functions=100 identity/auth0/actions
+
       # Pinned image, not the runner's apt package, so the findings do not change under us.
       - name: shellcheck
         run: |
