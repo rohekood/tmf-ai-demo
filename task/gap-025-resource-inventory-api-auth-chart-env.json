@@ -43,5 +43,11 @@
       "rationale": "A second raise-gitops task would duplicate it. The tenant-specific values are the same issuer and audience as the other platform services in clusters/dev/release/apps/tmf-platform.yaml, so none is invented here."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-resource-inventory-api-auth-chart-env",
+    "pr_number": 1288,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1288",
+    "pushed_at": "2027-01-02T01:32:02Z"
+  }
 }
