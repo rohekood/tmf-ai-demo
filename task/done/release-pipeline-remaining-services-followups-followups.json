@@ -25,5 +25,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Docs-only. Verified tags mock-gis-v1.0.0 and mock-billing-v1.0.0 exist (no mock-providers-v*), image names/latest tags, build sources (qualification, pocv), service_path cmd/mock-*/ semantics against mock-providers-ci.yml and _service-ci-template.yml, 31 *-ci.yml count, check-external-doc-citations.sh ok. No smoke surface."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T05:26:03Z",
+    "verdict": "merge",
+    "notes": "Docs-only. Checked RELEASING.md claims against mock-providers-ci.yml (two template calls, service_path/dockerfile/CMD_PATH match), _service-ci-template.yml (workflow_dispatch path, monorepo plugin on service_path), tags mock-gis-v1.0.0 and mock-billing-v1.0.0 exist. Follow-up task is well-formed and carries the reviewer's non-blocking finding. Ran check-external-doc-citations.sh (ok, 248) and validate_tasks.py (no violations)."
   }
 }
