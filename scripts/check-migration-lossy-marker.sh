@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Guard: a *.down.sql that drops data must start with the `-- LOSSY: <what is lost>` first-line
-# marker (docs/architecture/MIGRATIONS.md s.4). "Drops data" means a statement (comment lines are
+# Guard: a *.down.sql that drops data must carry the `-- LOSSY: <what is lost>` marker as its first line
+# after any leading `SET LOCAL ...;` lines (lock_timeout) (docs/architecture/MIGRATIONS.md s.4). "Drops data" means a statement (comment lines are
 # ignored) with DROP TABLE, DROP COLUMN or DELETE FROM.
 #
 # The convention is newer than many down files, so the unmarked ones that existed when this check
@@ -46,12 +46,14 @@ while IFS= read -r f; do
     lossy=1
   fi
   marked=0
-  first="$(head -n1 "$f")"
+  # The marker is the first line that is neither blank nor a `SET LOCAL ...;` line, so
+  # `SET LOCAL lock_timeout` (s.5) may precede it but no DDL or other comment may.
+  first="$(grep -vE '^[[:space:]]*$|^[[:space:]]*[Ss][Ee][Tt][[:space:]]+[Ll][Oo][Cc][Aa][Ll][[:space:]][^;]*;[[:space:]]*$' "$f" | head -n1 || true)"
   if grep -q '^-- LOSSY: *[^[:space:]]' <<<"$first"; then
     marked=1
   fi
   if [ "$lossy" -eq 1 ] && [ "$marked" -eq 0 ] && [ -z "${grandfathered[$f]:-}" ]; then
-    echo "FAIL: $f drops data (DROP TABLE, DROP COLUMN or DELETE FROM) but its first line is not '-- LOSSY: <what is lost>' (docs/architecture/MIGRATIONS.md s.4)" >&2
+    echo "FAIL: $f drops data (DROP TABLE, DROP COLUMN or DELETE FROM) but its first line (after any SET LOCAL lines) is not '-- LOSSY: <what is lost>' (docs/architecture/MIGRATIONS.md s.4)" >&2
     fail=1
   fi
   if [ -n "${grandfathered[$f]:-}" ] && { [ "$lossy" -eq 0 ] || [ "$marked" -eq 1 ]; }; then

@@ -55,6 +55,12 @@
       "recorded_by": "task-worker",
       "decision": "Overlap with open PRs: #1269 edits services/service-ordering/docs/ARCHITECTURE.md (and docs/interfaces/service-ordering.json, handler, publisher tests, usecase, migrations 000012, charts, ...); #1290 edits services/service-ordering/docs/ARCHITECTURE.md, docs/interfaces/service-ordering.json and handler files. This task touches only ARCHITECTURE.md in services/service-ordering (two short edits: the retry row and the href decision sentence) plus one new test file, jeopardy_contract_test.go, in the publisher package. docs/interfaces/service-ordering.json is not edited.",
       "rationale": "The ARCHITECTURE.md edits are unavoidable (they correct a statement that the fix makes false and record the href decision) and are two isolated lines in the compensation section, away from the installation and auth sections the other PRs add, so a textual conflict is unlikely; whoever merges later rebases. The Go and doc-code changes were placed in service-activation and a new file to keep out of the other PRs' files."
+    },
+    {
+      "timestamp": "2027-01-02T04:26:15Z",
+      "recorded_by": "task-worker",
+      "decision": "The lossy-marker guard accepts `-- LOSSY:` as the first line that is neither blank nor a `SET LOCAL ...;` statement; MIGRATIONS.md s.4 updated to say so. Billing-invoicing 000012 down (marker after SET LOCAL) is now recognised as marked, so it was removed from the grandfather baseline.",
+      "rationale": "Merged down files such as customer-engagement 000010 and billing 000012 put `SET LOCAL lock_timeout` (required by s.5) on line 1 and the marker on line 2, so a strict line-1 rule contradicted s.5. Rejected: editing merged migrations (immutable), and accepting the marker anywhere before the first DDL (allows unrelated comments to precede it; looser than needed). Self-tests cover marker after SET LOCAL (pass), after DDL (fail), after another comment (fail), missing (fail)."
     }
   ],
   "git": {
@@ -76,5 +82,5 @@
     ],
     "notes": "Ran service-activation usecase and service-ordering publisher tests with -race, coverage gate 100% for both modules, golangci-lint clean for both, shellcheck clean on the new and changed scripts, lossy-marker and ci-plan self-tests pass, real-tree check passes (265 down files, baseline 148 entries, all still needed). Mutation: removing the PublishDeactivationResult call on the final path fails 3 tests. Re-announce is safe: the only consumer (service-ordering compensationResult) ignores a result for a settled compensation. No cross-task checklist edit (decision appended only). Non-blocking findings tracked in gap-025-service-ordering-activation-followups-followups-followups-followups. GitHub CI jobs beyond CodeQL had not started when reviewed; local gates were run instead. OVERRIDDEN by pr-decision: the accept predates the rebase onto main; on the rebased tree the new lossy-marker guard fails on main's 000010 down file (see comments). Other re-run checks passed: ci-plan, ci-summary, citation guard (248), service-activation tests -race."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

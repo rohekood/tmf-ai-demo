@@ -32,7 +32,6 @@ services/billing-invoicing/internal/adapter/repository/migrations/000006_credit_
 services/billing-invoicing/internal/adapter/repository/migrations/000007_credit_balance_carry.down.sql
 services/billing-invoicing/internal/adapter/repository/migrations/000008_payment_allocation.down.sql
 services/billing-invoicing/internal/adapter/repository/migrations/000010_allocation_reversal.down.sql
-services/billing-invoicing/internal/adapter/repository/migrations/000012_bill_dunning.down.sql
 services/credit-check/internal/infrastructure/postgres/migrations/000001_init_schema.down.sql
 services/credit-check/internal/infrastructure/postgres/migrations/000002_add_audit.down.sql
 services/credit-check/internal/infrastructure/postgres/migrations/000003_credit_exemptions.down.sql

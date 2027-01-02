@@ -130,7 +130,9 @@ maintenance window agreed with the owner, and a note in the PR that rollback mea
   for a developer's database and for a tested rollback of an expand step; it is not the way to undo a
   production release.
 * A down file that **drops data** (`DROP TABLE`, `DROP COLUMN`, deleting rows that the older schema
-  cannot hold) is allowed, but it must say so: a first-line comment `-- LOSSY: <what is lost>`, and
+  cannot hold) is allowed, but it must say so: a comment `-- LOSSY: <what is lost>` that is the first line after any leading
+  `SET LOCAL ...;` lines (so the s.5 `SET LOCAL lock_timeout` may come first; no DDL or other comment
+  before it; `scripts/check-migration-lossy-marker.sh` enforces this), and
   the PR and the service's docs say that rolling back past this version needs a backup first.
   This convention is new and applies to down files written from now on. Existing lossy down files
   predate it and carry free-form comments instead: appointment `000004` (line 1 describes that the
