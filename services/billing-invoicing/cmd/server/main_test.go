@@ -13,7 +13,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -168,7 +167,8 @@ func TestMain(m *testing.M) {
 // runTests starts the database and runs the tests; the container is terminated by a defer.
 func runTests(m *testing.M) int {
 	ctx := context.Background()
-	pgContainer, err := startContainer(ctx, func() (*postgres.PostgresContainer, error) {
+	deadline := time.Now().Add(containerStartBudget)
+	pgContainer, err := startContainer[postgres.PostgresContainer](ctx, deadline, func(timeout time.Duration) (*postgres.PostgresContainer, error) {
 		return postgres.Run(ctx,
 			"postgres:15",
 			postgres.WithDatabase("invoicing_db"),
@@ -176,7 +176,7 @@ func runTests(m *testing.M) int {
 			postgres.WithPassword("testpass"),
 			testcontainers.WithWaitStrategy(
 				wait.ForLog("database system is ready to accept connections").
-					WithOccurrence(2).WithStartupTimeout(containerStartTimeout)),
+					WithOccurrence(2).WithStartupTimeout(timeout)),
 		)
 	})
 	// Terminate even when Run returns an error: it may still hand back the started container.
@@ -193,10 +193,10 @@ func runTests(m *testing.M) int {
 		testDBURL = connStr
 	}
 
-	rmqContainer, err := startContainer(ctx, func() (*tcrabbit.RabbitMQContainer, error) {
+	rmqContainer, err := startContainer[tcrabbit.RabbitMQContainer](ctx, deadline, func(timeout time.Duration) (*tcrabbit.RabbitMQContainer, error) {
 		return tcrabbit.Run(ctx, "rabbitmq:3.12-management-alpine",
 			testcontainers.WithWaitStrategy(
-				wait.ForLog("Server startup complete").WithStartupTimeout(containerStartTimeout)))
+				wait.ForLog("Server startup complete").WithStartupTimeout(timeout)))
 	})
 	testBroker = rmqContainer
 	defer func() {
@@ -232,30 +232,40 @@ func runTests(m *testing.M) int {
 	return m.Run()
 }
 
-// containerStartTimeout is how long a test container may take to become ready: well beyond the
-// defaults, because a loaded host has been seen to miss them (RabbitMQ "Server startup complete").
-const containerStartTimeout = 3 * time.Minute
+// containerAttemptTimeout is how long one start attempt may wait for a test container to become
+// ready: well beyond the defaults, because a loaded host has been seen to miss them (RabbitMQ
+// "Server startup complete").
+const containerAttemptTimeout = 2 * time.Minute
 
-// startContainer runs start, and once more after terminating the half-started container if the
-// first attempt failed, so one slow start on a loaded host does not fail the whole package.
-func startContainer[C interface {
+// containerStartBudget is the total time Postgres and RabbitMQ together may spend starting, retry
+// included. It sits well inside the 9m go test timeout, so a hung start fails with the container
+// error instead of a package timeout.
+const containerStartBudget = 5 * time.Minute
+
+// startContainer runs start with a per-attempt timeout (containerAttemptTimeout, capped by what is
+// left before deadline), and once more after terminating the half-started container if the first
+// attempt failed, so one slow start on a loaded host does not fail the whole package. It gives up
+// with the last error when the deadline has passed.
+func startContainer[T any, C interface {
+	*T
 	Terminate(context.Context, ...testcontainers.TerminateOption) error
-}](ctx context.Context, start func() (C, error)) (C, error) {
-	c, err := start()
+}](ctx context.Context, deadline time.Time, start func(timeout time.Duration) (C, error)) (C, error) {
+	attempt := func() (C, error) {
+		left := time.Until(deadline)
+		if left <= 0 {
+			return nil, errors.New("container start budget exhausted")
+		}
+		return start(min(containerAttemptTimeout, left))
+	}
+	c, err := attempt()
 	if err == nil {
 		return c, nil
 	}
 	log.Printf("container start failed, retrying once: %v", err)
-	if !isNil(c) {
+	if c != nil {
 		_ = c.Terminate(ctx)
 	}
-	return start()
-}
-
-// isNil reports whether c is a nil pointer, which Run returns when nothing started.
-func isNil(c any) bool {
-	v := reflect.ValueOf(c)
-	return c == nil || (v.Kind() == reflect.Pointer && v.IsNil())
+	return attempt()
 }
 
 // testProbePort is the HTTP_PORT value tests use to ask for a kernel-assigned port: a valid port,
@@ -1706,8 +1716,9 @@ func TestGuardSequential_FailsWhenAnotherTestIsolating(t *testing.T) {
 // retried, a second failure is returned, and a first success is not retried.
 func TestStartContainer_RetriesOnce(t *testing.T) {
 	ctx := context.Background()
+	deadline := time.Now().Add(time.Hour)
 	calls := 0
-	c, err := startContainer(ctx, func() (*postgres.PostgresContainer, error) {
+	c, err := startContainer[postgres.PostgresContainer](ctx, deadline, func(time.Duration) (*postgres.PostgresContainer, error) {
 		calls++
 		if calls == 1 {
 			return nil, errors.New("timeout")
@@ -1719,12 +1730,52 @@ func TestStartContainer_RetriesOnce(t *testing.T) {
 	assert.Equal(t, 2, calls)
 
 	calls = 0
-	_, err = startContainer(ctx, func() (*postgres.PostgresContainer, error) { calls++; return nil, errors.New("down") })
-	require.Error(t, err)
+	_, err = startContainer[postgres.PostgresContainer](ctx, deadline, func(time.Duration) (*postgres.PostgresContainer, error) {
+		calls++
+		return nil, errors.New("down")
+	})
+	require.EqualError(t, err, "down")
 	assert.Equal(t, 2, calls)
 
 	calls = 0
-	_, err = startContainer(ctx, func() (*postgres.PostgresContainer, error) { calls++; return nil, nil })
+	_, err = startContainer[postgres.PostgresContainer](ctx, deadline, func(time.Duration) (*postgres.PostgresContainer, error) {
+		calls++
+		return nil, nil
+	})
 	require.NoError(t, err)
 	assert.Equal(t, 1, calls)
+}
+
+// TestStartContainer_BoundsAttemptsByBudget pins that each attempt gets the per-attempt timeout
+// when the budget allows, only what is left when it is shorter, and that an exhausted budget
+// fails with the budget error instead of starting anything.
+func TestStartContainer_BoundsAttemptsByBudget(t *testing.T) {
+	ctx := context.Background()
+	var got []time.Duration
+	_, err := startContainer[postgres.PostgresContainer](ctx, time.Now().Add(time.Hour), func(d time.Duration) (*postgres.PostgresContainer, error) {
+		got = append(got, d)
+		return nil, errors.New("slow")
+	})
+	require.Error(t, err)
+	assert.Equal(t, []time.Duration{containerAttemptTimeout, containerAttemptTimeout}, got)
+
+	got = nil
+	_, err = startContainer[postgres.PostgresContainer](ctx, time.Now().Add(30*time.Second), func(d time.Duration) (*postgres.PostgresContainer, error) {
+		got = append(got, d)
+		return nil, errors.New("slow")
+	})
+	require.Error(t, err)
+	require.NotEmpty(t, got)
+	for _, d := range got {
+		assert.Greater(t, d, time.Duration(0))
+		assert.LessOrEqual(t, d, 30*time.Second)
+	}
+
+	started := false
+	_, err = startContainer[postgres.PostgresContainer](ctx, time.Now().Add(-time.Second), func(time.Duration) (*postgres.PostgresContainer, error) {
+		started = true
+		return nil, nil
+	})
+	require.EqualError(t, err, "container start budget exhausted")
+	assert.False(t, started)
 }
