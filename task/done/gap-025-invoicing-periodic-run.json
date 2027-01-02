@@ -76,6 +76,12 @@
       "recorded_by": "orchestrator",
       "decision": "Rebased on main (tmf-platform umbrella 0.67.1 after #1292 and later merges). Umbrella re-bumped 0.59.0 -> 0.76.0; billing-invoicing stays 0.6.0 (main did not bump it; migration 000013 still the next free number). Chart.lock refreshed with the docs/KUBERNETES.md section 6 temp-copy recipe; scripts/check-helm-charts.sh, the default umbrella helm template render and the services/billing-invoicing coverage gate (100%) pass.",
       "rationale": "Main's umbrella moved to 0.67.1, above the PR's 0.59.0; 0.76.0 is the umbrella version the orchestrator assigned this PR (0.70.0, 0.71.0 and 0.78.0+ are reserved elsewhere)."
+    },
+    {
+      "timestamp": "2027-01-02T07:23:22Z",
+      "recorded_by": "orchestrator",
+      "decision": "Rebased on main (tmf-platform umbrella 0.74.0 after #1260, plus #1332 and #1334). Umbrella stays 0.75.0's successor 0.76.0 (still free and above main's 0.74.0); billing-invoicing stays 0.6.0 (main's is still 0.5.0). No migration renumbering: main's billing-invoicing migrations still end at 000012, so this PR's 000013_bill_cycle_runs stays the next version. Chart.lock refreshed with the docs/KUBERNETES.md section 6 temp-copy recipe; scripts/check-helm-charts.sh, the default umbrella helm template render and the coverage gate for services/billing-invoicing (100%) pass.",
+      "rationale": "Main's umbrella moved to 0.74.0, which conflicted with the PR's Chart.yaml; 0.76.0 is still this PR's free umbrella version and its migration number is still free, so only the rebase and lock check were needed."
     }
   ],
   "git": {
