@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-credit-bureau-port-followups-followups review",
   "description": "Non-blocking findings from the review of PR #1162 (https://github.com/rohekood/tmf-ai-demo/pull/1162), task real-credit-bureau-port-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/self-service/ui",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T05:24:10Z",
@@ -41,5 +40,12 @@
     "pr_number": 1324,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1324",
     "pushed_at": "2027-01-02T05:24:26Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T05:27:04Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1324",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "TMF622 held vs inProgress confirmed and matches docs/design/04_order_capture_saga.md s.7 (held -> inProgress on review); decision recorded. UI has no i18n layer (hardcoded strings like other pages). Smoke wait is a real Playwright waitFor on the third radio. Mutation (held=false) fails the HELD unit test. coverage-gate ui 100%, eslint clean, smoke checkout|held|review passed and held screenshot shows 'Order Under Review' with no step tracker. No non-blocking findings. CodeQL jobs still pending at review time; change is UI-only."
   }
 }
