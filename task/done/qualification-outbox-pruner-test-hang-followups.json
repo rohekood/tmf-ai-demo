@@ -29,5 +29,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Bound matches TestRun_StartsAndStopsTheOutboxPruner (60s select, same message). Mutation (select{} before run's return) failed with 'main_test.go:551: run did not return after the context was cancelled' after 60s instead of the 10m timeout; reverted. -race -p 1 -count=5 of both pruner tests passed; coverage gate services/qualification 100%; golangci-lint 0 issues; gofmt/vet clean; board validator clean. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T05:11:26Z",
+    "verdict": "merge",
+    "notes": "Re-ran coverage gate services/qualification (100%), golangci-lint (0 issues), both pruner tests -race -p 1 -count=5 (pass), board validator clean. Diff is only the 60s bounded wait in main_test.go plus the task file."
   }
 }
