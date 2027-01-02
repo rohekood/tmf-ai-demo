@@ -15,8 +15,10 @@ shellcheck -x scripts/*.sh scripts/seed/*.sh
 
 Install it with one of:
 
-- Debian/Ubuntu (devcontainer): `sudo apt-get install -y shellcheck` (check `shellcheck --version`;
-  older distro packages may be below 0.12.0).
+- Debian/Ubuntu (devcontainer): `sudo apt-get install -y shellcheck` (check `shellcheck --version`).
+  No current release ships 0.12.0 in its main archive (as of 2027-01): Debian 12 0.9.0, Debian 13
+  0.10.0 (0.11.0 in trixie-backports), Ubuntu 22.04 0.8.0, Ubuntu 24.04 0.9.0, Ubuntu 26.04 0.11.0.
+  On these, use the static binary below instead of the apt package.
 - macOS: `brew install shellcheck`.
 - Any Linux, no root: download the static binary from
   <https://github.com/koalaman/shellcheck/releases> (`shellcheck-v0.12.0.linux.x86_64.tar.xz`),
