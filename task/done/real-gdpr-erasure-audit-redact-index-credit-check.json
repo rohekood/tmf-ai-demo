@@ -1,7 +1,7 @@
 {
   "title": "credit-check: index the audit redaction lookup",
   "description": "Parent task real-gdpr-erasure-audit-redact-scan-cost added to the erasure kit the opt-in indexed lookup of audit.redact_subject: audit.redact_subject scans all of audit.logged_actions in the erase transaction (measured 4 to 6 s over 1 000 000 audit rows, linear in the table, under the per-customer advisory lock). The kit now renders, as new migrations, the expression indexes (erasure.AuditRedactIndexMigrations: one CREATE INDEX CONCURRENTLY file each) and the function re-rendered with AuditRedactConfig.IndexedLookup true (13 to 24 ms). This task adopts them in credit-check (services/credit-check/internal/infrastructure/postgres/migrations). Read docs/architecture/MIGRATIONS.md s.3 (CONCURRENTLY files) first.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/credit-check",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T05:00:20Z",
@@ -35,5 +34,12 @@
     "pr_number": 1312,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1312",
     "pushed_at": "2027-01-02T05:03:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T05:05:06Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1312",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Files equal the kit rendering (PseudonymiseActor true, matching 000011); 000016 down byte-equals 000011 up; index downs drop indexes only. Each CONCURRENTLY file is one statement, no lock_timeout (MIGRATIONS.md s.3). Step-count test edits keep the same walk-down sequence (Migrate(12) replaces four extra steps). Local: repository tests pass with -race, coverage gate 100%, golangci-lint 0 issues, standalone modules and doc-citation checks pass. Mutation (user_name index changed) fails the kit-equality test. CI Go job had not started at review time (only CodeQL pending); local run substituted. One non-blocking follow-up recorded."
   }
 }
