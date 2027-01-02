@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from pkg-rabbitmq-orphan-ack-test-flake-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #1159 (https://github.com/rohekood/tmf-ai-demo/pull/1159), parent task pkg-rabbitmq-orphan-ack-test-flake-followups-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T05:13:40Z",
@@ -27,5 +26,12 @@
     "pr_number": 1319,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1319",
     "pushed_at": "2027-01-02T05:15:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T05:17:58Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1319",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Upper bound removed; GreaterOrEqual(grace) plus the 5s waitFor select still prove whole-grace wait and catch a Close that never returns. Mutation (skip awaitInFlight) fails the test (3ms < 300ms). pkg coverage gate 100%, golangci-lint 0 issues, gofmt clean. No non-blocking findings."
   }
 }
