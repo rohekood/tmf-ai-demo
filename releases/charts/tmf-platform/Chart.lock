@@ -88,12 +88,12 @@ dependencies:
   version: 0.4.0
 - name: service-inventory
   repository: file://../service-inventory
-  version: 0.1.0
+  version: 0.1.1
 - name: service-ordering
   repository: file://../service-ordering
   version: 0.1.0
 - name: shopping-cart
   repository: file://../shopping-cart
   version: 0.7.0
-digest: sha256:56eae14fe13493e1b10879a4ef7093fd4dbb18c08a3eddaf95caa39119b8dd15
-generated: "2027-01-02T05:20:14.165538172Z"
+digest: sha256:57557a351a8458129d9cfebb6f0490ca40bc7c82d008b9fd9b2459ba4d350485
+generated: "2027-01-02T06:23:38.462134147Z"

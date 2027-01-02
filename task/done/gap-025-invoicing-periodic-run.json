@@ -70,6 +70,12 @@
       "recorded_by": "task-worker",
       "decision": "Re-bumped after rebase: umbrella tmf-platform stays 0.59.0 (main is at 0.58.1); billing-invoicing subchart stays 0.6.0 (main has 0.5.0); Chart.lock regenerated with helm dependency update.",
       "rationale": "Rebase conflicted on Chart.yaml/Chart.lock with main's 0.58.1 bump; kept the assigned 0.59.0 above main and regenerated the lock in a scratchpad copy rather than hand-merging the digest."
+    },
+    {
+      "timestamp": "2027-01-02T06:29:48Z",
+      "recorded_by": "orchestrator",
+      "decision": "Rebased on main (tmf-platform umbrella 0.67.1 after #1292 and later merges). Umbrella re-bumped 0.59.0 -> 0.76.0; billing-invoicing stays 0.6.0 (main did not bump it; migration 000013 still the next free number). Chart.lock refreshed with the docs/KUBERNETES.md section 6 temp-copy recipe; scripts/check-helm-charts.sh, the default umbrella helm template render and the services/billing-invoicing coverage gate (100%) pass.",
+      "rationale": "Main's umbrella moved to 0.67.1, above the PR's 0.59.0; 0.76.0 is the umbrella version the orchestrator assigned this PR (0.70.0, 0.71.0 and 0.78.0+ are reserved elsewhere)."
     }
   ],
   "git": {
