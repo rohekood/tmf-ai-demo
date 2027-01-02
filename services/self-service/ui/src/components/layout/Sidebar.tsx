@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { NavLink } from 'react-router-dom';
-import { Users, Building2, Bug, ChevronRight, ChevronsLeft, ChevronsRight, X, BookOpen, Package, ShoppingCart, FolderTree, ShoppingBag, MapPin, PackageCheck } from 'lucide-react';
+import { Users, Building2, Bug, ChevronRight, ChevronsLeft, ChevronsRight, X, BookOpen, Package, ShoppingCart, FolderTree, ShoppingBag, MapPin, PackageCheck, Bell } from 'lucide-react';
 import { LoginButton } from '../auth/LoginButton';
 import { LogoutButton } from '../auth/LogoutButton';
 import { useAuth } from '../../auth/context';
@@ -8,6 +8,7 @@ import { claimImageUrl, claimInitial, claimString } from '../../lib/claims';
 import { CartBadge } from '../../features/ordering/CartBadge';
 import { useApiHealth } from '../../hooks/useApiHealth';
 import { useMyProductsAvailable } from '../../features/products/api';
+import { useMyNotificationsAvailable } from '../../features/engagement/api';
 import { ApiStatus } from './ApiStatus';
 import { getRuntimeConfig } from '../../config/runtime';
 import './Sidebar.css';
@@ -58,6 +59,8 @@ export function Sidebar({ collapsed, mobileOpen, onToggleCollapse, onClose, iner
     const apiHealth = useApiHealth();
     // Hidden once the BFF answers 404 for the route (product inventory not deployed).
     const hasMyProducts = useMyProductsAvailable(isAuthenticated);
+    // Hidden once the BFF answers 404 for the route (customer engagement not deployed).
+    const hasMyNotifications = useMyNotificationsAvailable(isAuthenticated);
     const closeRef = useRef<HTMLButtonElement>(null);
 
     // Move focus into the drawer when it opens so keyboard users land in it.
@@ -169,6 +172,15 @@ export function Sidebar({ collapsed, mobileOpen, onToggleCollapse, onClose, iner
                                 icon={<PackageCheck size={20} />}
                                 label={collapsed ? "" : "My products"}
                                 title={collapsed ? "My products" : undefined}
+                            />
+                        )}
+                        {hasMyNotifications && (
+                            <NavItem
+                                onNavigate={onClose}
+                                to="/my-notifications"
+                                icon={<Bell size={20} />}
+                                label={collapsed ? "" : "Notifications"}
+                                title={collapsed ? "Notifications" : undefined}
                             />
                         )}
                         </>

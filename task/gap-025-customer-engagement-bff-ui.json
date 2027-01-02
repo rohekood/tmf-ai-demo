@@ -1,7 +1,7 @@
 {
   "title": "Customer Engagement in the demo-ui: the customer's notifications and points balance",
   "description": "Split from gap-025-customer-engagement-followups. The demo-ui should show the signed-in customer's notifications (TMF681 communicationMessage?receiver.id=) and loyalty points balance (TMF658 loyaltyAccount?relatedParty.id=). The BFF proxies those two reads for the signed-in customer only (the customer id comes from the session, never from the browser), which needs the API's authentication first (gap-025-customer-engagement-api-auth) so a direct call cannot read another customer's data. Follow the BFF pattern of gap-025-recommendation-bff-integration and the customer-products view of gap-025-product-inventory-customer-products-ui.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/self-service, services/customer-engagement",
   "skill": "service-architecture-review",
@@ -12,17 +12,41 @@
   "checklist": [
     {
       "step": "BFF endpoints for the signed-in customer's messages and loyalty account, customer id from the session, refused for anyone else",
-      "done": false
+      "done": true
     },
     {
       "step": "demo-ui view of notifications (newest first, state shown) and points balance, empty states, screenshots checked",
+      "done": true
+    },
+    {
+      "step": "MOVED to gap-025-customer-engagement-bff-ui-followups: Failing tests first, 100% coverage of touched files; compose smoke with the dev-auth profile; service docs and docs/ANALYSIS.md row updated; harness:run-checks passes",
       "done": false
     },
     {
-      "step": "Failing tests first, 100% coverage of touched files; compose smoke with the dev-auth profile; service docs and docs/ANALYSIS.md row updated; harness:run-checks passes",
-      "done": false
+      "step": "Failing tests first, 100% coverage of touched files (BFF go gate and ui gate printed 100%), browser smoke of /my-notifications with screenshots checked, service docs and docs/ANALYSIS.md row updated, lint/tsc pass",
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T08:13:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The BFF reads Customer Engagement as itself with a client-credentials token (communication:read:any loyalty:read:any) and scopes every read to the customer resolved from the verified session email; it does not forward the browser's token.",
+      "rationale": "Matches how the BFF reads Product Inventory and Order Management and the plan in services/customer-engagement/docs/ARCHITECTURE.md s.5. Forwarding the customer token was rejected: the Auth0 access token carries no customer claim the service could scope by. Browser-supplied receiver.id/relatedParty.id are dropped (test TestEngagement_NotificationsAreScopedToTheVerifiedCustomer). No customer-engagement code change was needed."
+    },
+    {
+      "timestamp": "2027-01-02T08:13:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Routes GET /api/me/notifications and /api/me/loyalty are off (404) while CUSTOMER_ENGAGEMENT_URL is unset; the sidebar hides the Notifications link on that 404. CUSTOMER_ENGAGEMENT_CLIENT_ID is required whenever the URL is set.",
+      "rationale": "Same pattern as PRODUCT_INVENTORY_URL, so the BFF image can roll out before the chart/compose values exist. docker-compose.yml, charts and gitops are out of scope for this task (other work in flight, releases/charts off limits), so the wiring and the compose smoke moved to gap-025-customer-engagement-bff-ui-followups."
+    },
+    {
+      "timestamp": "2027-01-02T08:13:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The BFF trims messages to id, messageType, state, subject, content, sendTime, createdDate and returns the points account as {account: {...}|null}; the UI shows delivery states as Sent / Sending / Queued / Not delivered. The UI has no i18n layer, so strings are literal English like the rest.",
+      "rationale": "Receiver, sender and order/bill characteristics are internal and not needed by the view. An upstream failure is a 502 page error (unlike recommendations, this view is the whole page, so an empty list would hide an outage)."
+    }
+  ],
+  "stage": "implementing"
 }

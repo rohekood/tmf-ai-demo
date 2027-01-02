@@ -42,6 +42,7 @@ const OrderStatusPage = lazy(() => import('./features/ordering/OrderStatusPage')
 const OrderConfirmationPage = lazy(() => import('./features/ordering/OrderConfirmationPage'));
 
 const MyProductsPage = lazy(() => import('./features/products/MyProductsPage'));
+const MyNotificationsPage = lazy(() => import('./features/engagement/MyNotificationsPage'));
 
 const DebugConsolePage = lazy(() => import('./features/debug/DebugConsolePage'));
 
@@ -365,6 +366,15 @@ export const router = createBrowserRouter([
                                         element: (
                                             <LazyRoute>
                                                 <MyProductsPage />
+                                            </LazyRoute>
+                                        ),
+                                    },
+                                    // The signed-in customer's own notifications and points balance
+                                    {
+                                        path: 'my-notifications',
+                                        element: (
+                                            <LazyRoute>
+                                                <MyNotificationsPage />
                                             </LazyRoute>
                                         ),
                                     },

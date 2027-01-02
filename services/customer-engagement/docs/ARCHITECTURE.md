@@ -587,12 +587,12 @@ Bearer JWT through `pkg/apiauth` (`docs/architecture/API_AUTH.md`), secure by de
   `TestReplay_ConcurrentReplaysCreditOnce`, `TestRun_OperatorReplaysDeadLetteredCompletedOrders`.
 * **No audit user for reads.** The read routes write nothing; what the service writes on events is
   caused by broker events, which carry no token, and `X-User-ID` is not read.
-* **No internal caller today.** Nothing in the repository (BFF, pocv, other services, e2e tests,
-  scripts, compose) calls this API; `gap-025-customer-engagement-bff-ui` will have the BFF read the
-  signed-in customer's own messages and balance with a client-credentials token of
-  `communication:read:any` and `loyalty:read:any` after its own check of the session's customer
-  (the way it reads orders and products), or forward the customer's token. Until then a human
-  operator or a script mints a token.
+* **One internal caller: the self-service BFF** (`gap-025-customer-engagement-bff-ui`). It reads the
+  signed-in customer's own messages and points account (`GET /api/me/notifications`,
+  `GET /api/me/loyalty`) with a client-credentials token of `communication:read:any` and
+  `loyalty:read:any`, passing only the `receiver.id` / `relatedParty.id` of the customer it resolved
+  from the verified session (the way it reads orders and products). Otherwise a human operator or a
+  script mints a token.
 
 ## 6. Persistence (`internal/adapter/repository`)
 PostgreSQL (`tmf_customer_engagement_db`), migrations embedded in the binary, GORM, all five tables
@@ -937,7 +937,7 @@ healthy ones back. Fix them, oldest first.
 ## 9. Known limitations
 * No chart (`gap-025-customer-engagement-chart`); the chart must set `AUTH_ISSUER_URL` and
   `AUTH_AUDIENCE` (the service does not start without them) and restrict traffic to the API.
-* BFF and self-service view: `gap-025-customer-engagement-bff-ui`.
+* BFF and self-service view: done in `gap-025-customer-engagement-bff-ui` (`/my-notifications`).
 * The e-mail channel is built (section 3.1) and smoked in compose against a mail catcher, but not
   deployed: the chart carries no
   `NOTIFICATION_CHANNEL`/`SMTP_*` settings yet (`gap-025-customer-engagement-smtp-chart`, with the

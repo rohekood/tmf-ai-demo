@@ -99,6 +99,17 @@ type Config struct {
 	// (GET /api/me/recommendations); where it is not deployed the route stays unregistered (404) and
 	// the UI shows nothing. The API takes no credential yet (gap-025-recommendation-api-auth).
 	RecommendationURL string
+	// CustomerEngagementURL is the base URL of Customer Engagement's TMF681/TMF658 APIs
+	// (CUSTOMER_ENGAGEMENT_URL, default empty: off). The BFF serves a customer their own
+	// notifications and points balance from it (GET /api/me/notifications, /api/me/loyalty); where
+	// it is not deployed the routes stay unregistered (404) and the UI hides the view.
+	CustomerEngagementURL string
+	// CustomerEngagementClientID and CustomerEngagementClientSecret are the BFF's service credential
+	// for Customer Engagement's API (CUSTOMER_ENGAGEMENT_CLIENT_ID / _SECRET): the OAuth2
+	// client-credentials grant of the issuer, for the scopes communication:read:any and
+	// loyalty:read:any. The id is required whenever CustomerEngagementURL is set (Validate).
+	CustomerEngagementClientID     string
+	CustomerEngagementClientSecret string
 	// Payment says how the shop's browser captures a payment method (PAYMENT_CAPTURE_*); see
 	// PaymentCapture. The mock capture is refused in production unless allowed.
 	Payment PaymentCapture
@@ -131,6 +142,9 @@ func Load() *Config {
 	cfg.AppointmentClientID = getEnv("APPOINTMENT_CLIENT_ID", "")
 	cfg.AppointmentClientSecret = getEnv("APPOINTMENT_CLIENT_SECRET", "")
 	cfg.RecommendationURL = strings.TrimRight(getEnv("RECOMMENDATION_URL", ""), "/")
+	cfg.CustomerEngagementURL = strings.TrimRight(getEnv("CUSTOMER_ENGAGEMENT_URL", ""), "/")
+	cfg.CustomerEngagementClientID = getEnv("CUSTOMER_ENGAGEMENT_CLIENT_ID", "")
+	cfg.CustomerEngagementClientSecret = getEnv("CUSTOMER_ENGAGEMENT_CLIENT_SECRET", "")
 	if cfg.EventsQueueMode == "" {
 		cfg.EventsQueueMode = EventsQueueShared
 	}
@@ -181,6 +195,9 @@ func (c *Config) validate(lookup func(string) (string, bool)) error {
 	}
 	if c.AppointmentURL != "" && c.AppointmentClientID == "" {
 		return errors.New("APPOINTMENT_CLIENT_ID is required when APPOINTMENT_URL is set: Appointment Management only answers a bearer token")
+	}
+	if c.CustomerEngagementURL != "" && c.CustomerEngagementClientID == "" {
+		return errors.New("CUSTOMER_ENGAGEMENT_CLIENT_ID is required when CUSTOMER_ENGAGEMENT_URL is set: Customer Engagement only answers a bearer token")
 	}
 	if c.rateLimitErr != nil {
 		return fmt.Errorf("invalid rate limit configuration: %w", c.rateLimitErr)
