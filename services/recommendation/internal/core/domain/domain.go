@@ -142,7 +142,7 @@ func Recommend(in Input, limit int) []Item {
 	if !held.access {
 		for _, o := range candidates {
 			if o.IsAccess() {
-				items = append(items, Item{o, TypeAcquisition, RuleStarterAccess, "the customer has no internet access product yet"})
+				items = append(items, Item{o, TypeAcquisition, RuleStarterAccess, "You have no internet access product yet"})
 			}
 		}
 	} else {
@@ -150,7 +150,7 @@ func Recommend(in Input, limit int) []Item {
 		if !held.device {
 			for _, o := range candidates {
 				if o.IsDevice() {
-					items = append(items, Item{o, TypeCrossSell, RuleDevice, "the customer has internet access but no device"})
+					items = append(items, Item{o, TypeCrossSell, RuleDevice, "You have internet access but no device"})
 				}
 			}
 		}
@@ -213,10 +213,10 @@ func upSell(c Customer, h holding, candidates []Offering) []Item {
 	}
 	for _, tier := range []string{TierPremium, TierVIP} {
 		if strings.EqualFold(c.Tier, tier) {
-			return []Item{{dearer[len(dearer)-1], TypeUpSell, RulePremiumTier, "a " + tier + " customer is offered the top access tier"}}
+			return []Item{{dearer[len(dearer)-1], TypeUpSell, RulePremiumTier, "As a " + tier + " customer you are offered the top access tier"}}
 		}
 	}
-	return []Item{{dearer[0], TypeUpSell, RuleNextTier, "the next access tier above the one the customer holds"}}
+	return []Item{{dearer[0], TypeUpSell, RuleNextTier, "The next access tier above the one you have"}}
 }
 
 func currencyKey(c string) string { return strings.ToUpper(c) }

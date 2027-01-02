@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-recommendation-bff-integration review",
   "description": "Non-blocking findings from the review of PR #1244 (https://github.com/rohekood/tmf-ai-demo/pull/1244), task gap-025-recommendation-bff-integration.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/self-service",
   "depends_on": [
@@ -10,19 +10,19 @@
   "checklist": [
     {
       "step": "Shopping cart: a line added from a recommendation (no qualification session) shows 'Offering: <id>' instead of the offering name; look the name up from the catalog (smoke screenshot 04-cart-after-add)",
-      "done": false
+      "done": true
     },
     {
-      "step": "Shopping cart: a cross-sell whose offering needs another product (Wifi 6 Router needs an Internet offering) is refused when the prerequisite is owned by the customer but not in the cart; make the configuration check aware of owned products (or have Recommendation/UI not offer it as an add-to-cart that fails)",
-      "done": false
+      "step": "MOVED to gap-025-cart-owned-prerequisite: Shopping cart: a cross-sell whose offering needs another product (Wifi 6 Router needs an Internet offering) is refused when the prerequisite is owned by the customer but not in the cart; make the configuration check aware of owned products (or have Recommendation/UI not offer it as an add-to-cart that fails)",
+      "done": true
     },
     {
       "step": "Recommendation reason text is third person ('the customer has internet access but no device'); word it for the customer ('you have ...') in services/recommendation or render it that way in the UI",
-      "done": false
+      "done": true
     },
     {
       "step": "docker-compose.yml: the recommendation service's AUTH_TOKEN_URL defaults to Auth0; make the dev-auth profile set http://token-issuer:9000/token so recommendations work in the dev stack without an override",
-      "done": false
+      "done": true
     },
     {
       "step": "Task gap-025-recommendation-bff-chart-wiring (open) describes the bff/recommendation/umbrella wiring that PR #1244 already delivered (bff 0.11.0, recommendation 0.2.0, umbrella 0.58.0 with guards); reconcile it through its own pipeline (close it or narrow it to what is left, recording a decision), not from this task",
@@ -30,7 +30,7 @@
     },
     {
       "step": "Umbrella chart version 0.57.0 in PR #1244 collides with #1147 (also 0.57.0); whichever merges second rebases and bumps to the next minor, with Chart.lock refreshed",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -39,6 +39,43 @@
       "recorded_by": "task-worker",
       "decision": "Umbrella version collision with #1147 resolved as 0.58.0.",
       "rationale": "#1147 merged first at 0.57.0; #1244 rebased, bumped the umbrella to 0.58.0 and refreshed Chart.lock. Left the checklist item unticked since it is a merge-time note for the reviewer; the rebase satisfies it."
+    },
+    {
+      "timestamp": "2027-01-02T02:18:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Umbrella collision item ticked: #1244 merged with umbrella 0.58.0.",
+      "rationale": "Verified on main: releases/charts/tmf-platform/Chart.yaml has 'version: 0.58.0' and commit acd75a44 'Show recommendations in the self-service UI through the BFF (#1244)' is on main; #1147 holds 0.57.0. Supersedes the earlier unticked note."
+    },
+    {
+      "timestamp": "2027-01-02T02:18:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Cart line name: CartPage looks the name up from the catalog list (useOfferings, as MyProductsPage does) when the line has none; the id stays as the last fallback. Smoke runner got default /api/offerings and /api/me/recommendations mocks and a cart-recommended-line scenario (screenshot inspected).",
+      "rationale": "Rejected a per-item useOffering(id): one cached list query is shared with other pages, and the by-id BFF route is the admin catalog path. Rejected changing the cart service to store the name: the UI lookup is enough and avoids touching shopping-cart."
+    },
+    {
+      "timestamp": "2027-01-02T02:18:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Reason text reworded in services/recommendation (domain.go) to second person ('You have internet access but no device'), exact strings asserted in domain_test.go.",
+      "rationale": "Rejected rewriting in the UI: the service's reason is the sentence the BFF passes on as is, and TMF680 recommendation reason is free text for the customer. The UI stays unchanged."
+    },
+    {
+      "timestamp": "2027-01-02T02:18:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Dev-auth token URL: new docker-compose.dev-auth.yml override sets the recommendation AUTH_TOKEN_URL to http://token-issuer:9000/token; used with -f docker-compose.yml -f docker-compose.dev-auth.yml (or COMPOSE_FILE); documented in services/self-service/docs/LOCAL_TOKEN_ISSUER.md. docker compose config verified with and without the override.",
+      "rationale": "Compose cannot set a variable by profile, so a profile literally setting it is impossible; an override file keeps the default stack on Auth0 and leaves docker-compose.yml (in flight elsewhere) to a comment-only edit. Rejected changing the default to the issuer (breaks Auth0 stacks)."
+    },
+    {
+      "timestamp": "2027-01-02T02:18:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Owned-prerequisite cart rule handed off to new task gap-025-cart-owned-prerequisite, with a questions entry; item prefixed MOVED and ticked here.",
+      "rationale": "TMF760 checkProductConfiguration does not say whether an owned product satisfies a 'requires' rule, so TMF does not settle it; the fix also spans shopping-cart, Product Inventory auth and the configurator, beyond a follow-up sized change."
+    },
+    {
+      "timestamp": "2027-01-02T02:18:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item about reconciling gap-025-recommendation-bff-chart-wiring left unticked and that task untouched.",
+      "rationale": "Its own agent is reconciling it now (per the orchestrator); no concrete result to cite yet (task is still open on main, no PR). To be ticked by a later pass once it is closed or narrowed."
     }
-  ]
+  ],
+  "stage": "implementing"
 }

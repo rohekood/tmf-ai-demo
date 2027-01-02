@@ -51,6 +51,11 @@ AUTH_ISSUER_MODE=local AUTH_ISSUER_URL=http://token-issuer:9000/ \
   docker compose --profile dev-auth up -d --build
 ```
 
+Services that read a token as themselves (Recommendation reads Product Inventory this way) default
+`AUTH_TOKEN_URL` to the Auth0 tenant, and compose cannot set a variable by profile. Add
+`-f docker-compose.yml -f docker-compose.dev-auth.yml` (or `COMPOSE_FILE=docker-compose.yml:docker-compose.dev-auth.yml`)
+to the command so Recommendation uses `http://token-issuer:9000/token` (any client id, no secret).
+
 The key lives in memory and the BFF caches the JWKS for 5 minutes: if you restart the issuer,
 restart the BFF too.
 

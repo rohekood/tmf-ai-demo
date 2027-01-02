@@ -2,6 +2,7 @@ import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { useCart, useRemoveCartItem } from './api';
+import { useOfferings } from '../catalog/api';
 import { LoadingState } from '../../components/state/LoadingState';
 import { ErrorState } from '../../components/state/ErrorState';
 import { EmptyState } from '../../components/state/EmptyState';
@@ -31,6 +32,10 @@ export default function CartPage() {
 
     const { data: cart, isLoading, error, refetch, pricingTimedOut, retryPricing } = useCart(cartId);
     const { mutate: removeItem, isPending: isRemoving } = useRemoveCartItem();
+    // A line added from a recommendation has no qualification session to take its name from, so the
+    // name comes from the catalog. Only a name lookup: if it fails or is slow the line shows its id.
+    const { data: offerings } = useOfferings();
+    const offeringNames = new Map((offerings ?? []).map((o) => [o.id, o.name]));
 
     const handleRemove = (id: string, itemId: string) => {
         removeItem(
@@ -93,7 +98,7 @@ export default function CartPage() {
                             <li key={item.id}>
                                 <div>
                                     <h3 className="cart-item__name">
-                                        {item.name || `Offering: ${item.offeringId}`}
+                                        {item.name || offeringNames.get(item.offeringId) || `Offering: ${item.offeringId}`}
                                     </h3>
                                     <p className="cart-item__qty">Quantity: {item.quantity}</p>
                                 </div>

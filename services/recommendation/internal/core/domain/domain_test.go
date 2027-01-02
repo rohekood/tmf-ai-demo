@@ -52,6 +52,7 @@ func TestNewCustomerGetsStarterAccessCheapestFirst(t *testing.T) {
 	for _, it := range items {
 		assert.Equal(t, domain.TypeAcquisition, it.Type)
 		assert.Equal(t, domain.RuleStarterAccess, it.Rule)
+		assert.Equal(t, "You have no internet access product yet", it.Reason)
 		assert.NotEmpty(t, it.Reason)
 	}
 }
@@ -61,8 +62,10 @@ func TestAccessHolderGetsNextTierThenDevices(t *testing.T) {
 	require.Equal(t, []string{"fiber-1000", "router", "router-pro"}, ids(items))
 	assert.Equal(t, domain.TypeUpSell, items[0].Type)
 	assert.Equal(t, domain.RuleNextTier, items[0].Rule)
+	assert.Equal(t, "The next access tier above the one you have", items[0].Reason)
 	assert.Equal(t, domain.TypeCrossSell, items[1].Type)
 	assert.Equal(t, domain.RuleDevice, items[1].Rule)
+	assert.Equal(t, "You have internet access but no device", items[1].Reason)
 }
 
 func TestUnknownTierIsTreatedAsStandard(t *testing.T) {
@@ -216,7 +219,7 @@ func TestTierMatchIsCaseInsensitiveAndReasonUsesTheCanonicalName(t *testing.T) {
 		require.Len(t, items, 1, tier)
 		assert.Equal(t, domain.RulePremiumTier, items[0].Rule, tier)
 		assert.Equal(t, "fiber-2500", items[0].Offering.ID, tier)
-		assert.Equal(t, "a "+canonical+" customer is offered the top access tier", items[0].Reason, tier)
+		assert.Equal(t, "As a "+canonical+" customer you are offered the top access tier", items[0].Reason, tier)
 	}
 	items := domain.Recommend(domain.Input{Customer: active("standard"), Owned: []string{"fiber-500"}, Catalog: catalog}, 1)
 	assert.Equal(t, domain.RuleNextTier, items[0].Rule)
