@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-invoicing-order-saga-backfill-followups-followups review",
   "description": "Non-blocking findings from the review of gap-025-invoicing-order-saga-backfill-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1010).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/billing-invoicing",
   "depends_on": [
@@ -32,7 +32,6 @@
       "rationale": "Rejected deleting on every early return: a transient read failure would reset the rotation. The edit is a few lines away from the hunks open PR #1248 changes in invoicing.go, so it merges cleanly."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-invoicing-order-saga-backfill-followups-followups-followups",
     "pr_number": 1284,
@@ -40,16 +39,10 @@
     "pushed_at": "2027-01-02T01:09:28Z"
   },
   "review": {
-    "reviewed_at": "2027-01-02T01:16:30Z",
+    "reviewed_at": "2027-01-02T01:27:01Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1284",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "The error path (OrderSagas fails -> cursor kept) has no test. Mutation: adding s.backfillBatch(accountID, nil) before the return in the OrderSagas error branch leaves the whole usecase suite green. The decision and the PR claim this behaviour; pin it with a test (fakeRepo{fail: \"sagas\"} after a run that left a cursor; assert backfillAt still holds the cursor).",
-        "file": "services/billing-invoicing/internal/usecase/backfill_test.go",
-        "line": 241
-      }
-    ],
-    "notes": "Fix itself is correct (cursor drop when no order left; pending empty already deleted via backfillBatch). Removing the fix fails the new test. Full module tests with -race pass, golangci-lint 0 issues, gofmt clean, merge-tree with PR #1248 clean. Barrier 5s->30s is a fail-safe bound only (released early would just weaken the proof), acceptable."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Rework round 1: TestBackfill_TheCursorSurvivesARunWhoseSagasCannotBeRead pins the OrderSagas-error path. Mutation (s.backfillBatch(accountID, nil) before the return in the error branch) fails it with 'a failed read neither advances nor drops the cursor'; reverted. billing-invoicing usecase and adapter/tokenrefresh pass with -race -p 1 -count=1; coverage gate 100%; golangci-lint 0 issues. Earlier full-module pass stands. No non-blocking findings."
   }
 }
