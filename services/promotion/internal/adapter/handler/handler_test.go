@@ -91,6 +91,20 @@ func serve(svc *fakeSvc) http.Handler {
 	return mux
 }
 
+// With no authenticator the API is never open: every path, a valid token or not, is a 503.
+func TestWithoutAnAuthenticatorEveryPathIs503(t *testing.T) {
+	mux := http.NewServeMux()
+	handler.New(&fakeSvc{}, nil).Register(mux)
+	for _, op := range operations {
+		for _, tok := range []string{"", token("s", handler.ScopeRead, handler.ScopeWrite)} {
+			rec := do(mux, tok, op.method, op.path, op.body)
+			assert.Equal(t, http.StatusServiceUnavailable, rec.Code, "%s %s", op.method, op.path)
+			assert.Contains(t, rec.Body.String(), "AUTH_ISSUER_URL")
+		}
+	}
+	assert.Equal(t, http.StatusServiceUnavailable, do(mux, "", http.MethodGet, "/nope", "").Code)
+}
+
 func stored() *domain.Promotion {
 	start := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
 	end := time.Date(2027, 3, 1, 0, 0, 0, 0, time.UTC)

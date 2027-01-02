@@ -49,7 +49,7 @@ func main() {
 
 // run wires the service and blocks until ctx is cancelled. It returns an error instead of
 // exiting so every startup failure path is testable. Configuration comes from the environment:
-// DB_URL, AUTH_ISSUER_URL and AUTH_AUDIENCE (all required), HTTP_PORT (default 8080) and the DB_*
+// DB_URL, AUTH_ISSUER_URL and AUTH_AUDIENCE (both or neither; neither makes the API answer 503), HTTP_PORT (default 8080) and the DB_*
 // pool settings of pkg/dbpool.
 func run(ctx context.Context, getEnv func(string) string) error {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
@@ -58,10 +58,10 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if dbURL == "" {
 		return errors.New("DB_URL environment variable is required")
 	}
-	// The REST API accepts only the tokens of the configured issuer and audience: without them the
-	// service does not start, so it can never serve its API unauthenticated. Checked before the
-	// database is opened.
-	authn, err := apiauth.FromEnv(getEnv)
+	// The REST API accepts only the tokens of the configured issuer and audience. With neither
+	// set the API answers 503 (never open); with only one set the service does not start. Checked
+	// before the database is opened.
+	authn, err := apiAuth(getEnv)
 	if err != nil {
 		return err
 	}
@@ -103,4 +103,14 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	<-ctx.Done()
 	slog.Info("Shutting down...")
 	return nil
+}
+
+// apiAuth builds the authenticator of the REST API from AUTH_ISSUER_URL and AUTH_AUDIENCE
+// (pkg/apiauth). With neither set it returns nil, which mounts the API as a 503.
+func apiAuth(getEnv func(string) string) (apiauth.Authenticator, error) {
+	if getEnv(apiauth.EnvIssuerURL) == "" && getEnv(apiauth.EnvAudience) == "" {
+		slog.Warn("AUTH_ISSUER_URL and AUTH_AUDIENCE are not set: the promotion API answers 503")
+		return nil, nil
+	}
+	return apiauth.FromEnv(getEnv)
 }

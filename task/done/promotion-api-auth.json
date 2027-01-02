@@ -1,0 +1,46 @@
+{
+  "title": "Enforce promotion:read and promotion:write on the promotion API",
+  "description": "Bearer-token auth with pkg/apiauth as the other TMF APIs (gap-010-backend-scope-enforcement). Design: docs/design/05_promotion_campaign_flow.md; contract: docs/interfaces/promotion.json.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/promotion",
+  "depends_on": [
+    "promotion-service-scaffold"
+  ],
+  "checklist": [
+    {
+      "step": "GET needs scope promotion:read, POST/PATCH/DELETE need promotion:write; 401 without a token, 403 without the scope; tests for each",
+      "done": true
+    },
+    {
+      "step": "Auth is opt-in-never-open like Pricing's usage endpoint (503 when no issuer is configured), documented in the service docs",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T16:11:20Z",
+      "recorded_by": "task-worker",
+      "decision": "The scaffold already enforced 401/403 and scopes but refused to start without AUTH_ISSUER_URL/AUTH_AUDIENCE. Changed to the opt-in-never-open 503 variant of Pricing's usage endpoint: neither set means every non-probe path answers 503; only one set still refuses to start.",
+      "rationale": "Task text and Pricing precedent ask for 503. Rejected keeping refuse-to-start (contradicts the checklist) and treating a half configuration as 'off' (would silently run closed when the operator meant to configure auth, hiding the typo only at request time)."
+    }
+  ],
+  "git": {
+    "branch": "task/promotion-api-auth",
+    "pr_number": 1145,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1145",
+    "pushed_at": "2027-01-01T16:11:49Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T17:48:40Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1145",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "CI green at 3c4c682f (Go services/promotion, standalone modules, Scripts). All routes incl. unknown paths behind the token check; probes deliberately public; nil authenticator mounts a 503 catch-all. Mutation (disable nil check) fails TestWithoutAnAuthenticatorEveryPathIs503. No chart exists yet (promotion-chart-and-compose), so no chart/umbrella bump applies. Non-blocking findings tracked in promotion-api-auth-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T17:49:25Z",
+    "verdict": "merge",
+    "notes": "Read full diff: all routes incl. unknown paths behind apiauth middleware (401), scope check 403, nil authenticator mounts 503 catch-all, half config refuses to start (apiAuth). Re-ran golangci-lint on services/promotion (0 issues), handler unit tests pass, board validator clean. cmd/server tests need containers (kernel quota), CI green at 3c4c682f is the record. Since 3c4c682f only task JSON changed; followups file has the chart/compose env item; no other task checklist edited."
+  }
+}
