@@ -36,6 +36,12 @@ services/pocv tests/ go-only
 # pocv's saga tests read the self-service contract fixtures (JSON, so not covered by the go-only lines above).
 services/pocv services/self-service/docs/contracts/
 
+# The checkout-rounding fixture is read by the pricing, rating, pocv and billing-invoicing tests (JSON, so not covered by the go-only lines above).
+services/pricing tests/contract/
+services/rating tests/contract/
+services/pocv tests/contract/
+services/billing-invoicing tests/contract/
+
 # tests/e2e builds and starts these services (buildService in e2e_test.go), so a change to one of them
 # must run the end-to-end suite: a stale e2e assertion otherwise only shows up after the merge.
 tests/e2e services/customer-management/
