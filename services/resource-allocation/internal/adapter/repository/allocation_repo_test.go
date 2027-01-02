@@ -1008,6 +1008,14 @@ func TestAllocate_WaitersNeverDeadlockWithEachOther(t *testing.T) {
 // on timing.
 func TestAllocate_ARoundThatTakesNothingFreesItsRowLocksBeforeItWaits(t *testing.T) {
 	db := newDB(t)
+	// Each test opens its own gorm.DB, so no later test could see a leftover hook; the cleanup is
+	// proved here instead: once the subtest is over, the probes are gone from the callback chain.
+	t.Run("round", func(t *testing.T) { aRoundThatTakesNothingFreesItsRowLocks(t, db) })
+	assert.Nil(t, db.Callback().Row().Get("probe:lock"), "the lock hook was removed")
+	assert.Nil(t, db.Callback().Row().Get("probe:nowait:row"), "the probe hook was removed")
+}
+
+func aRoundThatTakesNothingFreesItsRowLocks(t *testing.T, db *gorm.DB) {
 	repo := repository.NewRepo(db)
 	takeAll(t, db, repo, 1)
 	release, held := holdOne(t, db, repo, "holder")
@@ -1028,12 +1036,16 @@ func TestAllocate_ARoundThatTakesNothingFreesItsRowLocksBeforeItWaits(t *testing
 			return
 		}
 		probed++
-		probeErr = db.Exec(lockRows + " NOWAIT").Error
 		if probed == 1 {
+			probeErr = db.Exec(lockRows + " NOWAIT").Error
 			release() // the holder ends only now, so the waiter is sure to have met its lock
 		}
 	}
 	_ = db.Callback().Row().Before("gorm:row").Register("probe:nowait:row", nowait)
+	t.Cleanup(func() {
+		_ = db.Callback().Row().Remove("probe:lock")
+		_ = db.Callback().Row().Remove("probe:nowait:row")
+	})
 
 	result := make(chan error, 1)
 	go func() { result <- allocateOnce(db, repo, "waiter") }()
