@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Smoke-only change. SMOKE_ONLY=checkout-malformed passed 4 times (3 plain, 1 with 4 busy loops at load ~30); mutation (expect 4 radios) made the run fail with 'test card group does not hold the three test cards', so the message still fires for a wrong count; an absent group or third radio still fails by waitFor timeout (30s). ui coverage gate 100%, yarn lint rc 0. Total worst case 65s only on failure. Caveat: original 10s wait on nth(2) already guaranteed >=3 radios, so the true cause of the flake is unproven; tracked in follow-ups. CI jobs (only CodeQL Analyze visible) were still pending."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T08:00:50Z",
+    "verdict": "merge",
+    "notes": "Skimmed diff (smoke/run.mjs only plus follow-up task). Ran SMOKE_ONLY=checkout-malformed yarn smoke twice (both passed), yarn lint rc 0, board validator clean, branch not behind origin/main. The item's wording 'wait for the three radios before counting' was already met by the old nth(2) waitFor; the change adds a group wait, longer timeouts and a poll for exactly three, a modest hardening. The true cause is unproven, and that is honestly tracked in the -followups follow-up (report actual count/labels, one locator). Accepted as a stabilisation attempt, not a proven root-cause fix."
   }
 }
