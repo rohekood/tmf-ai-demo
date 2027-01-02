@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-003-shellcheck-scripts-followup-followups review",
   "description": "Non-blocking findings from the review of gap-003-shellcheck-scripts-followup-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1243).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "scripts/README.md",
   "skill": null,
@@ -11,7 +11,16 @@
   "checklist": [
     {
       "step": "scripts/README.md (Debian/Ubuntu install line): state which distro ships which shellcheck version (Debian 12 and Ubuntu 22.04: 0.8.0; Ubuntu 24.04: 0.9.0; Debian 13: 0.10.0; all below the pinned 0.12.0), or at least say the apt package is below 0.12.0 on current LTS releases, so the reader knows to use the static binary",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T05:14:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Stated distro shellcheck versions from packages.debian.org and packages.ubuntu.com search pages (fetched today), not the task text: Debian 12 is 0.9.0 (task said 0.8.0), Debian 13 0.10.0 (+0.11.0 backports), Ubuntu 22.04 0.8.0, 24.04 0.9.0, 26.04 0.11.0.",
+      "rationale": "The task text was wrong for Debian 12; the distro pages are authoritative. Rejected listing only 'below 0.12.0' because exact versions tell the reader when to use the static binary. .devcontainer untouched per owner decision."
     }
   ]
 }
