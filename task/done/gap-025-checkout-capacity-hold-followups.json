@@ -65,5 +65,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 1 blocking finding fixed: item 2 handed to new task raise-gitops-resource-checkout-sync-items, whose checklist[0] is byte-identical to origin/main item text (cmp), unticked; source item reads exactly MOVED to raise-gitops-resource-checkout-sync-items: <original text> (cmp). Umbrella 0.57.5 is a docs-only patch, unique among open PRs (others 0.57.1-0.57.4, 0.58.0-0.63.0). README/values.yaml accurate; smoke script header note only (e2e Test3b named as sole cover, allowed by item wording). No other task checklist edited (diff touches only this task, its followups and the new task). check-helm-charts.sh OK, shellcheck OK. Smoke script not run: docs-only change to a header comment, needs the compose stack. No Go code changed so no test run; CI was still pending at review. Non-blocking: stale version text in the followups item, refreshed to 0.57.5."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T01:16:19Z",
+    "verdict": "merge",
+    "notes": "Re-ran check-helm-charts.sh (OK), shellcheck on smoke-pocv-saga-payment.sh (clean), board validator (1285 files, no violations). jq byte-checked: MOVED item = \"MOVED to raise-gitops-resource-checkout-sync-items: \" + origin/main item text; new task checklist[0] identical to origin/main text. Umbrella 0.57.5 is a patch over main 0.57.0 and unique among 15 open PRs. Diff touches only this task, its followups and the new task plus README/values/smoke header comment. Item 1 (README+values dependency note) and item 3 (e2e Test3b recorded as sole cover in script header) met as worded. Docs-only, no Go code; CI was still pending."
   }
 }
