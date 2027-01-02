@@ -8,7 +8,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 
 	"tmf/services/service-ordering/internal/adapter/repository"
 	"tmf/services/service-ordering/internal/core/domain"
@@ -262,12 +261,40 @@ func (g *gate) wait(ctx context.Context) {
 	}
 }
 
-// advisoryLockWaiting reports whether a backend waits for an advisory lock: the second retry, held
-// back by the product order's lock while the first is stopped at the gate.
-func advisoryLockWaiting(t *testing.T, db *gorm.DB) func() bool {
+// advisoryKey is the pg_locks identity (classid, objid, objsubid) of the advisory lock that
+// LockExternalID takes on the product order id. It is read back from a real LockExternalID call (the
+// lock shows in pg_locks for the holding backend), so the test cannot drift from how the code
+// computes the key.
+type advisoryKey struct{ classID, objID, subID int64 }
+
+func lockedKey(t *testing.T, f fixture, productOrderID string) advisoryKey {
+	t.Helper()
+	var k advisoryKey
+	require.NoError(t, f.run(func(ctx context.Context) error {
+		if err := f.repo.LockExternalID(ctx, productOrderID); err != nil {
+			return err
+		}
+		tx, err := repository.WriteTx(ctx)
+		if err != nil {
+			return err
+		}
+		return tx.Raw(`SELECT classid::bigint, objid::bigint, objsubid::bigint FROM pg_locks
+			WHERE locktype = 'advisory' AND granted AND pid = pg_backend_pid()
+			AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`).Row().Scan(&k.classID, &k.objID, &k.subID)
+	}))
+	return k
+}
+
+// advisoryLockWaiting reports whether a backend of this test's database waits for the advisory lock
+// on the product order id: the second retry, held back by that lock while the first is stopped at the
+// gate. Other databases and other keys (the cluster is shared) do not count.
+func advisoryLockWaiting(t *testing.T, f fixture, productOrderID string) func() bool {
+	key := lockedKey(t, f, productOrderID)
 	return func() bool {
 		var n int64
-		if err := db.Raw("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted").Scan(&n).Error; err != nil {
+		if err := f.db.Raw(`SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+			AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+			AND classid::bigint = ? AND objid::bigint = ? AND objsubid::bigint = ?`, key.classID, key.objID, key.subID).Scan(&n).Error; err != nil {
 			t.Errorf("read pg_locks: %v", err)
 			return true
 		}
@@ -310,7 +337,7 @@ func TestRetryFailedOrder_ConcurrentTicketsPlaceOneRetryThroughTheRepository(t *
 	s := newRetriedSale(t)
 	ctx := context.Background()
 	tickets := []string{ticketA, ticketB}
-	repo := overlappingRepo{Repository: s.f.repo, failedRead: newGate(t, len(tickets), nil), listed: newGate(t, len(tickets), advisoryLockWaiting(t, s.f.db))}
+	repo := overlappingRepo{Repository: s.f.repo, failedRead: newGate(t, len(tickets), nil), listed: newGate(t, len(tickets), advisoryLockWaiting(t, s.f, s.original.ProductOrderID()))}
 	svc := usecase.New(repo, repository.NewTransactionManager(s.f.db), nopPublisher{s.deactivations},
 		usecase.WithClock(func() time.Time { return t0 }), usecase.WithResourceAllocation(true))
 	errs := make(chan error, len(tickets))
