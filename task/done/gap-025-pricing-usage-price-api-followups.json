@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-pricing-usage-price-api",
   "description": "Work split off gap-025-pricing-usage-price-api (PR #972, Pricing's usagePrice endpoint) that touched shared areas or other services, or is hardening found in review. Usage rating stays 503 in Rating until Rating is wired to this endpoint.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "releases/charts, docker-compose.yml, services/rating, services/pricing",
   "depends_on": [
@@ -33,7 +33,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "questions": [],
   "decisions": [
     {
@@ -96,5 +95,12 @@
     "pr_number": 1299,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1299",
     "pushed_at": "2027-01-02T02:58:09Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T03:11:56Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1299",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Ran: race tests for product-catalog-management, pricing, rating (all ok, TESTCONTAINERS_HOST_OVERRIDE set); coverage gate 100% for the three modules; golangci-lint, go vet, gofmt clean; check-helm-charts.sh OK; shellcheck v0.12.0 clean; republish-offerings.test.sh ok; docker compose config ok. Mutation-checked republish (usage-prices filter removed and lastUpdate stamp removed both fail tests). Chart bumps per KUBERNETES.md s.6 (pricing 0.4.0, rating 0.4.0, umbrella 0.69.0) distinct from #1091's rating 0.3.0. Four non-blocking findings tracked in gap-025-pricing-usage-price-api-followups-followups. Go CI jobs had not started on the PR at review time (only CodeQL queued); local runs stand in."
   }
 }
