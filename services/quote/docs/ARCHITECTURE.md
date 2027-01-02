@@ -94,7 +94,7 @@ stays `approved`), while rejecting it is 409 `quoteExpired` like accepting it.
 any other state is 400; 409 `quoteExpired`, 409 `invalidTransition`).
 Fields: `id`, `href`, `state`, `quoteDate`, `validFor`, `effectiveQuoteCompletionDate`, `cartId` and
 `cartVersion` (vendor extensions: the cart and the cart version the prices are for), `relatedParty`, `quoteItem` (`productOffering`, `quantity`, unit net price as
-`dutyFreeAmount`, plus a `oneTime` price when the item has an install fee), `quoteTotalPrice` (`dutyFreeAmount` net, `taxIncludedAmount` gross, `taxRate`, plus a `oneTime` entry when the cart has a fee, s.1.1).
+`dutyFreeAmount` with the line's own VAT `taxRate` when known (lines of one quote can have different rates; absent, never 0, when unknown), plus a `oneTime` price when the item has an install fee), `quoteTotalPrice` (`dutyFreeAmount` net, `taxIncludedAmount` gross, `taxRate`, plus a `oneTime` entry when the cart has a fee, s.1.1).
 Errors are `{code, reason}`. The API has no authentication and no gateway route yet (published on
 `127.0.0.1` in the compose stack only); see s.5.
 

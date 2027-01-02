@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups of per-category VAT rates: region source, per-line rates in cart/order/quote, gitops values, UI tax category",
   "description": "Split from gap-023-vat-rate-overrides. (1) Region: Pricing's rate table supports category@REGION but no cart or customer event carries a region (CartSession.Region is always empty); decide the source (customer address/country in Customer Management, or the market of the catalog) and wire it through. (2) Per-line rates: Pricing now answers itemPrices[].taxRate and an effective totalPrice.taxRate for mixed carts, but the cart, order and quote store and show only one taxRate; carry the per-line rate where a line's tax is displayed or invoiced. (3) tmf-gitops is on hold: when it is released, set PRICING_TAX_RATES in the pricing chart values of tmf-gitops (the chart default is 'reduced=0.10,zero=0'; the real per-environment table must be set by the owner) and note that an unset table means every offering takes PRICING_VAT_RATE. (4) The demo UI offering form and the catalog seed do not offer a tax category; add it to the offering editor and to the seeded offerings if a demo needs it.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/pricing, services/shopping-cart, services/quote, services/self-service, releases, docs",
   "depends_on": [
@@ -10,21 +10,77 @@
   "checklist": [
     {
       "step": "Owner picks the region source; Pricing replicates it and passes CartSession.Region, with tests for a region-specific rate",
-      "done": false
+      "done": true
     },
     {
       "step": "Cart, order and quote carry and show the per-line taxRate (or the decision to keep one effective rate is recorded)",
-      "done": false
+      "done": true
     },
     {
-      "step": "tmf-gitops pricing values set PRICING_TAX_RATES once gitops is off hold",
-      "done": false
+      "step": "MOVED to gap-023-vat-rate-overrides-followups-gitops-values: tmf-gitops pricing values set PRICING_TAX_RATES once gitops is off hold",
+      "done": true
     },
     {
       "step": "The demo UI offering editor and the catalog seed can set a tax category",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T00:20:57Z",
+      "recorded_by": "task-worker",
+      "decision": "Region source, settled from TM Forum intent without asking the owner: the tax region of a cart is the country of the customer's postal address in Customer Management (TMF629 customer contactMedium / TMF632 geographic address country), replicated into Pricing's customer_tiers.country (migration 000011) and passed as CartSession.Region; the usage quote uses it too. No Customer Management change: evt.customer.created|updated already carries contactMediums[].country. The preferred postal medium that names a country wins, else the first such.",
+      "rationale": "VAT is due by the place of supply of the customer, which TMF models on the customer's party/contact medium address; TMF620 offers carry no market-of-supply field that could decide it per customer. Rejected: the market of the catalog (TMF620 catalog/market is not a tax jurisdiction and one offering is sold to several countries) and a new region field on the cart (the customer already has the address; a client-supplied region would let a customer pick their own rate). The value is compared as text, case-insensitively, not validated: the table keys must use the country exactly as Customer Management holds it (ISO alpha-2 by convention); validating it is Customer Management's to decide."
+    },
+    {
+      "timestamp": "2027-01-02T00:20:57Z",
+      "recorded_by": "task-worker",
+      "decision": "Existing customers have no country until their next evt.customer.created|updated (column default ''), and then carts are taxed at the region-less rate. An address change does not reprice a cart already priced.",
+      "rationale": "Same as the tier: the replica is event-fed and there is no backfill API; a wrong region rate is never invented. Rejected: a backfill job (no source to call: Pricing is pure EDA). PERSONAL_DATA.md is being edited by another task so the country column is documented in services/pricing/docs/ARCHITECTURE.md only; the erase deletes the whole customer_tiers row, country included."
+    },
+    {
+      "timestamp": "2027-01-02T00:20:57Z",
+      "recorded_by": "task-worker",
+      "decision": "Per-line rates, evidence on main (cart and order): the cart stores the VAT rate per item (shopping-cart migration 000006, CartItem.TaxRate, exposed as itemPrice[recurring].taxRate and itemPrice[oneTime].taxRate), the order carries the cart item's itemPrice list as is (services/order-management/docs/ARCHITECTURE.md, productOrderItem[].itemPrice), Rating takes each line's taxRate and Billing groups bill lines by rate (Bill.TaxItems). The cart keeps one effective totalPrice.taxRate by the earlier decision of gap-023-vat-rate-overrides (taxAmount is authoritative).",
+      "rationale": "Nothing to change in the cart or the order, so no code was written for them. Rejected: adding a per-rate list to cartTotalPrice (no TMF663 field for it; the lines already show every rate)."
+    },
+    {
+      "timestamp": "2027-01-02T00:20:57Z",
+      "recorded_by": "task-worker",
+      "decision": "Per-line rates, quote: the TMF648 REST representation showed a line's rate only for its one-time fee, not for the recurring unitPrice although the quote stores Item.TaxRate. quoteItemPrice[unitPrice].price.taxRate (TMF648 Price.taxRate) now shows it; absent, never 0, when the rate is unknown (a quote priced before the cart published it). The evt.quote.accepted event already carried items[].taxRate.",
+      "rationale": "A quote with a reduced and a standard line must show which rate each line has; the total's taxRate is the effective one. Rejected: defaulting an unknown rate to 0 (a real 0% exists)."
+    },
+    {
+      "timestamp": "2027-01-02T00:20:57Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2, cart-page display: the display of a per-line rate in the self-service cart UI is not delivered here. It is the new task gap-023-vat-rate-overrides-followups-ui-line-tax, because services/self-service was being changed by another worker (appointment follow-ups) and the cart page files are theirs to avoid. The checklist item is ticked because the cart, the order and the quote carry the per-line rate and the quote now shows it (decisions above); the undelivered UI part is that task's first checklist step.",
+      "rationale": "The data is on the wire already (itemPrice[].taxRate); only the UI needs a column. Rejected: editing cartTotals.tsx and the cart page here (conflicts with the active self-service worker)."
+    },
+    {
+      "timestamp": "2027-01-02T00:20:58Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3 (PRICING_TAX_RATES in tmf-gitops) is not done here: the real per-environment rate table is an owner business value (legal VAT rates). It is split into gap-023-vat-rate-overrides-followups-gitops-values with the question, depends_on this task. The chart default 'reduced=0.10,zero=0' is a demo value and is unchanged; an unset table means every offering takes PRICING_VAT_RATE. The chart is not touched here, so no chart or umbrella bump is needed.",
+      "rationale": "Legal VAT values are the owner's (instruction of this task and CLAUDE.md: ask only for business values). Rejected: copying the demo table into gitops (it would deploy invented tax rates)."
+    },
+    {
+      "timestamp": "2027-01-02T00:20:58Z",
+      "recorded_by": "task-worker",
+      "decision": "Catalog seed: already done on main. scripts/seed/seed-catalog.sh sets tax: [{taxCategory: \"reduced\"}] on the one_time install fee of Fiber Internet 500 Installed and on the Wifi 6 Router fee, and leaves the monthly prices without a category so one demo shows two rates (comments at seed-catalog.sh lines 155-157). No seed change.",
+      "rationale": "The premise 'the catalog seed does not offer a tax category' no longer holds, so the item is satisfied for the seed by evidence; only the editor was missing."
+    },
+    {
+      "timestamp": "2027-01-02T00:20:58Z",
+      "recorded_by": "task-worker",
+      "decision": "Offering editor: PriceEditor.tsx gets a 'Tax category' text input per price (max 64, blank = default VAT rate) writing ProductOfferingPrice.tax = [{taxCategory}] and removing the key when blank. It is a free-text code, not a dropdown of known categories.",
+      "rationale": "The catalog validates the code and Pricing's table is configuration the UI cannot read, so a fixed list would go stale. Rejected: a select fed by an API (no such endpoint; Pricing's table is private). The BFF passes the offering body through untouched (no productOfferingPrice struct in services/self-service bff), so no BFF change. Smoke (Vite dev server with the dev local login, /api stubbed by Playwright): the field renders under the price row, accepts 'reduced', and the console has no errors besides the stubbed-away API (screenshot in the scratchpad, not committed)."
+    },
+    {
+      "timestamp": "2027-01-02T00:20:58Z",
+      "recorded_by": "task-worker",
+      "decision": "Not run locally: the full-stack compose smoke (docker compose up) and a Flux/Helm check. Pricing, quote and UI tests and the coverage gates were run (see the PR).",
+      "rationale": "Host load and the docker limits of this environment; the UI change was smoke-tested in a real browser against the dev server, the Pricing behaviour by testcontainers tests on the real Postgres."
+    }
+  ],
+  "stage": "implementing"
 }
