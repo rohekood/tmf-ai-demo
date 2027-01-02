@@ -2,7 +2,7 @@
   "title": "Outbox pruner: a shutdown mid-prune is a clean stop, not an ERROR log",
   "description": "Why: CI flake on PR #1266: TestRun_CleanShutdownLogsNoCloseError in services/customer-management/cmd/server/main_integration_test.go:518 failed (job https://github.com/rohekood/tmf-ai-demo/actions/runs/53221255342/job/164834677400). The cause was the ERROR line \"pruning published outbox rows failed\", error \"context canceled\", logged by pkg/outbox/pruner.go:51 when the service shuts down mid-prune. The pruner must treat a cancelled parent context as a clean stop while real failures still log ERROR. Other pruners with the same pattern are listed in decisions; those in untagged services are follow-ups.",
   "status": "inprogress",
-  "stage": "implementing",
+  "stage": "in_review",
   "milestone": "M5",
   "area": "pkg/outbox",
   "depends_on": [],
@@ -42,5 +42,11 @@
       "rationale": "The task said to change only what is needed; none of these has flaked, and each needs its own module tests and coverage gate. Recorded as the follow-up task outbox-prune-shutdown-logs-error-followups."
     }
   ],
-  "questions": []
+  "questions": [],
+  "git": {
+    "branch": "task/outbox-prune-shutdown-logs-error",
+    "pr_number": 1295,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1295",
+    "pushed_at": "2027-01-02T02:19:19Z"
+  }
 }
