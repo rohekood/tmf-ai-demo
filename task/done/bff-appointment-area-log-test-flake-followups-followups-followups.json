@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from bff-appointment-area-log-test-flake-followups-followups review",
   "description": "Non-blocking findings from the review of PR #1232 (task bff-appointment-area-log-test-flake-followups-followups).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/self-service/bff",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T05:39:30Z",
@@ -43,16 +42,10 @@
     "pushed_at": "2027-01-02T05:42:09Z"
   },
   "review": {
-    "reviewed_at": "2027-01-02T05:50:04Z",
+    "reviewed_at": "2027-01-02T05:55:41Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1331",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Checklist items 1 and 2 demand 'Reproduce, capture the full output and find the cause' under host load 80-120. They are ticked as 'not reproduced' at load ~13 with no reproduction attempt under artificial load and no cause found. That is not the deliverable; the wording does not allow an evidence-only close. Untick them, or reproduce under self-started CPU-burning load (stopped by PID), or hand the items off verbatim per the MOVED rule to a follow-up task.",
-        "file": "task/bff-appointment-area-log-test-flake-followups-followups-followups.json",
-        "line": 12
-      }
-    ],
-    "notes": "Guard test verified: mutation (pre-delete removed) fails with PRECONDITION_FAILED inequivalent arg durable for catalog_events; restored passes. Test cleans up its exchanges (subtest declareEventExchanges cleanup plus safety-net cleanup). Coverage gate 100% for services/self-service/bff; golangci-lint 0 issues. Only blocker is the ticked not-reproduced items."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Rework verified. Three reproduction runs under self-started load (100 burners, load avg 100.4/106.2/109.5) all passed (logs attempt1-3.log present, 47-51s). Items 1 and 2 read exactly 'MOVED to bff-rabbitmq-transport-test-intermittent-fail-repro: <original verbatim>' (compared against the first commit); new task carries both verbatim unticked, is well-formed, has the evidence decision. No other task checklist edited. Guard test TestDeclareEventExchanges_ReplacesLeftoverNonDurableExchange unchanged since the last gate run (mutation verified, coverage 100%, lint clean); only task JSON changed since. Board validator clean. Ticking MOVED items as a hand-off accepted per current practice; owner question on tick semantics is open. Remote CI was still pending at review time."
   }
 }
