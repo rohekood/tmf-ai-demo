@@ -284,7 +284,8 @@ their original ids.
   past its date, one transaction per lot, as one `expiry` entry per order. A lot that was spent,
   reversed or expired meanwhile takes nothing. A lot whose expiry fails (a poison lot) is logged
   (`lotId`), skipped for the rest of the sweep and counted, the sweep goes on with the other lots and
-  then fails with the count and the first failure; it gives up after 50 failing lots.
+  then fails with the count and the first failure; it gives up after 50 failing lots (the later due lots then wait for the next sweep). What to do
+  with a poison lot: section 8.2.
 
 ### 4.3 Reversal of a cancelled order
 A completed order can be cancelled (TMF622 `cancelProductOrder`, `evt.order.management.cancelled`
@@ -779,6 +780,81 @@ Migration `000008_canonical_customer_id` rewrites customer ids in five tables, i
   agreed window, and afterwards check that the new pod started (`schema_migrations.version >= 8`, not
   dirty) and that the queues drain. If the pod keeps restarting with a lock timeout, find the holder
   (`pg_stat_activity`, `pg_locks`) before starting again.
+
+### 8.2 A poison lot: a loyalty lot that will not expire
+`ExpirePoints` (section 4.2) skips a lot whose expiry fails, logs it and goes on; the hourly sweep then
+fails with `N loyalty lot(s) failed to expire` and tries the lot again, so until a person fixes it the
+alert fires every hour. **At most 50 lots are skipped per sweep**: past that the sweep stops, and the due
+lots after them (oldest expiry first) wait for the next sweep, so a backlog of poison lots holds the
+healthy ones back. Fix them, oldest first.
+
+1. **Find the lot.** The log line `loyalty lot expiry failed, skipping it` carries `lotId` and `error`
+   (one line per failing lot, just before the `loyalty points expiry sweep failed` alert). Read the
+   `error` first: a timeout or connection error heals itself, and nothing below applies. The case this
+   runbook fixes is `duplicate key value violates unique constraint "loyalty_transactions_order_type_key"`:
+   the lot's order already has an `expiry` row (a redemption reversed onto the lot after it was forfeited,
+   see section 8.1), so `Expire` cannot write a second one.
+2. **Confirm it** (one row back means the lot is due and already has its expiry row; no row means this
+   is another cause, stop and read the `error`):
+
+   ```sql
+   SELECT l.id, l.customer_id, l.points, l.remaining, l.expires_at, x.id AS expiry_id, x.points AS expiry_points
+   FROM loyalty_transactions l
+   JOIN loyalty_transactions x ON x.type = 'expiry' AND x.order_id = l.order_id
+   WHERE l.id = '<lotId>' AND l.type = 'accrual' AND l.remaining > 0;
+   ```
+3. **Decide: forfeit the remainder (the default) or leave it.** The points on the lot were given back
+   after the forfeit, so the customer's balance holds them and they are past their validity (TMF658).
+   To forfeit them, **add them to the lot's one expiry row** (the order may have only one) and zero the
+   lot, in one transaction that also lowers the balance, so the ledger sum, the balance and the lots
+   still agree. Do not set `remaining` to 0 on its own (the balance would keep points no lot holds) and
+   do not insert a second `expiry` row (the unique key refuses it). If the points should not be
+   forfeited (the owner decides the customer keeps them), do not run this: that needs a ledger
+   correction of its own, agreed with the owner.
+4. **Run the fix** with psql, as a person, rehearsing with `ROLLBACK` first, then `COMMIT`:
+   `psql -v ON_ERROR_STOP=1 -v lot=<lotId> -v finish=ROLLBACK -f poison.sql`. The script ends with
+   `:finish;`, so it never commits unless told to. It aborts, changing nothing, when the lot is not a due
+   accrual with an expiry row, when the customer does not have exactly one account row, or when the
+   balance is not the ledger sum afterwards. It is run by `TestRunbook82_*` in
+   `internal/adapter/repository/runbook_8_2_test.go`, which reads this block from the file.
+
+   ```sql
+   -- poison.sql: psql -v ON_ERROR_STOP=1 -v lot=<lotId> -v finish=ROLLBACK|COMMIT -f poison.sql
+   BEGIN;
+   SET LOCAL lock_timeout = '5s';
+
+   -- 1. The lot: an accrual with points left and an expiry row for its order. Exactly one, or abort.
+   CREATE TEMP TABLE poison ON COMMIT DROP AS
+     SELECT l.id, l.customer_id, l.order_id, l.remaining FROM loyalty_transactions l
+     WHERE l.id = :'lot' AND l.type = 'accrual' AND l.remaining > 0
+       AND EXISTS (SELECT 1 FROM loyalty_transactions x WHERE x.type = 'expiry' AND x.order_id = l.order_id);
+   DO $check$ BEGIN
+     IF (SELECT count(*) FROM poison) <> 1 THEN
+       RAISE EXCEPTION 'the lot is not an accrual with points left and an expiry row for its order';
+     END IF;
+   END $check$;
+
+   -- 2. Add the remainder to the order's expiry row, zero the lot, lower the balance.
+   UPDATE loyalty_transactions x SET points = x.points - p.remaining
+     FROM poison p WHERE x.type = 'expiry' AND x.order_id = p.order_id;
+   UPDATE loyalty_transactions l SET remaining = 0 FROM poison p WHERE l.id = p.id;
+   CREATE TEMP TABLE poison_accounts ON COMMIT DROP AS
+     WITH u AS (UPDATE loyalty_accounts a SET balance = a.balance - p.remaining, updated_at = now()
+                FROM poison p WHERE a.customer_id = p.customer_id RETURNING a.id)
+     SELECT * FROM u;
+   DO $check$ BEGIN
+     IF (SELECT count(*) FROM poison_accounts) <> 1 THEN
+       RAISE EXCEPTION 'expected one account row, changed %', (SELECT count(*) FROM poison_accounts);
+     END IF;
+     IF (SELECT a.balance FROM loyalty_accounts a, poison p WHERE a.customer_id = p.customer_id)
+        <> (SELECT sum(t.points) FROM loyalty_transactions t, poison p WHERE t.customer_id = p.customer_id) THEN
+       RAISE EXCEPTION 'the balance is not the ledger sum';
+     END IF;
+   END $check$;
+
+   :finish;
+   ```
+5. **Check**: the next hourly sweep no longer logs the lot, and the alert clears once no other lot fails.
 
 ## 9. Known limitations
 * No chart (`gap-025-customer-engagement-chart`); the chart must set `AUTH_ISSUER_URL` and
