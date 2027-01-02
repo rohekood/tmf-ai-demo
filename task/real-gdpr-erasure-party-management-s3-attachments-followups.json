@@ -19,6 +19,10 @@
     {
       "step": "Open a tmf-gitops PR (owner merges) that sets PARTY_MANAGEMENT_ATTACHMENT_STORE_ALLOW_MOCK=true for party-management in the dev cluster, or decide to let erasures with attachments stay held there until a real adapter exists.",
       "done": false
+    },
+    {
+      "step": "TestLoadConfig_AttachmentStoreMockIsAllowedInDevelopmentOnly sets APP_ENV to the empty string but never leaves it truly unset, so changing the default in config.go getEnv(\"APP_ENV\", \"\") to \"dev\" (the round-1 bug) still passes all tests. Add a case that calls os.Unsetenv(\"APP_ENV\") and expects AttachmentStoreAllowMock false.",
+      "done": false
     }
   ]
 }
