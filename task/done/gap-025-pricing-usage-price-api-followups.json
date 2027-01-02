@@ -112,5 +112,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1. GetForUpdate takes SELECT ... FOR UPDATE on the transaction connection (WriteTx, ErrNoTransaction outside one); the republish locks one row per transaction and the PATCH path reads plain then updates that one row, so no lock-order deadlock. TestRepublishOfferings_AConcurrentChangeSurvives passes -race -count=5 (a locked PATCH just blocks until the republish commits, so the 750 ms wait cannot fail it spuriously). Mutation: removing the locking clause fails both new tests. Coverage gate 100% for product-catalog-management, golangci-lint 0 issues, vet and gofmt clean. Removing the redundant item from the -followups file is allowed: that file is created by this PR and absent from origin/main, and the task checklist asks for it. One non-blocking finding tracked in gap-025-pricing-usage-price-api-followups-followups (outbox cleanup deletes from a wrong table name, so the flow test fails under -count>1). CI results not awaited beyond local runs."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T03:31:09Z",
+    "verdict": "merge",
+    "notes": "Round 2 re-check of the lost-update fix. GetForUpdate uses tx.Clauses(clause.Locking{Strength:\"UPDATE\"}) on the WriteTx connection and republish calls it. Ran TestRepublishOfferings_AConcurrentChangeSurvives and TestOfferingRepository_GetForUpdate with -race -count=1: pass. Mutation (lock clause removed): both tests fail; reverted. Coverage gate 100% for product-catalog-management, pricing, rating; golangci-lint 0 issues on all three; gofmt clean; scripts/check-helm-charts.sh OK; board validator clean. Skimmed the full round-2 diff: port, mock and test updates consistent; the removed item from the same-PR followups file is replaced by the tracked outbox-cleanup finding."
   }
 }
