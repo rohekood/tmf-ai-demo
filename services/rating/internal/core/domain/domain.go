@@ -44,7 +44,7 @@ var (
 	ErrNoAccount = errors.New("no billing account")
 	// ErrAccountUnavailable: Account Payment could not say which account the customer has.
 	ErrAccountUnavailable = errors.New("billing account unavailable")
-	ErrCustomerErased = errors.New("the customer was erased")
+	ErrCustomerErased     = errors.New("the customer was erased")
 )
 
 // Charge types. A recurring charge is the item's price for one billing period; a oneTime charge

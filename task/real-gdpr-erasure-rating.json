@@ -107,6 +107,12 @@
       "recorded_by": "task-worker",
       "decision": "Umbrella releases/charts/tmf-platform is bumped to 0.60.0 (not 0.56.0 as in the earlier decision); rating chart stays 0.3.0; Chart.lock regenerated with helm dependency update on a temp copy.",
       "rationale": "Main's umbrella is now 0.57.0 and open PRs #1244 and #1248 claim 0.58.0 and 0.59.0, so 0.60.0 avoids a version collision. Rejected 0.58.0: already claimed. The earlier decision is left unedited (append-only)."
+    },
+    {
+      "timestamp": "2027-01-02T04:29:20Z",
+      "recorded_by": "task-worker",
+      "decision": "Ran gofmt -w on services/rating/internal/core/domain/domain.go (ErrCustomerErased alignment); gofmt -l services/rating is now empty.",
+      "rationale": "Pure formatting fix for the pr-decision finding; no behaviour change. Rating race tests, 100% coverage gate and golangci-lint re-run clean."
     }
   ],
   "git": {
@@ -123,10 +129,11 @@
       {
         "summary": "pr-decision: services/rating/internal/core/domain/domain.go:35 (ErrCustomerErased) is not gofmt-aligned with ErrAccountUnavailable in the same var block after the rebase; `gofmt -l services/rating` lists it, so the blocking go-format check fails. Run gofmt on the file.",
         "file": "services/rating/internal/core/domain/domain.go",
-        "line": 35
+        "line": 35,
+        "addressed": true
       }
     ],
     "notes": "Re-review after rebase (head f6a8b4de). Decisions append-only vs pre-rebase ca684d23 (11 -> 12, first 11 identical, new one records umbrella 0.60.0); checklist identical; only stage changed. Go, migration, docs and script diff vs main identical to pre-rebase diff (per-file added/removed lines compared); only tmf-platform Chart.yaml (0.57.0 -> 0.60.0) and Chart.lock (rating 0.3.0, regenerated digest) differ, as intended; rating chart 0.3.0. scripts/check-helm-charts.sh OK. COVERAGE_MODULES=services/rating scripts/coverage-gate.sh go: 100.0% with tests passing locally. mergeStateStatus UNSTABLE (not DIRTY): CI jobs were still pending at review time, so confirm CI green before merge. Board validator clean. Follow-ups file unchanged (no new findings). OVERRIDE by pr-decision 2027-01-02: accept withdrawn because the rebased tree fails the go-format check (domain.go:35). All other gates re-verified passing (race tests, 100% coverage, lint, helm check)."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
