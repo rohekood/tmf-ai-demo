@@ -42,20 +42,30 @@ type ClientCredentials struct {
 // Token returns a valid access token, asking the issuer for a new one when the cached token is
 // missing or about to expire. A failure is returned, never an empty token.
 func (c *ClientCredentials) Token(ctx context.Context) (string, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	now := time.Now
 	if c.now != nil {
 		now = c.now
 	}
+	c.mu.Lock()
 	if c.token != "" && now().Add(tokenRefreshMargin).Before(c.expiry) {
-		return c.token, nil
+		token := c.token
+		c.mu.Unlock()
+		return token, nil
 	}
+	c.mu.Unlock()
+	// The fetch runs outside the lock, so callers never queue behind a slow issuer (each waits on
+	// its own request and context). Callers that find the cache stale at the same moment each
+	// fetch once; the later-expiring token is the one kept.
 	token, ttl, err := c.fetch(ctx)
 	if err != nil {
 		return "", err
 	}
-	c.token, c.expiry = token, now().Add(ttl)
+	expiry := now().Add(ttl)
+	c.mu.Lock()
+	if expiry.After(c.expiry) {
+		c.token, c.expiry = token, expiry
+	}
+	c.mu.Unlock()
 	return token, nil
 }
 

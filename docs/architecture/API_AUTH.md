@@ -21,7 +21,7 @@ and the same claim and scope conventions instead of writing their own.
   (`apiauth.PrincipalFrom`). Mount it in front of the router so unknown paths are covered too, and leave the probes outside it.
 * The service decides what a scope allows. A handler that finds no principal sees an empty one, which has no scope: it fails closed.
 * **Calling service:** `apiauth.ClientCredentials` is the OAuth2 client-credentials token source (cached, refreshed 30 s before
-  expiry). The BFF uses it for Order Management (`order:read:any` to read, and a separate token of `order:cancel:any` to cancel the caller's own order after its own ownership check) Product Inventory (`product:read:any`) and Appointment (`appointment:read:any`, `appointment:create:any` and `appointment:update:any`, one token, after its own order-owner check); Recommendation
+  expiry). The BFF uses it for Order Management (`order:read:any` to read, and a separate token of `order:cancel:any` to cancel the caller's own order after its own ownership check), Product Inventory (`product:read:any`), and Appointment (`appointment:read:any`, `appointment:create:any` and `appointment:update:any`, one token, after its own order-owner check); Recommendation
   uses it for Product Inventory, and Order Management for Product Inventory too (`product:read:any`, the ownership check of a product termination). The local issuer accepts the same form request (`grant_type=client_credentials`,
   `client_id`, `scope`, `audience`) and signs a token whose `sub` is the client id.
 * **Tests:** `pkg/apiauth/apiauthtest` is an in-process issuer (discovery, JWKS, token endpoint) that mints tokens with any subject,

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -129,4 +130,112 @@ func TestClientCredentialsFailures(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "t", tok)
 	})
+}
+
+// A slow issuer must not serialize callers: the token fetch runs outside the lock, so N callers
+// that all find the cache empty are in the issuer at the same time.
+func TestClientCredentialsSlowIssuerDoesNotSerializeCallers(t *testing.T) {
+	const callers = 5
+	var inFlight, peak, calls atomic.Int32
+	allIn := make(chan struct{})
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		if inFlight.Add(1) == callers {
+			close(allIn)
+		}
+		for {
+			p := peak.Load()
+			if n := inFlight.Load(); n <= p || peak.CompareAndSwap(p, n) {
+				break
+			}
+		}
+		// Hold every request until all callers are inside the issuer: under a lock held across
+		// the fetch this never happens and the test times out below.
+		select {
+		case <-allIn:
+		case <-time.After(5 * time.Second):
+		}
+		inFlight.Add(-1)
+		_, _ = w.Write([]byte(`{"access_token":"tok","expires_in":3600}`))
+	}))
+	t.Cleanup(ts.Close)
+	c := &ClientCredentials{TokenURL: ts.URL, ClientID: "bff"}
+
+	var wg sync.WaitGroup
+	tokens := make([]string, callers)
+	errs := make([]error, callers)
+	for i := 0; i < callers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			tokens[i], errs[i] = c.Token(context.Background())
+		}()
+	}
+	wg.Wait()
+	for i := 0; i < callers; i++ {
+		require.NoError(t, errs[i])
+		assert.Equal(t, "tok", tokens[i])
+	}
+	assert.EqualValues(t, callers, peak.Load(), "callers waited on each other instead of the issuer")
+
+	// The result is cached for later callers.
+	tok, err := c.Token(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, "tok", tok)
+	assert.EqualValues(t, callers, calls.Load())
+}
+
+// A caller with a cancelled context is not held up by another caller's slow fetch.
+func TestClientCredentialsCancelledCallerReturnsWhileAnotherFetches(t *testing.T) {
+	release := make(chan struct{})
+	started := make(chan struct{}, 2)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		started <- struct{}{}
+		select {
+		case <-release:
+		case <-r.Context().Done():
+			return
+		}
+		_, _ = w.Write([]byte(`{"access_token":"tok","expires_in":3600}`))
+	}))
+	t.Cleanup(ts.Close)
+	c := &ClientCredentials{TokenURL: ts.URL, ClientID: "bff"}
+
+	first := make(chan error, 1)
+	go func() { _, err := c.Token(context.Background()); first <- err }()
+	<-started
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	_, err := c.Token(ctx)
+	require.Error(t, err)
+
+	close(release)
+	require.NoError(t, <-first)
+}
+
+// When two fetches finish out of order the token that expires later stays cached.
+func TestClientCredentialsKeepsTheLaterExpiringToken(t *testing.T) {
+	var n atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if n.Add(1) == 1 {
+			_, _ = w.Write([]byte(`{"access_token":"long","expires_in":7200}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"access_token":"short","expires_in":60}`))
+	}))
+	t.Cleanup(ts.Close)
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	c := &ClientCredentials{TokenURL: ts.URL, ClientID: "bff", now: func() time.Time { return now }}
+
+	tok, err := c.Token(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, "long", tok)
+	// Force a second fetch that returns the shorter token, as an out-of-order finisher would.
+	c.mu.Lock()
+	c.expiry = now
+	c.mu.Unlock()
+	tok, err = c.Token(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, "short", tok)
 }

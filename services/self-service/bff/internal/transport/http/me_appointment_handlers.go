@@ -69,11 +69,16 @@ func (h *MeAppointmentHandler) SetTokenSource(ts TokenSource) { h.tokens = ts }
 // Enable sets Appointment Management's base URL; empty leaves the routes off.
 func (h *MeAppointmentHandler) Enable(baseURL string) { h.baseURL = baseURL }
 
-// RegisterRoutes registers the routes when both an Appointment Management and an Order Management
-// URL are configured (the ownership check needs the order). They are not in the public allowlist,
-// so the auth middleware requires a valid JWT.
+// RegisterRoutes registers the routes when an Appointment Management URL, an Order Management URL
+// (the ownership check needs the order) and the service token source are all configured; without
+// the token source the routes stay off (and a warning is logged) rather than answer every call
+// with an error. They are not in the public allowlist, so the auth middleware requires a valid JWT.
 func (h *MeAppointmentHandler) RegisterRoutes(mux *http.ServeMux) {
 	if h.baseURL == "" || h.orders.baseURL == "" {
+		return
+	}
+	if h.tokens == nil {
+		slog.Warn("appointment routes not enabled: no service token source for Appointment Management")
 		return
 	}
 	mux.HandleFunc("POST /api/me/orders/{id}/appointment/slots", h.Slots)

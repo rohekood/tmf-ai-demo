@@ -610,8 +610,9 @@ func TestAppointment_TokenFailureIsAGeneric502AndNothingIsSent(t *testing.T) {
 	}
 }
 
-// Fail closed: with no token source wired, every call is a generic 502 and nothing reaches the service.
-func TestAppointment_NoTokenSourceFailsClosedAndSendsNothing(t *testing.T) {
+// With no token source wired the routes are not registered at all: every call is a 404 and nothing
+// reaches the service.
+func TestAppointment_NoTokenSourceLeavesTheRoutesOff(t *testing.T) {
 	e, auths := newAuthRecordingEnv(t)
 	orders := NewMeOrderHandler(&MockRPCClient{CallRPCFunc: readyCustomer().handle})
 	orders.Enable(e.om.srv.URL)
@@ -621,8 +622,8 @@ func TestAppointment_NoTokenSourceFailsClosedAndSendsNothing(t *testing.T) {
 	mux := http.NewServeMux()
 	h.RegisterRoutes(mux)
 	for _, req := range []struct{ method, path, body string }{{"GET", apptPath, ""}, {"POST", apptPath + "/slots", `{}`}, {"POST", apptPath, apptBookBody}} {
-		if rr := call(mux, req.method, req.path, req.body, "u@example.com"); rr.Code != 502 {
-			t.Errorf("%s %s: %d, want 502", req.method, req.path, rr.Code)
+		if rr := call(mux, req.method, req.path, req.body, "u@example.com"); rr.Code != http.StatusNotFound {
+			t.Errorf("%s %s: %d, want 404 (routes off)", req.method, req.path, rr.Code)
 		}
 	}
 	if len(*auths) != 0 {
