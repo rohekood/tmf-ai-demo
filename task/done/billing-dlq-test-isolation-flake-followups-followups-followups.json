@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from billing-dlq-test-isolation-flake-followups-followups review",
   "description": "Non-blocking findings from the review of PR #1231 (task billing-dlq-test-isolation-flake-followups-followups).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/billing-invoicing",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T00:23:24Z",
@@ -47,5 +46,12 @@
     "pr_number": 1271,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1271",
     "pushed_at": "2027-01-02T00:26:27Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T00:36:45Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1271",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Generic c != nil is correct: C is constrained to *T, so it is a plain pointer compare and a nil *T from a failed Run is detected. Budget math holds: attempt = min(2m, left), shared 5m deadline, exhausted budget returns an error without starting. New test is not vacuous: removing the min() cap makes TestStartContainer_BoundsAttemptsByBudget fail. Full billing-invoicing suite (-race -p 1 -count=1) passes, StartContainer tests pass at -count=10, coverage gate 100%, golangci-lint clean. One non-blocking finding tracked in the follow-up task."
   }
 }
