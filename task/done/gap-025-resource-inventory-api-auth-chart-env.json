@@ -1,0 +1,70 @@
+{
+  "title": "Chart and gitops env for the authenticated Resource Inventory API",
+  "description": "gap-025-resource-inventory-api-auth makes Resource Inventory refuse requests without a bearer token and start only with AUTH_ISSUER_URL and AUTH_AUDIENCE (docs/architecture/API_AUTH.md). The Helm chart (gap-025-resource-inventory-chart) was not touched by that task. Wire the two settings so a deployment of the service starts; no service calls the API, so there is no client credential to add.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-resource-inventory-api-auth",
+    "gap-025-resource-inventory-chart"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/resource-inventory: AUTH_ISSUER_URL and AUTH_AUDIENCE values (https issuer; the service refuses a plain-http one in Kubernetes) wired into the deployment, and the umbrella guard refuses resource-inventory.enabled=true without them, as for rating; helm lint passes",
+      "done": true
+    },
+    {
+      "step": "tmf-gitops items recorded (gitops work is on hold): the issuer and audience values for the service",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes (helm lint)",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T01:31:38Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 verified, with one gap closed. Evidence: (a) deployment.yaml renders AUTH_ISSUER_URL, AUTH_AUDIENCE and APP_ENV from env.authIssuerUrl/authAudience/appEnv (helm template of tmf-platform with both set showed both env vars); (b) umbrella guard: rendering tmf-platform with resource-inventory.enabled=true and no values fails at guards.yaml (resource-inventory.enabled=true needs ...authIssuerUrl and ...authAudience), and check-helm-charts.sh already had the four cases (none, audience only, issuer only, both); (c) plain-http issuer: the service (pkg/apiauth.ConfigFromEnv) refuses it in Kubernetes, but the chart did not, so enabling with http://... would render and then crash-loop. Added an umbrella guard requiring an https issuer for resource-inventory and a check-helm-charts.sh case; mutation-checked (guard reverted: the script failed 'renders resource-inventory with a plain-http issuer').",
+      "rationale": "The task said to add the guard if a plain-http issuer was not refused at render time. Rejected: guarding all services' issuers (out of scope, other owners' charts); putting it in the subchart (the subchart only warns on missing values, the umbrella is where rating-style guards live)."
+    },
+    {
+      "timestamp": "2027-01-02T01:31:38Z",
+      "recorded_by": "task-worker",
+      "decision": "Umbrella bumped 0.57.0 -> 0.64.0 (minor: the umbrella now rejects a value it accepted before); resource-inventory subchart unchanged, so no Chart.lock change (a temp-copy dependency update reproduced the committed lock byte for byte).",
+      "rationale": "docs/KUBERNETES.md section 6. gh pr list showed open PRs claiming 0.57.1-0.57.5 and 0.58.0-0.63.0, so 0.64.0 is the next free minor. Rejected: a patch 0.57.6 (the accepted input set shrinks, which is a minor per section 6)."
+    },
+    {
+      "timestamp": "2027-01-02T01:31:38Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 (gitops items): no new gitops task created. raise-gitops-resource-inventory-chart-items-followups (on main) already carries the item 'resource-inventory.enabled=true ... with resource-inventory.env.authIssuerUrl and authAudience ... Auth0 scope resource:read:any'; a decision was appended there (its checklist is untouched) stating the values to use.",
+      "rationale": "A second raise-gitops task would duplicate it. The tenant-specific values are the same issuer and audience as the other platform services in clusters/dev/release/apps/tmf-platform.yaml, so none is invented here."
+    },
+    {
+      "timestamp": "2027-01-02T01:54:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-bumped umbrella tmf-platform to 0.64.0 after rebase onto main (0.58.0).",
+      "rationale": "Mechanical rebase: assigned umbrella version for this PR is 0.64.0. Chart.lock dependency versions regenerate identically to main, so it is unchanged."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-resource-inventory-api-auth-chart-env",
+    "pr_number": 1288,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1288",
+    "pushed_at": "2027-01-02T01:32:02Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T01:34:47Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1288",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Guard verified (hasPrefix https:// on lowercased issuer; empty caught by the earlier missing-value guard; leading space, http, ftp refused; HTTPS:// accepted, as the service's url.Parse lowercases the scheme). Mutation (guard removed) fails check-helm-charts.sh with the new case. Minor umbrella bump is right per KUBERNETES.md s6 (new accept/reject rule in a template); 0.64.0 unique among open PRs at review time. The other task's diff is a decision only, no checklist edit; no tenant values invented. check-helm-charts.sh, helm lint, shellcheck pass. Non-blocking findings in gap-025-resource-inventory-api-auth-chart-env-followups. CI: only CodeQL queued, main CI not started; no Go code changed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T01:37:10Z",
+    "verdict": "merge",
+    "notes": "Re-ran scripts/check-helm-charts.sh (helm charts OK), helm lint tmf-platform (0 failed), board validator (no violations). shellcheck not installed here; script change is one line mirroring adjacent cases. Mutation (https guard replaced by 'if false') fails check-helm-charts.sh with 'renders resource-inventory with a plain-http issuer'; reverted, tree clean. Umbrella 0.57.0 -> 0.64.0 is a minor bump; main is 0.57.0 and no other open PR uses 0.64.0 (open PRs claim 0.57.1-0.57.5, 0.58-0.63). Other task (raise-gitops-resource-inventory-chart-items-followups) diff is one appended decision, checklist untouched. Followups file well-formed (validator clean, each non-blocking finding has an item). Checklist items met as worded."
+  }
+}
