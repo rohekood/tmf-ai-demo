@@ -43,5 +43,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Default log matches the service default (empty or log -> log). Password only via secretKeyRef; no plain value path (smtp.password is ignored). helm template verified: default, smtp without addr/from (fails), full with passwordSecret, bad channel (fails). Chart.lock matches helm dependency build; check-helm-charts.sh OK; board validator OK. Checklist only requires that the render fails, so the missing automated render test is a non-blocking follow-up. No Go changes."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T05:59:39Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff. Re-ran scripts/check-helm-charts.sh (OK). helm template: default renders NOTIFICATION_CHANNEL=log only; smtp with passwordSecret renders SMTP_PASSWORD as secretKeyRef (a smtp.password value is ignored, no plain-text path); smtp without from fails. Chart.lock matches helm dependency build in a scratch copy (digest and versions). Follow-up task file is valid JSON and passes the board validator (1316 files, no violations). No Go changes."
   }
 }
