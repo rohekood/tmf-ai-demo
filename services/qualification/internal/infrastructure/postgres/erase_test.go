@@ -585,17 +585,87 @@ func TestErasureMigrations_AreTheKitsTemplatesRendered(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, lock+auditUp, read("000010_audit_redact.up.sql"))
 	assert.Equal(t, lock+auditDown, read("000010_audit_redact.down.sql"))
+
+	// The lookup indexes, one single-statement file each (no lock_timeout: CONCURRENTLY cannot run in
+	// a transaction, MIGRATIONS.md s.3), then the function re-rendered with the indexed lookup.
+	cfg := erasure.AuditRedactConfig{
+		AppRole: "current_user", PseudonymiseActor: true,
+		Tables: []erasure.AuditTable{{Name: "qualification_sessions", Keep: []string{"id", "status", "created_at", "expires_at"}}},
+	}
+	idx, err := erasure.AuditRedactIndexMigrations(cfg)
+	require.NoError(t, err)
+	require.Len(t, idx, len(auditIndexFiles))
+	for i, m := range idx {
+		assert.Equal(t, m.Up, read(auditIndexFiles[i]+".up.sql"))
+		assert.Equal(t, m.Down, read(auditIndexFiles[i]+".down.sql"))
+		assert.True(t, strings.HasSuffix(auditIndexFiles[i], m.Name), "file %s is named for the index %s", auditIndexFiles[i], m.Name)
+	}
+	cfg.IndexedLookup = true
+	indexedUp, _, err := erasure.AuditRedactMigration(cfg)
+	require.NoError(t, err)
+	assert.Equal(t, lock+indexedUp, read("000015_audit_redact_indexed_lookup.up.sql"))
+	assert.Equal(t, lock+auditUp, read("000015_audit_redact_indexed_lookup.down.sql"), "down restores the rendering of 000010")
+	assert.NotEqual(t, auditUp, indexedUp)
 }
 
-func TestMigrations000009To000011_DownThenUpRoundTrip(t *testing.T) {
+// the index migration files in the order the kit returns them.
+var auditIndexFiles = []string{
+	"000012_audit_redact_original_customer_id",
+	"000013_audit_redact_new_customer_id",
+	"000014_audit_redact_user_name",
+}
+
+// Applied on a database that already holds audit rows (the state before 000012), the index files and
+// the re-rendered function leave the erase redacting exactly the rows it redacted before, and the
+// indexes are valid. The older function keeps working with the indexes (rollback needs nothing).
+func TestMigrations000012To000015_IndexesOnExistingAuditRowsKeepTheEraseTheSame(t *testing.T) {
+	db, url := startPGAt(t, 11)
+	before, after := uuid.NewString(), uuid.NewString()
+	seeded(t, db, before)
+	require.NoError(t, newEraser(t, db).EraseCustomer(context.Background(), before))
+	// The twin erased with the scanning function: its confirmation counts the seeded rows and the
+	// audit rows the erase's own writes produced (they carry the customer id too), so the count is
+	// only comparable with another customer seeded and erased the same way.
+	wantGot := confirmations(t, db, testKeys(t).CustomerRef(before))
+	require.Len(t, wantGot, 1)
+	wantRows := wantGot[0].Counts["audit.logged_actions"]
+	require.Positive(t, wantRows)
+	assert.Equal(t, 0, count(t, db, `SELECT count(*) FROM pg_indexes WHERE schemaname = 'audit' AND indexname LIKE 'audit_redact_%'`))
+
+	m, err := migrate.New("file://migrations", url)
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = m.Close() })
+	require.NoError(t, m.Up())
+	assert.Equal(t, 3, count(t, db, `SELECT count(*) FROM pg_indexes WHERE schemaname = 'audit' AND tablename = 'logged_actions' AND indexname LIKE 'audit_redact_%'`))
+	assert.Zero(t, count(t, db, `SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname LIKE 'audit_redact_%' AND NOT i.indisvalid`))
+
+	seeded(t, db, after)
+	require.NoError(t, newEraser(t, db).EraseCustomer(context.Background(), after))
+	ref := testKeys(t).CustomerRef(after)
+	got := confirmations(t, db, ref)
+	require.Len(t, got, 1)
+	assert.EqualValues(t, wantRows, got[0].Counts["audit.logged_actions"], "the indexed function redacts as many rows as the scanning one did")
+	assert.Zero(t, count(t, db, `SELECT count(*) FROM audit.logged_actions WHERE original_data::text LIKE $1 OR new_data::text LIKE $1 OR user_name = $2`, "%"+after+"%", after))
+
+	// Rolling back the function migration alone: the previous function works with the indexes in place.
+	require.NoError(t, m.Steps(-1))
+	last := uuid.NewString()
+	seeded(t, db, last)
+	require.NoError(t, newEraser(t, db).EraseCustomer(context.Background(), last))
+	assert.Zero(t, count(t, db, `SELECT count(*) FROM audit.logged_actions WHERE original_data::text LIKE $1 OR new_data::text LIKE $1 OR user_name = $2`, "%"+last+"%", last))
+}
+
+func TestMigrations000009To000015_DownThenUpRoundTrip(t *testing.T) {
 	db, url := startPG(t)
 	m, err := migrate.New("file://migrations", url)
 	require.NoError(t, err)
 	t.Cleanup(func() { _, _ = m.Close() })
-	require.NoError(t, m.Steps(-3), "000011, 000010 and 000009 down")
+	require.NoError(t, m.Steps(-7), "000015 to 000009 down")
 	assert.Zero(t, count(t, db, `SELECT count(*) FROM pg_proc WHERE proname IN ('redact_subject', 'redact_sessions')`))
 	assert.Zero(t, count(t, db, `SELECT count(*) FROM information_schema.tables WHERE table_name = 'erased_customers'`))
-	require.NoError(t, m.Steps(3), "000009 to 000011 up again")
+	assert.Zero(t, count(t, db, `SELECT count(*) FROM pg_indexes WHERE schemaname = 'audit' AND indexname LIKE 'audit_redact_%'`))
+	require.NoError(t, m.Steps(7), "000009 to 000015 up again")
+	assert.Equal(t, 3, count(t, db, `SELECT count(*) FROM pg_indexes WHERE schemaname = 'audit' AND indexname LIKE 'audit_redact_%'`))
 	assert.Equal(t, 1, count(t, db, `SELECT count(*) FROM pg_proc WHERE proname = 'redact_sessions'`))
 	assert.Equal(t, 1, count(t, db, `SELECT count(*) FROM information_schema.tables WHERE table_name = 'erased_customers'`))
 }
