@@ -559,6 +559,50 @@ func (s *Service) BillIssued(ctx context.Context, e domain.BillEvent) error {
 	return s.deliver(ctx, domain.NewBillMessage(e, s.now()))
 }
 
+// AppointmentBooked tells the customer their visit is booked: one message per appointment (unique
+// per appointment and type), sent like the order messages. The customer is the event's, else that
+// of the event's order from the order's earlier messages; a visit with neither (booked by hand) is
+// logged and dropped, nobody to notify and a redelivery would not help.
+func (s *Service) AppointmentBooked(ctx context.Context, e domain.AppointmentEvent) error {
+	return s.appointmentNotify(ctx, domain.TypeAppointmentBooked, e, true)
+}
+
+// AppointmentCompleted tells the customer their visit is done. evt.workorder.completed names no
+// customer, so it is that of the appointment's booking notification, else of the order's messages.
+func (s *Service) AppointmentCompleted(ctx context.Context, e domain.AppointmentEvent) error {
+	return s.appointmentNotify(ctx, domain.TypeAppointmentCompleted, e, false)
+}
+
+func (s *Service) appointmentNotify(ctx context.Context, typ string, e domain.AppointmentEvent, needSlot bool) error {
+	if e.AppointmentID == "" {
+		slog.InfoContext(ctx, "workforce event without an appointment id: nothing sent", "type", typ)
+		return nil
+	}
+	if err := e.Validate(needSlot); err != nil {
+		return err
+	}
+	e.CustomerID = domain.CanonicalCustomerID(e.CustomerID)
+	if e.CustomerID == "" {
+		customer, err := s.repo.AppointmentCustomer(ctx, e.AppointmentID)
+		if err != nil {
+			return err
+		}
+		e.CustomerID = customer
+	}
+	if e.CustomerID == "" && e.ValidOrderRef() {
+		customer, err := s.repo.OrderCustomer(ctx, e.OrderID)
+		if err != nil {
+			return err
+		}
+		e.CustomerID = customer
+	}
+	if e.CustomerID == "" {
+		slog.WarnContext(ctx, "appointment event without a customer: nothing sent", "type", typ, "appointmentId", e.AppointmentID)
+		return nil
+	}
+	return s.deliver(ctx, domain.NewAppointmentMessage(typ, e.CustomerID, e, s.now()))
+}
+
 // deliver stores the message (once), claims it, sends it through the channel and marks it sent;
 // see notify. It is a send-state machine in three steps, so that a crash can never send twice:
 //

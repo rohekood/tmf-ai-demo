@@ -54,6 +54,9 @@ func fromMessage(m domain.Message) messageDTO {
 	if m.BillID != "" {
 		dto.Characteristic = append(dto.Characteristic, characteristic{Name: "billId", Value: m.BillID})
 	}
+	if m.AppointmentID != "" {
+		dto.Characteristic = append(dto.Characteristic, characteristic{Name: "appointmentId", Value: m.AppointmentID})
+	}
 	if m.SendTime != nil {
 		s := m.SendTime.Format(rfc3339)
 		dto.SendTime = &s

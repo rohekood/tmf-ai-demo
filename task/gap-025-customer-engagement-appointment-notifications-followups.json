@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from gap-025-customer-engagement-appointment-notifications review",
+  "description": "Non-blocking findings from the review of PR #1234 (https://github.com/rohekood/tmf-ai-demo/pull/1234), parent task gap-025-customer-engagement-appointment-notifications.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/customer-engagement, scripts/rabbitmq/definitions.json",
+  "depends_on": [
+    "gap-025-customer-engagement-appointment-notifications"
+  ],
+  "checklist": [
+    {
+      "step": "Add a use case test that an appointment event whose productOrderId is not a UUID never calls repo.OrderCustomer (mutating appointmentNotify to drop the ValidOrderRef guard currently passes all tests; against Postgres the uuid cast would error and retry forever): make fakeRepo record OrderCustomer calls and assert none",
+      "done": false
+    }
+  ]
+}

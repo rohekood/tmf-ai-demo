@@ -65,7 +65,11 @@ func TestDefinitionsDeclareTheEventsExchangeAndTheCompletionQueue(t *testing.T) 
 			bound[b.Destination+" : "+b.Key] = true
 		}
 	}
-	assert.Equal(t, map[string]bool{"q.workforce.completed : evt.workorder.completed": true}, bound,
+	assert.Equal(t, map[string]bool{
+		"q.workforce.completed : evt.workorder.completed":              true,
+		"q.customer.engagement.appointments : evt.workorder.completed": true,
+		"q.customer.engagement.appointments : evt.appointment.booked":  true,
+	}, bound,
 		"a consumer is bound together with its queue: add it to this test")
 
 	queues := map[string]queue{}

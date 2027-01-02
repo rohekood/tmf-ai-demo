@@ -45,6 +45,16 @@ const (
 	// by its consumer, so the bill event has a queue of its own.
 	billingExchange = "ex.domain.billing"
 	billQueue       = "q.customer.engagement.bills"
+	// workforceExchange is the exchange Appointment publishes evt.appointment.booked and
+	// evt.workorder.completed to. The appointment queue is consumed only when appointmentQueueEnv
+	// names it (unset: off), so an image rolled out before the queue is provisioned (the broker
+	// is declared passively) does not fail on it. The provisioned name is
+	// defaultAppointmentQueue (scripts/rabbitmq/definitions.json).
+	workforceExchange       = "ex.domain.workforce"
+	defaultAppointmentQueue = "q.customer.engagement.appointments"
+	appointmentQueueEnv     = "ENGAGEMENT_APPOINTMENT_QUEUE"
+	evtAppointmentBooked    = "evt.appointment.booked"
+	evtWorkOrderCompleted   = "evt.workorder.completed"
 )
 
 // Seams for tests: the process exit, the migration run, the broker dial and consumer constructor,
@@ -253,6 +263,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), chanSettings.build(logger, customers),
 		customers, usecase.WithRules(rules), usecase.WithChannelType(chanSettings.messageType))
 	events := handler.NewEvents(uc)
+	appointmentQueue := getEnv(appointmentQueueEnv)
 
 	// The consumer runs on the broker connection and dies with it: the supervisor builds it on the
 	// first connection and rebuilds it on every reconnect.
@@ -286,7 +297,29 @@ func run(ctx context.Context, getEnv func(string) string) error {
 			_ = c.Close()
 			return nil, fmt.Errorf("failed to subscribe %s to %s: %w", billQueue, rabbitmq.EvtBillIssued, err)
 		}
-		return func() { _ = bills.Close(); _ = c.Close() }, nil
+		closeAll := func() { _ = bills.Close(); _ = c.Close() }
+		if appointmentQueue == "" {
+			return closeAll, nil
+		}
+		appts, err := newConsumerFunc(conn, workforceExchange, appointmentQueue, rabbitmq.WithMessageTimeout(usecase.ConsumerMessageTimeout))
+		if err != nil {
+			closeAll()
+			return nil, fmt.Errorf("failed to create consumer %s: %w", appointmentQueue, err)
+		}
+		for _, sub := range []struct {
+			key string
+			h   rabbitmq.ConsumerHandler
+		}{
+			{evtAppointmentBooked, events.HandleAppointmentBooked},
+			{evtWorkOrderCompleted, events.HandleWorkOrderCompleted},
+		} {
+			if err := appts.Subscribe(sub.key, sub.h); err != nil {
+				_ = appts.Close()
+				closeAll()
+				return nil, fmt.Errorf("failed to subscribe %s to %s: %w", appointmentQueue, sub.key, err)
+			}
+		}
+		return func() { _ = appts.Close(); closeAll() }, nil
 	}
 	conn, err := dialRabbit(rabbitURL)
 	if err != nil {

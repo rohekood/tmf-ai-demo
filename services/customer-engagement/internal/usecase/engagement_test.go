@@ -22,17 +22,18 @@ import (
 // fakeRepo is an in-memory repository with the idempotency of the real one: one message per
 // (order, type), one accrual per order.
 type fakeRepo struct {
-	messages  []domain.Message
-	accruals  []domain.Accrual
-	balances  map[string]int64
-	createErr error
-	markErr   error
-	accrueErr error
-	getErr    error
-	listErr   error
-	marked    []string
-	failErr   error
-	lookupErr error
+	messages             []domain.Message
+	accruals             []domain.Accrual
+	balances             map[string]int64
+	createErr            error
+	markErr              error
+	accrueErr            error
+	getErr               error
+	listErr              error
+	marked               []string
+	failErr              error
+	lookupErr            error
+	appointmentLookupErr error
 
 	// The ledger side is scripted: what Reverse / Redeem / DueLots / Expire answer, and the calls.
 	reversal    domain.Reversal
@@ -147,7 +148,7 @@ func (f *fakeRepo) CreateMessage(_ context.Context, m domain.Message) (domain.Me
 		return domain.Message{}, false, f.createErr
 	}
 	for _, e := range f.messages {
-		if e.OrderID == m.OrderID && e.BillID == m.BillID && e.Type == m.Type {
+		if e.OrderID == m.OrderID && e.BillID == m.BillID && e.AppointmentID == m.AppointmentID && e.Type == m.Type {
 			return e, false, nil
 		}
 	}
@@ -249,6 +250,18 @@ func (f *fakeRepo) OrderCustomer(_ context.Context, orderID string) (string, err
 	}
 	for _, m := range f.messages {
 		if m.OrderID == orderID {
+			return m.CustomerID, nil
+		}
+	}
+	return "", nil
+}
+
+func (f *fakeRepo) AppointmentCustomer(_ context.Context, appointmentID string) (string, error) {
+	if f.appointmentLookupErr != nil {
+		return "", f.appointmentLookupErr
+	}
+	for _, m := range f.messages {
+		if m.AppointmentID == appointmentID {
 			return m.CustomerID, nil
 		}
 	}

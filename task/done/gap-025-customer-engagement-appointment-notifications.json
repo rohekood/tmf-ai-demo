@@ -1,0 +1,100 @@
+{
+  "title": "Customer Engagement: appointment booking and completion notifications",
+  "description": "Split from gap-025-customer-engagement-followups. Notify the customer when an appointment is booked and when it is completed (events on ex.domain.workforce; check docs/interfaces for the exact evt.appointment.* / evt.workforce.* names and whether they carry the customer id, else resolve it as the held/cancelled handlers do from the order's earlier message). One message per (appointment, type): the messages table is keyed (order_id, type), so decide whether to widen the key or key the new types by the order the appointment belongs to. Additive bindings of q.customer.engagement only.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/customer-engagement, scripts/rabbitmq/definitions.json",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "gap-025-customer-engagement-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Decide the key of an appointment notification and record it",
+      "done": true
+    },
+    {
+      "step": "Handlers, use cases, bindings and message texts for booked and completed, idempotent per appointment",
+      "done": true
+    },
+    {
+      "step": "Failing tests first, 100% coverage of touched files; compose smoke of the new triggers; service docs and docs/ANALYSIS.md row updated; harness:run-checks passes",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:39:00Z",
+      "recorded_by": "task-worker",
+      "decision": "An appointment notification is keyed by the appointment: migration 000010 adds communication_messages.appointment_id with UNIQUE (appointment_id, type) and widens the one-subject CHECK to num_nonnulls(order_id, bill_id, appointment_id) = 1; an appointment message has no order_id.",
+      "rationale": "TMF646 makes the Appointment its own resource with its own id and TMF681 only needs a message correlated to something the customer can name (the appointment id is the reference in the text). Rejected: keying by the order (an order has several appointments over its life, a cancelled visit is rebooked, and (order_id, appointmentBooked) would swallow the second booking) and a composite (order_id, appointment_id) key (adds nothing, the event does not always carry the order). Follows the bill_id precedent of migration 000006. Up is expand-only for an older image; down carries a LOSSY marker and both start with SET LOCAL lock_timeout."
+    },
+    {
+      "timestamp": "2027-01-01T21:39:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Triggers are evt.appointment.booked (booked) and evt.workorder.completed (completed); there is no appointment-completed event because services/appointment completes the appointment when its work order completes and publishes only evt.workorder.completed. Reschedule, reassign and cancel notices are out of scope.",
+      "rationale": "TMF646 appointment status follows the work done; the platform's own completion signal is the work-order event (docs: services/appointment/docs/ARCHITECTURE.md s.4, wfm.md). The task names only booked and completed."
+    },
+    {
+      "timestamp": "2027-01-01T21:39:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Customer resolution: booked uses appointment.customerId, else the customer of the event's productOrderId from the order's earlier messages; completed (no customer in the event) uses the booking message of the same appointment, else the order's messages. With none found the event is logged at Warn and dropped; a workOrder with no appointmentId is acknowledged and logged; a productOrderId that is no UUID is not looked up.",
+      "rationale": "TMF681 needs a receiver; this mirrors the held/cancelled handlers' resolution from earlier messages. Rejected: dead-lettering customer-less events (a visit booked by hand has no customer by design, retrying cannot fix it) and calling Appointment over REST (new coupling and credentials)."
+    },
+    {
+      "timestamp": "2027-01-01T21:39:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The appointment consumer is gated off by default: a third consumer on q.customer.engagement.appointments (bound to ex.domain.workforce) starts only when ENGAGEMENT_APPOINTMENT_QUEUE names the queue. docker-compose.yml sets it; the Helm chart is not changed.",
+      "rationale": "Apps run with RABBITMQ_PASSIVE_DECLARE=true and Flux rolls images out automatically, so an ungated consumer would fail on a queue tmf-gitops does not have yet. Rejected: a default-on consumer and a chart values change (a chart change would need the chart and umbrella bump; gitops can set the variable through env.extra). Queue, dlx, dlq and two bindings were added to scripts/rabbitmq/definitions.json as one additive block so it merges cleanly with PR #1110; the two-line docker-compose.yml env addition is the only edit there."
+    },
+    {
+      "timestamp": "2027-01-01T21:39:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Message texts carry the appointment id and, for a booking, the slot in UTC; no technician, place or contact.",
+      "rationale": "docs/interfaces/external/wfm.md keeps technician names out of customer messages; the mock channel texts are placeholders like the order and bill ones."
+    },
+    {
+      "timestamp": "2027-01-01T21:39:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Tests that need containers (repository, cmd/server) could not be run on this host: podman failed to start postgres with 'crun: create keyring ... Disk quota exceeded' (container 96bbc48f58bc, already terminated). They were written and vetted; CI's Go (customer-engagement) job is the record for them and for the 100% gate. Unit packages usecase, handler and domain were run here at 100.0% of statements.",
+      "rationale": "Host limit, not a code choice; the two-try allowance and the instruction to let CI record make a retry pointless. The compose smoke was not run for the same reason, so checklist item 3 is left unticked."
+    },
+    {
+      "timestamp": "2027-01-01T23:31:32Z",
+      "recorded_by": "task-worker",
+      "decision": "CI rework: rebased onto origin/main and updated two strict topology tests. services/appointment TestDefinitionsDeclareTheEventsExchangeAndTheCompletionQueue and services/order-management TestRun_ConsumedQueuesMatchDefinitions asserted that ex.domain.workforce / evt.workorder.completed feeds only their own queue. This PR's definitions.json adds q.customer.engagement.appointments bound to evt.workorder.completed (and evt.appointment.booked), so both now expect that binding.",
+      "rationale": "Real cause, not a flake: the new additive binding is intended (Customer Engagement sends the visit notification). Rejected loosening the assertions to Contains: the exact-set assertions exist to force every new consumer to be recorded. Both cmd/server packages pass locally with -race -p 1 (appointment 112s, order-management 145s)."
+    },
+    {
+      "timestamp": "2027-01-02T11:07:42Z",
+      "recorded_by": "orchestrator (rebase)",
+      "decision": "Rebased onto origin/main cd49614c1 and renumbered the migration 000010_appointment_messages to 000012_appointment_messages (up and down): main now has customer-engagement 000010_message_claimed_at and 000011_pin_lookup_text_signature. This supersedes the migration number in the earlier decision about the appointment_id key (append-only, left as is). References updated: services/customer-engagement/docs/ARCHITECTURE.md (two 'Migration 000010' mentions), TestMigrations_DownAndUpAgain (the appointment step now reverts first, before main's (text)-signature lookup and claim steps) and TestMessageTable_HoldsExactlyOneSubject... (after the appointment step it steps down 6, not 4, naming main's two new migrations). Conflicts resolved keeping main's e-mail channel and claim work plus this PR's appointment notifications: docs/ANALYSIS.md (both edits of the Communication Management row kept), services/customer-engagement/docs/ARCHITECTURE.md (message fields: main's email channel, inProgress claim and claimed_at plus the appointment types and appointmentId), repository/models.go (both ClaimedAt and AppointmentID, in the row and its mapping), engagement_repo_test.go, and docs/interfaces/external/notification-channel.md (main's text kept, appointment types added, every code line reference re-pointed at the rebased code).",
+      "rationale": "Keep main's changes plus the PR's intent, with migrations numbered above main's latest and no gap. Open PR #1110 (customer-engagement GDPR erasure) also adds 000010/000011 and must renumber above 000012. Coverage gate (services/customer-engagement 100%), golangci-lint (customer-engagement, appointment, order-management: 0 issues) and the appointment and order-management topology tests re-run on the rebased branch."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-customer-engagement-appointment-notifications",
+    "pr_number": 1234,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1234",
+    "pushed_at": "2027-01-01T21:40:54Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T23:48:02Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1234",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: mutation removing the ValidOrderRef guard before OrderCustomer survives the unit tests (tracked in follow-ups).",
+        "file": "services/customer-engagement/internal/usecase/engagement.go",
+        "line": 594
+      }
+    ],
+    "notes": "Ran locally: full customer-engagement tests with -race -p 1 (cmd/server real-broker e2e and repository migration tests included) pass; coverage gate 100%; golangci-lint 0 issues; go vet, gofmt, check-modules-standalone, check-rabbitmq-gitops-sync pass. Compose smoke (customer-engagement with postgres, rabbitmq from definitions.json): consumer starts on the provisioned queue, booked plus completed redelivered twice gave exactly one message each, customerless event logged at Warn and dropped, bad id dead-lettered to the dlq. Item 3 ticked: proven by this run. Decisions match TMF646/TMF681 intent; event field names verified against services/appointment publisher. Re-review after rework round 1 (head b3c0d0dc, rebased): the two exact-set topology tests (appointment TestDefinitionsDeclareTheEventsExchangeAndTheCompletionQueue, order-management TestRun_ConsumedQueuesMatchDefinitions) now record the q.customer.engagement.appointments bindings and keep exact sets. Other definitions.json and ex.domain.workforce assertions checked: customer-engagement topology_test, pkg/rabbitmq (incl. definitions guard), pkg/erasure, topologytest, check-rabbitmq-gitops-sync tests and check against tmf-gitops all pass. Re-ran with -race -p 1: order-management cmd/server, pkg/rabbitmq and pkg/erasure pass; coverage gate 100% for customer-engagement, appointment and order-management; golangci-lint 0 issues, go vet, gofmt, check-modules-standalone clean. Checklist unchanged as worded, decisions append-only (6 kept, 1 added), raise-gitops-customer-engagement-appointment-topology task exists. CI: Analyze (go/actions) passed, remaining jobs still pending at review time; local full run is the record."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T23:57:32Z",
+    "verdict": "merge",
+    "notes": "Re-ran with -race -p 1 -count=1: appointment TestDefinitionsDeclareTheEventsExchangeAndTheCompletionQueue, order-management TestRun_ConsumedQueuesMatchDefinitions, customer-engagement cmd/server topology tests, pkg/rabbitmq (incl. definitions guard) all pass; coverage gate services/customer-engagement 100.0%; golangci-lint 0 issues on customer-engagement, appointment, order-management; board validator clean. Mutation: removed the q.customer.engagement.appointments bindings from definitions.json: all three topology tests failed, then reverted. Skimmed diff; checklist wording unchanged, decisions append-only, raise-gitops-customer-engagement-appointment-topology task exists."
+  }
+}
