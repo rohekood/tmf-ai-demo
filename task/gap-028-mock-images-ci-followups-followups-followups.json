@@ -17,7 +17,6 @@
       "done": false
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T08:45:00Z",
@@ -37,5 +36,12 @@
     "pr_number": 1378,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1378",
     "pushed_at": "2027-01-02T08:46:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T08:58:09Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1378",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "PR accepted: matrix check names verified from the PR's own run (mock-gis-pr / build-and-push, mock-billing-pr / build-and-push passed), no required status checks in the Main ruleset, actionlint v1.7.12 clean, triggers/permissions/inputs/secrets/image names unchanged. Task stays inprogress because checklist item 2 (actionlint in toolchain) is still open. Non-blocking: skipped non-PR matrix job shows as 'matrix.mock.name' (tracked in -followups)."
   }
 }

@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from gap-028-mock-images-ci-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-028-mock-images-ci-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1378).",
+  "status": "open",
+  "milestone": "M2",
+  "area": ".github/workflows",
+  "depends_on": [
+    "gap-028-mock-images-ci-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "In .github/workflows/mock-providers-ci.yml a skipped matrix caller job (the non-PR 'mock' job on pull_request) shows in the checks list with the unexpanded name 'matrix.mock.name'. Cosmetic and not a required check, but consider a name that also reads well when skipped (e.g. a static name plus matrix suffix) if a required check is ever added for these.",
+      "done": false
+    }
+  ]
+}
