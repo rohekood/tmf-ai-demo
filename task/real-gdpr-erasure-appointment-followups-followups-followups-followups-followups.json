@@ -1,7 +1,8 @@
 {
   "title": "Follow-ups from real-gdpr-erasure-appointment-followups-followups-followups-followups review",
   "description": "Non-blocking findings of the review of PR #1354 (https://github.com/rohekood/tmf-ai-demo/pull/1354), task real-gdpr-erasure-appointment-followups-followups-followups-followups.",
-  "status": "open",
+  "status": "inprogress",
+  "stage": "in_review",
   "milestone": "M5",
   "area": "services/appointment",
   "depends_on": [
@@ -10,7 +11,7 @@
   "checklist": [
     {
       "step": "docs/ERASURE_RUNBOOK.md section 3 hardcodes 'more than 4 live visits' (1 attempt + rabbitmq.DefaultMaxRetries); word it as 'more than 1 + DefaultMaxRetries' or guard it so a changed retry count does not leave the runbook stale",
-      "done": false
+      "done": true
     }
   ]
 }
