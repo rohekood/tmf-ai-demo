@@ -465,6 +465,7 @@ func TestMigrations000005And000007RoundTrip(t *testing.T) {
 	db := openGorm(t, url)
 	has := func(q string) bool { return count(t, db, q) == 1 }
 
+	require.NoError(t, m.Steps(-4)) // 000013 (the indexed lookup function) and 000010 to 000012 (its indexes): see audit_index_migrations_test.go
 	require.NoError(t, m.Steps(-1)) // 000009: the pinned trigger function, back to the unpinned one
 	assert.EqualValues(t, 0, count(t, db, `SELECT count(*) FROM pg_proc WHERE proname = 'canonicalise_customer_id' AND proconfig IS NOT NULL`))
 	require.NoError(t, m.Steps(-1)) // 000008: the stricter canonical function, back to the previous one
