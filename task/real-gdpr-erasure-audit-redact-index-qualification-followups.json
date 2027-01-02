@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-gdpr-erasure-audit-redact-index-qualification review",
   "description": "Non-blocking findings from the review of task real-gdpr-erasure-audit-redact-index-qualification (PR #1174).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/qualification",
   "depends_on": [
@@ -10,7 +10,8 @@
   "checklist": [
     {
       "step": "Strengthen TestMigrations000012To000015_IndexesOnExistingAuditRowsKeepTheEraseTheSame so narrowing the indexed function's WHERE to drop only the new_data predicate, or only the user_name predicate, also fails it: seed rows reachable only through that predicate (an audit row naming the customer only in new_data with a different user_name; one with the customer only as user_name). Today both mutations of 000015 pass because every seeded row is reached by more than one predicate.",
-      "done": false
+      "done": true
     }
-  ]
+  ],
+  "stage": "implementing"
 }
