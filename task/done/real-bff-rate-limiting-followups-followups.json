@@ -42,5 +42,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Race tests for the whole bff module pass (host override), coverage gate 100%, golangci-lint clean, gofmt clean. Mutation (Warn->Info) killed by TestLogTrustedProxies. Log line prints only CIDR ranges from config: no secrets or personal data. Log line satisfies the item's 'startup log line or doc check' wording; a hard failure was not required. Chart deployment.yaml and BFF_RUNBOOK.md already document RATE_LIMIT_TRUSTED_PROXIES. No visible surface, so no smoke run."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T07:50:43Z",
+    "verdict": "merge",
+    "notes": "Rebased onto origin/main (was 17 behind). Skimmed full diff; log line prints only CIDR ranges from config (no secrets/PII). Mutation Warn->Info killed by TestLogTrustedProxies (reverted). Re-ran go test -race -p 1 -count=1 for ./internal/ratelimit and ./cmd/server: pass. golangci-lint 0 issues. Board validator run."
   }
 }
