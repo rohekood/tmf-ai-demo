@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from pkg-rabbitmq-orphan-ack-test-flake-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #1159 (https://github.com/rohekood/tmf-ai-demo/pull/1159), parent task pkg-rabbitmq-orphan-ack-test-flake-followups-followups-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "TestConsumer_CloseFromItsOwnHandlerWaitsTheWholeGraceThenReturns (pkg/rabbitmq/consumer_shutdown_integration_test.go) still asserts a wall-clock upper bound (grace+3s, only 1.7s below the 5s waitFor select timeout). Drop the Less assertion (the waitFor select already proves no deadlock) or derive it from waitFor so the test has no timing-sensitive bound left",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T05:13:40Z",
+      "recorded_by": "task-worker",
+      "decision": "Dropped the grace+3s upper-bound assertion; kept the GreaterOrEqual(grace) lower bound and the waitFor select as the only deadlock guard.",
+      "rationale": "The waitFor select already fails the test if Close never returns, so the extra Less bound added only wall-clock flakiness. Rejected deriving the bound from waitFor: it would duplicate the select."
     }
   ]
 }
