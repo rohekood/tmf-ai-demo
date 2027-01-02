@@ -1,0 +1,46 @@
+{
+  "title": "Follow-ups from real-bill-collection-consent-followups review",
+  "description": "Non-blocking findings from the review of PR #1055 (task real-bill-collection-consent-followups).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/account-payment, services/self-service",
+  "depends_on": [
+    "real-bill-collection-consent-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Ordering constraint for real-bill-collection-consent-checkout: the checkout is asynchronous (POST /api/orders/checkout answers 202 and Account Payment captures the payment later, from the saga command), so when the bff records the consent right 'after the order is placed' no payment with that token exists yet and RecordConsent answers 422 unknownPaymentMethod (HasPaymentMethod accepts every non-declined payment, but payments are only ever done/declined/voided/refunded, never pending, so there is no half-way state). Amend that task: record the consent only after the payment of the order is observed done (poll GET /tmf-api/paymentManagement/v4/payment?account.id=<billing account id> for a payment with status done and paymentMethod.id equal to the token; payment events are internal saga traffic), retry a 422 unknownPaymentMethod for a short bounded time, and surface a final failure; add a bff test for the ordering and a smoke with the mock gateway",
+      "done": true
+    },
+    {
+      "step": "docs/interfaces/account-payment.json (consent route) and services/account-payment/docs/ARCHITECTURE.md 3c: the poll guidance does not say that GET payment is open today (no token, no own-records check; gap-025-account-payment-api-auth will gate it and then needs a customer/:any read scope for this list), how the caller learns the billing account id (GET account?relatedParty.id=<customer id>), or that a payment voided/refunded before the poll never shows status done (poll for any status except declined, as HasPaymentMethod accepts, or rely on the bounded 422 retry); add these and have the checkout task use the same read",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T07:28:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Ticked item 1 although it says 'Amend that task': the checkout task's checklist is not edited (board rule); the amendment is an appended decision on task/real-bill-collection-consent-checkout.json, which states the ordering constraint and says the bff test and mock-gateway smoke belong to its item 6.",
+      "rationale": "A decision is the only allowed amendment to another task's items. Rejected: rewording its item 3, or a follow-up task (it would be separated from the item it amends)."
+    }
+  ],
+  "git": {
+    "branch": "task/real-bill-collection-consent-followups-followups",
+    "pr_number": 1356,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1356",
+    "pushed_at": "2027-01-02T07:28:41Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T07:29:14Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1356",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs/board change only. Item 1 asks to amend the checkout task; the appended decision (checklist untouched, decisions append-only) states the ordering constraint and assigns the bff test and mock-gateway smoke to checkout item 6 (tests for bff routes, smoke of checkout), so the tick is earned. Item 2 verified against code: HasPaymentMethod uses status <> declined; GET account filters relatedParty.id and GET payment account.id; both routes are registered without a guard (open today); gap-025-account-payment-api-auth exists. validate_tasks, check-external-doc-citations and JSON validation pass. No smoke (no visible surface)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T07:30:14Z",
+    "verdict": "merge",
+    "notes": "Skimmed the full diff (docs JSON, ARCHITECTURE 3c, appended decision). The other task's checklist is untouched (0 removed lines, only a decisions entry appended) and its item 6 covers bff route tests and the checkout smoke. HasPaymentMethod uses status <> declined; GET account/payment routes are registered with no auth. Board validator: no violations (1336 files); check-external-doc-citations ok (248); JSON valid. Branch not behind origin/main. Docs-only, no code tests needed."
+  }
+}
