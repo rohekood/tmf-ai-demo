@@ -21,5 +21,11 @@
       "decision": "Guard lives in TestMain (new ryuk_guard_test.go plus a call in main_test.go): the package exits 1 with a clear message when TESTCONTAINERS_RYUK_DISABLED parses as true or is not a boolean.",
       "rationale": "A TestMain failure covers every test in the package at once and cannot be skipped; per-test t.Fatal would leave the container setup running first. A CI-only check was rejected because the leak happens on developer hosts too. The devcontainer sets it to false and .github has no mention, so neither breaks; /etc/environment on this host sets true, so runs there must override it."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/billing-dlq-test-isolation-flake-followups-followups-followups-followups-followups-followups",
+    "pr_number": 1382,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1382",
+    "pushed_at": "2027-01-02T09:44:34Z"
+  }
 }
