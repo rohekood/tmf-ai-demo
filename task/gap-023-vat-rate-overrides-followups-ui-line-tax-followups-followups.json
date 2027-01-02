@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-023-vat-rate-overrides-followups-ui-line-tax-followups review",
   "description": "Non-blocking findings from the review of gap-023-vat-rate-overrides-followups-ui-line-tax-followups (PR #1344, https://github.com/rohekood/tmf-ai-demo/pull/1344).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/self-service",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "Smoke flake: the checkout-malformed scenario once failed with 'test card group does not hold the three test cards' during a full yarn smoke run under heavy host load, and passes alone and in a later full run; find the race (the radio group is probably counted before the card list has rendered) and wait for the three radios before counting, so the run is stable",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T07:56:44Z",
+      "recorded_by": "task-worker",
+      "decision": "In the smoke's checkCheckout, wait for the Test card group (30s) and for its third radio (30s), then poll the radio count until it is exactly three (5s) before asserting, instead of a single immediate count after a 10s wait.",
+      "rationale": "The card list renders after the payment config loads, which is slow on a loaded host; a one-shot count can read a render in progress. Rejected: a fixed sleep (slow and still racy) and relaxing the assertion to at-least-three (would hide extra radios)."
     }
   ]
 }
