@@ -12,5 +12,11 @@
       "done": true
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/check-helm-charts-null-autoscaling-targets-followups-followups-followups-followups",
+    "pr_number": 1327,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1327",
+    "pushed_at": "2027-01-02T05:28:27Z"
+  }
 }
