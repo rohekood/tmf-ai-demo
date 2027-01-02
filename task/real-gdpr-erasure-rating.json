@@ -120,7 +120,11 @@
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1091",
     "verdict": "needs_work",
     "comments": [
-      "pr-decision: services/rating/internal/core/domain/domain.go:35 (ErrCustomerErased) is not gofmt-aligned with ErrAccountUnavailable in the same var block after the rebase; `gofmt -l services/rating` lists it, so the blocking go-format check fails. Run gofmt on the file."
+      {
+        "summary": "pr-decision: services/rating/internal/core/domain/domain.go:35 (ErrCustomerErased) is not gofmt-aligned with ErrAccountUnavailable in the same var block after the rebase; `gofmt -l services/rating` lists it, so the blocking go-format check fails. Run gofmt on the file.",
+        "file": "services/rating/internal/core/domain/domain.go",
+        "line": 35
+      }
     ],
     "notes": "Re-review after rebase (head f6a8b4de). Decisions append-only vs pre-rebase ca684d23 (11 -> 12, first 11 identical, new one records umbrella 0.60.0); checklist identical; only stage changed. Go, migration, docs and script diff vs main identical to pre-rebase diff (per-file added/removed lines compared); only tmf-platform Chart.yaml (0.57.0 -> 0.60.0) and Chart.lock (rating 0.3.0, regenerated digest) differ, as intended; rating chart 0.3.0. scripts/check-helm-charts.sh OK. COVERAGE_MODULES=services/rating scripts/coverage-gate.sh go: 100.0% with tests passing locally. mergeStateStatus UNSTABLE (not DIRTY): CI jobs were still pending at review time, so confirm CI green before merge. Board validator clean. Follow-ups file unchanged (no new findings). OVERRIDE by pr-decision 2027-01-02: accept withdrawn because the rebased tree fails the go-format check (domain.go:35). All other gates re-verified passing (race tests, 100% coverage, lint, helm check)."
   },
