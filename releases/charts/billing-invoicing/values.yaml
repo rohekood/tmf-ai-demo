@@ -20,8 +20,7 @@ automountServiceAccountToken: false
 # (gap-025-invoicing-periodic-run, maybe a CronJob) will be one; until then reach it by
 # port-forward, or list a peer under networkPolicy.ingress.from.
 #
-# Rating has no chart yet (gap-025-rating-chart), so env.ratingUrl has no default: set it to
-# the rating release's Service.
+# env.ratingUrl has no default: set it to the rating release's Service (the rating chart's).
 service:
   enabled: true
   type: ClusterIP
@@ -210,8 +209,8 @@ podDisruptionBudget:
 # enabled it isolates this chart's pods: ingress is denied unless `ingress.from` lists peers, and
 # egress is allowed only to DNS plus the backends this service uses (below). An empty `to` means
 # any destination on those ports: Postgres runs outside the cluster in the GitOps deployment, so pin
-# it with ipBlock (or namespace/pod selectors for an in-cluster one), and pin rating to the rating
-# release's pods, and the broker likewise (it runs outside the cluster in the GitOps deployment).
+# it with ipBlock (or namespace/pod selectors for an in-cluster one), and pin rating with
+# egress.rating.ratingPods, and the broker likewise (it runs outside the cluster in the GitOps deployment).
 # Ports must match the URLs (DB_URL, RATING_URL, ACCOUNT_PAYMENT_URL, RABBITMQ_URL). Kubelet probes come from
 # the node and are not blocked by CNIs that exempt host traffic; if yours does not, add an ingress
 # peer for the node CIDR.
@@ -236,9 +235,12 @@ networkPolicy:
     rabbitmq:
       to: []
       ports: [5672, 5671]
-    # Rating's appliedCustomerBillingRate API (the port of env.ratingUrl). Pin `to` to the rating
-    # release's pods once the chart exists (gap-025-rating-chart).
+    # Rating's appliedCustomerBillingRate API (the port of env.ratingUrl: when the URL names a port
+    # that `ports` omits, the chart refuses to render the policy). ratingPods true pins the rule to
+    # the rating chart's pods of the same release (name rating, as the umbrella deploys it); `to`
+    # entries are added to it, and with ratingPods false and `to` empty any destination is allowed.
     rating:
+      ratingPods: false
       to: []
       ports: [8080]
     # Account Payment's billingAccount and payment APIs (the port of env.accountPaymentUrl). Pin `to`

@@ -1,0 +1,26 @@
+{
+  "title": "Follow-ups from gap-025-invoicing-chart-followups review",
+  "description": "Non-blocking findings from the review of PR #1279 (https://github.com/rohekood/tmf-ai-demo/pull/1279), parent task gap-025-invoicing-chart-followups.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-invoicing-chart-followups"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/billing-invoicing/templates/networkpolicy.yaml: the env.ratingUrl port extraction (regexFind \":[0-9]+\" after stripping the scheme) mis-parses an IPv6 literal: http://[::1]:8080 yields port 1 and fails the render although 8080 is listed (the message then cites port 1). Parse the port after the closing bracket (or after the last colon of the authority, with userinfo removed) and add check-helm-charts.sh cases for http://[::1]:8080 (renders) and http://[::1]:9090 (refused, naming 9090)",
+      "done": false
+    },
+    {
+      "step": "releases/charts/billing-invoicing/templates/networkpolicy.yaml: the same regex also matches a colon in the URL path (http://rating/p:9 is refused for port 9); restrict the search to the authority (text before the first slash). Cover with a check-helm-charts.sh case",
+      "done": false
+    },
+    {
+      "step": "scripts/check-helm-charts.sh: the new ratingUrl port cross-check and the ratingPods selector are only exercised on billing-invoicing alone; add one umbrella render with rating.enabled, billing-invoicing networkPolicy.egress.rating.ratingPods=true and assert the selector's app.kubernetes.io/instance equals the release name that the rating Service selector carries",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
