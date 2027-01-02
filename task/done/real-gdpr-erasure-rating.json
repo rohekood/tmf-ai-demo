@@ -113,6 +113,12 @@
       "recorded_by": "task-worker",
       "decision": "Ran gofmt -w on services/rating/internal/core/domain/domain.go (ErrCustomerErased alignment); gofmt -l services/rating is now empty.",
       "rationale": "Pure formatting fix for the pr-decision finding; no behaviour change. Rating race tests, 100% coverage gate and golangci-lint re-run clean."
+    },
+    {
+      "timestamp": "2027-01-02T06:29:48Z",
+      "recorded_by": "orchestrator",
+      "decision": "Rebased on main (tmf-platform umbrella 0.67.1 after #1292 and later merges). Umbrella re-bumped 0.60.0 -> 0.77.0; rating stays 0.3.0 (main did not bump it; migrations 000005/000006 still the next free numbers). Chart.lock refreshed with the docs/KUBERNETES.md section 6 temp-copy recipe; scripts/check-helm-charts.sh, the default umbrella helm template render and the services/rating coverage gate (100%) pass.",
+      "rationale": "Main's umbrella moved to 0.67.1, above the PR's 0.60.0; 0.77.0 is the umbrella version the orchestrator assigned this PR (0.70.0, 0.71.0 and 0.78.0+ are reserved elsewhere)."
     }
   ],
   "git": {
