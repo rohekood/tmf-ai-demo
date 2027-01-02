@@ -57,5 +57,11 @@
       "rationale": "Source: TM Forum's TMF644 mirror https://github.com/tmforum-apis/TMF644_Privacy (swagger info.title 'Privacy', description 'TMF API Reference : TMF - 644 Privacy ... The Privacy Management API', Release 19.0 June 2019; paths /partyPrivacyProfile, /partyPrivacyProfileSpecification, /partyPrivacyAgreement). tmforum.org's own table returned 403 to a fetch; none of the 97 repositories of the tmforum-apis organisation is a policy API. Other 'TMF644-style' mentions in services/product-configurator and its chart are outside this task's area: follow-up gap-025-product-configurator-tmf644-label."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-customer-engagement-real-channel-followups",
+    "pr_number": 1373,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1373",
+    "pushed_at": "2027-01-02T08:29:58Z"
+  }
 }
