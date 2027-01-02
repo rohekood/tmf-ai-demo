@@ -25,5 +25,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Recipe in docs/KUBERNETES.md section 6 verified in a scratch copy (refreshes Chart.lock, leaves no charts/*.tgz, script passes afterwards). Stale-lock FAIL rendered correctly with a bumped subchart version. shellcheck clean, check-helm-charts.sh and check-external-doc-citations.sh pass, board validates. Script-only change, no Go tests affected; PR CI was still pending at review time."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T05:19:37Z",
+    "verdict": "merge",
+    "notes": "Diff is only the three message/comment edits in scripts/check-helm-charts.sh plus task files. shellcheck -x clean; check-helm-charts.sh passes. Bumped a subchart version in a scratch copy and the stale-lock FAIL names the temp-copy recipe (docs/KUBERNETES.md section 6) and 'commit Chart.lock only'. Follow-up task -followups.json is well-formed and covers the two non-blocking nits. Board validator: no violations. Script-only change, no Go tests affected."
   }
 }
