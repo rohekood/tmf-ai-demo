@@ -22,5 +22,11 @@
       "rationale": "Decisions are append-only and another task's checklist must not be edited, so the correction is recorded here. Rejected: editing the earlier decision (append-only) or adding an item 8 to the other task (not ours to edit, and the numbering is already right). No code or chart change, so no chart bump."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-agreement-chart-followups-followups",
+    "pr_number": 1291,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1291",
+    "pushed_at": "2027-01-02T02:03:26Z"
+  }
 }
