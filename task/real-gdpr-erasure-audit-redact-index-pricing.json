@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T05:43:01Z",
@@ -41,5 +41,11 @@
       "decision": "The existing down/up round-trip tests (erase_test.go, usage_prices_test.go) now migrate to version 11 first and re-apply Up in cleanup.",
       "rationale": "They used Steps(-n) from the head, which with six new migrations would undo the wrong ones. Migrate(11) keeps their meaning; rejected editing the step counts (the down of CONCURRENTLY index files is not what those tests are about)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-audit-redact-index-pricing",
+    "pr_number": 1332,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1332",
+    "pushed_at": "2027-01-02T05:43:17Z"
+  }
 }
