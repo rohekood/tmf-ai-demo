@@ -24,6 +24,12 @@
       "recorded_by": "task-worker",
       "decision": "Bumped the umbrella tmf-platform 0.57.0 to 0.57.2 (patch); Chart.lock is unchanged by the temp-copy refresh. Item 2 was met by appending a decision to gap-025-checkout-capacity-hold-followups, not by editing its checklist.",
       "rationale": "Only a README line and a values.yaml comment changed, so docs/KUBERNETES.md section 6 makes it a patch; 0.57.1 is claimed by open PRs #1254 and #1258. No subchart changed, so the lock stays as is. Rejected editing the other task's step 1, since worker rules forbid editing another task's checklist. The README has no mock-inventory line any more, so nothing stale remained there."
+    },
+    {
+      "timestamp": "2027-01-02T01:56:19Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-bumped tmf-platform umbrella to 0.58.3 after rebase onto main (0.58.0).",
+      "rationale": "Assigned version in the rebase batch; no subchart version changed, so Chart.lock is unchanged from main."
     }
   ],
   "git": {
