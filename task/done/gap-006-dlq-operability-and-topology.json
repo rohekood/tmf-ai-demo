@@ -63,5 +63,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Docs and board only. README replay procedure checked against pkg/rabbitmq: the log lines 'Failed to process message, dead-lettering' (error, queue, routingKey, attempts, permanent) and '[DEBUG] Message received on queue' (correlationId) match consumer.go; DeriveCreateID uses the AMQP correlationId; the queue declares x-dead-letter-exchange (no routing key), x-message-ttl and DLQ x-max-length as described; shovel republish through the default exchange keeps properties and headers. Items 1 and 4: tmf-gitops main has rabbitmq-per-queue-dlx (PR #32 merged, 11 queues) and PR #30 dropped q.bff.events; check-rabbitmq-gitops-sync.sh against tmf-gitops prints no difference. Board validators clean in both repos. Follow-ups filed in gap-006-dlq-operability-and-topology-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T00:41:53Z",
+    "verdict": "merge",
+    "notes": "Docs and board only (pkg/ Go untouched vs main). Checked README replay section against pkg/rabbitmq/consumer.go (log lines, x-dead-letter-exchange without routing key, x-message-ttl, DLQ x-max-length) and idempotency.go (DeriveCreateID uses correlationId); shovel-keeps-headers vs rabbitmqadmin-body-only claim is consistent. scripts/check-rabbitmq-gitops-sync.sh against tmf-gitops exits 0. tmf-gitops main has PR #32 (ad359f5, 11 queues with DLX) and PR #30 (q.bff.events dropped). Item 3 is exactly 'MOVED to raise-gitops-dlq-depth-alert-all-queues: <main original>', target step byte-identical to main and unticked; items 1,2,4 unchanged text; decisions append-only (main had none); follow-ups task well-formed. Board validators clean in both repos. Package tests not usable as evidence here: testcontainers tests fail in this environment, irrelevant to a docs-only change."
   }
 }
