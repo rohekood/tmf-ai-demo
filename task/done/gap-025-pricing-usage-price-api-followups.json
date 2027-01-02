@@ -104,6 +104,12 @@
       "recorded_by": "task-worker",
       "decision": "Rebased PR 1299 on origin/main (main umbrella 0.58.1) and kept the umbrella at 0.69.0 (assigned version, so no re-bump); Chart.lock was conflicted, so it was regenerated with helm dependency update rather than hand-merged. Added scripts/republish-offerings.test.sh to the Scripts job's 'Script self-tests' step in .github/workflows/ci.yml, which scripts/ci-summary.test.sh requires for every scripts/*.test.sh.",
       "rationale": "The CI Scripts job failed with 'wiring: ci.yml does not run republish-offerings.test.sh'. Wiring it into the existing self-test step matches how the other scripts/*.test.sh run; rejected exempting the script in ci-summary.test.sh, which would weaken the wiring check."
+    },
+    {
+      "timestamp": "2027-01-02T06:20:20Z",
+      "recorded_by": "orchestrator",
+      "decision": "Rebased on main (tmf-platform umbrella 0.67.1 after #1292 and later merges, up to #1317). Umbrella stays 0.69.0; pricing 0.4.0 and rating 0.4.0 stay (main did not bump them). Chart.lock refreshed with the docs/KUBERNETES.md section 6 temp-copy recipe (also picks up main's service-inventory 0.1.1); scripts/check-helm-charts.sh, the default umbrella helm template render and the coverage gate for services/product-catalog-management and services/rating (100%) pass.",
+      "rationale": "Main's umbrella moved to 0.67.1, conflicting with the PR's Chart.yaml and Chart.lock; 0.69.0 is still this PR's reserved umbrella version, so only the lock needed regenerating."
     }
   ],
   "git": {
