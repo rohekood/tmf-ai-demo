@@ -17,7 +17,7 @@
       "done": false
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T08:45:00Z",
@@ -31,5 +31,11 @@
       "decision": "Checklist item 2 (actionlint in the toolchain) left open and unticked.",
       "rationale": "It needs a devcontainer change, outside this workflow-only scope."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-028-mock-images-ci-followups-followups-followups",
+    "pr_number": 1378,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1378",
+    "pushed_at": "2027-01-02T08:46:00Z"
+  }
 }
