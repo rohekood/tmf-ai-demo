@@ -1,0 +1,16 @@
+{
+  "title": "Point raise-gitops-product-configurator-chart-items-followups at the env.configuratorUrl wiring task",
+  "description": "MOVED from gap-025-configurator-chart-followups-followups, item 3, which asks to edit another task's checklist. Verbatim: 'raise-gitops-product-configurator-chart-items still tells gitops to set CART_CONFIGURATOR_URL through shopping-cart.env.extra, which now fails the render when env.configuratorUrl is also set; point that step at raise-gitops-cart-configurator-wiring (env.configuratorUrl) so nobody follows the old wording'. The step is in task/raise-gitops-product-configurator-chart-items-followups.json (Cart wiring: set CART_CONFIGURATOR_URL on shopping-cart ... env.extra).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "task board",
+  "depends_on": [
+    "gap-025-configurator-chart-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "In task/raise-gitops-product-configurator-chart-items-followups.json, reword the 'Cart wiring: set CART_CONFIGURATOR_URL on shopping-cart (shopping-cart.env.extra ...)' step to point at raise-gitops-cart-configurator-wiring (shopping-cart.env.configuratorUrl) and say env.extra must not set it",
+      "done": false
+    }
+  ]
+}

@@ -622,6 +622,8 @@ func TestMigrations000009To000012AreTheKitsIndexedLookup(t *testing.T) {
 		return string(b)
 	}
 	cfg := auditRedactConfig()
+	// PseudonymiseActor is on, as when 000008 was rendered: the function redacts user_name = subject,
+	// so the kit also renders the user_name index (000011). Three index files, not two.
 	cfg.PseudonymiseActor = true
 	ms, err := erasure.AuditRedactIndexMigrations(cfg)
 	require.NoError(t, err)

@@ -105,7 +105,7 @@ func newUUIDString(n int) string {
 func TestMigration000009_RewritesIdsOfTheRowsOfThePreviousRelease(t *testing.T) {
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
-	require.NoError(t, repository.Steps(url, -7))
+	require.NoError(t, repository.Steps(url, stepsBackTo(t, 8)))
 	db := openDB(t, url)
 	const upper, lower = "0A1B2C3D-0000-4000-8000-ABCDEF012345", "0a1b2c3d-0000-4000-8000-abcdef012345"
 	require.NoError(t, db.Exec(`INSERT INTO technicians (id, name) VALUES ('TECH-001', 'Tech')`).Error)

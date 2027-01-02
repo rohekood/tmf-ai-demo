@@ -36,3 +36,20 @@ func TestStartContainerEnforcesDeadline(t *testing.T) {
 	assert.Equal(t, 1, calls, "the retry finds the budget exhausted")
 	assert.Less(t, time.Since(begin), 5*time.Second)
 }
+
+// The real Postgres and RabbitMQ starters must run under the ctx startContainer hands them, or the
+// budget deadline would not cover the image pull and container create. With a cancelled ctx a
+// starter that uses it fails with context.Canceled and creates no container; one that shadowed it
+// with the outer context would go on to start a container.
+func TestRealStartersUseTheGivenContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	pg, err := runPostgres(ctx, time.Minute)
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Nil(t, pg)
+
+	rmq, err := runRabbitMQ(ctx, time.Minute)
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Nil(t, rmq)
+}

@@ -66,9 +66,9 @@ func TestMigrate_ReportsAConflictingSchema(t *testing.T) {
 func TestMigrations_DownAndUpAgain(t *testing.T) {
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
-	require.NoError(t, repository.Steps(url, -12))
+	require.NoError(t, repository.Steps(url, -13))
 	var n int64
-	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM information_schema.tables WHERE table_name IN ('bills', 'bill_lines', 'terminated_items', 'credit_notes', 'order_sagas', 'payment_allocations', 'bill_collections', 'bill_dunning')`).Scan(&n).Error)
+	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM information_schema.tables WHERE table_name IN ('bills', 'bill_lines', 'terminated_items', 'credit_notes', 'order_sagas', 'payment_allocations', 'bill_collections', 'bill_dunning', 'bill_cycle_runs')`).Scan(&n).Error)
 	assert.Zero(t, n)
 	require.NoError(t, repository.Migrate(url))
 }
@@ -115,7 +115,7 @@ func TestMigration9_CheckoutAllocationAmountIsWhatTheBillTook(t *testing.T) {
 
 	require.NoError(t, repository.Migrate(url))
 	assert.Equal(t, []int64{11998, 498, 700}, amounts())
-	require.NoError(t, repository.Steps(url, -4))
+	require.NoError(t, repository.Steps(url, -5))
 	assert.Equal(t, []int64{11997, 500, 700}, amounts())
 }
 
@@ -126,7 +126,7 @@ func TestEveryTableHasTheAuditTrigger(t *testing.T) {
 	var tables []string
 	require.NoError(t, db.Raw(`SELECT table_name FROM information_schema.tables
 		WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name NOT IN ('schema_migrations', 'outbox_events')`).Scan(&tables).Error)
-	require.ElementsMatch(t, []string{"bills", "bill_lines", "terminated_items", "credit_notes", "order_sagas", "payment_allocations", "bill_collections", "bill_dunning"}, tables)
+	require.ElementsMatch(t, []string{"bills", "bill_lines", "terminated_items", "credit_notes", "order_sagas", "payment_allocations", "bill_collections", "bill_dunning", "bill_cycle_runs"}, tables)
 	for _, table := range tables {
 		var n int64
 		require.NoError(t, db.Raw(`SELECT count(*) FROM information_schema.triggers
@@ -737,7 +737,7 @@ func TestMigration6_DownRestoresTheNonNegativeSchemaAndTotalsTheRemainingLines(t
 	only.Period = "2027-02"
 	require.NoError(t, create(t, db, mixed, only))
 
-	require.NoError(t, repository.Steps(url, -7))
+	require.NoError(t, repository.Steps(url, -8))
 
 	var bills []string
 	require.NoError(t, db.Raw(`SELECT id FROM bills`).Scan(&bills).Error)
@@ -842,7 +842,7 @@ func TestMigration7_DownDropsTheCarryAndKeepsTheBills(t *testing.T) {
 	db := openDB(t, url)
 	require.NoError(t, create(t, db, bill("c1", "2026-12", "EUR", uuid.NewString())))
 
-	require.NoError(t, repository.Steps(url, -6))
+	require.NoError(t, repository.Steps(url, -7))
 
 	var n, cols int64
 	require.NoError(t, db.Raw(`SELECT count(*) FROM bills`).Scan(&n).Error)

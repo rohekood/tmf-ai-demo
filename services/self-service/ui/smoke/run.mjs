@@ -130,6 +130,7 @@ const apiRoutes = {
     '/api/me/orders/ORD-1001': orderReply('ORD-1001', cartReply('cart-1', 'Active', pricedTotals)),
     '/api/me/customer': { status: 'ready', partyId: 'p-1', customer: { id: 'cust-1' } },
     '/api/me/products': [], // the sidebar's product count
+    '/api/me/recommendations': { recommendations: [] }, // the cart's RecommendationsSection (advisory; none offered)
     '/api/parties': [party, org],
     '/api/parties/p-1': party,
     '/api/parties/p-2': org,
@@ -1054,6 +1055,7 @@ const scenarios = [
         async check(page, problems, requests, shot) {
             const text = plainSpaces((await page.locator('main').textContent()) ?? '');
             for (const want of ['Total per month', '€95.88', '€60.00', '€50.00', '€10.00', 'one-time install fee', 'charged with first bill']) if (!text.includes(want)) problems.push(`fee cart lacks ${want}`);
+            if (!/one-time install fee, incl\. 20% VAT/.test(await page.getByTestId('item-onetime').textContent())) problems.push('the fee line lacks its own VAT rate');
             if (await page.getByTestId('item-onetime').count() !== 1) problems.push('only the item with a fee shows a fee line');
             await shot('cart-onetime-fee-check');
         },

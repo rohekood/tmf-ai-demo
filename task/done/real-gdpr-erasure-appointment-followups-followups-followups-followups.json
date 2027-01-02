@@ -1,0 +1,50 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-appointment-followups-followups-followups review",
+  "description": "Non-blocking findings of the review of PR #1158 (https://github.com/rohekood/tmf-ai-demo/pull/1158), task real-gdpr-erasure-appointment-followups-followups-followups.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/appointment",
+  "depends_on": [
+    "real-gdpr-erasure-appointment-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "docs/ERASURE_RUNBOOK.md section 3 does not mention the appointment half-erase (a customer with more than 4 live visits dead-lettered on the ledger but not anonymised); the runbook paragraph lives only in services/appointment/docs/ARCHITECTURE.md. Add a pointer line in the shared runbook (out of area for PR #1158)",
+      "done": true
+    },
+    {
+      "step": "PR #1158 and PR #1077 both repoint the wfm.md citation of usecase.New in appointment main.go (190 to 195 and 191). Whichever merges second conflicts on that line: rebase and re-run scripts/check-external-doc-citations.sh (the right line is where `uc := usecase.New` sits). Consider citing by a less line-fragile anchor",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T07:23:26Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2: no change to the wfm.md citation; it already reads main.go:195 on main, where `uc := usecase.New` sits, and scripts/check-external-doc-citations.sh passes (248 citations). The citation stays line-based.",
+      "rationale": "The guard requires file:line citations and already checks the identifier `New` occurs on the cited line, so drift fails CI instead of going unnoticed. Rejected: an anchor without a line number, which the guard does not accept."
+    }
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-appointment-followups-followups-followups-followups",
+    "pr_number": 1354,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1354",
+    "pushed_at": "2027-01-02T07:23:45Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T07:24:52Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1354",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: runbook hardcodes 'more than 4 live visits' (1 + DefaultMaxRetries) which can drift; tracked in follow-up task."
+      }
+    ],
+    "notes": "Docs only. Runbook text matches ARCHITECTURE.md and pkg/rabbitmq DefaultMaxRetries=3 (limit 4, fresh budget on replay, test exists). Item 2 is a 'consider' item; decision with evidence recorded (main.go:195 is uc := usecase.New, guard passes 248 citations). check-external-doc-citations and board validator pass."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T07:25:34Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff (docs pointer, task moves, follow-up file). Checked DefaultMaxRetries=3 in pkg/rabbitmq/consumer.go (limit 4) and TestEraseCustomer_ADeadLetteredEraseIsFinishedByReplayingIt exists in erase_test.go; ARCHITECTURE.md runbook matches. Item 2 no-change tick backed by decision: main.go:195 is uc := usecase.New, check-external-doc-citations passes (248) after rebase onto origin/main. Board validator clean; follow-up file well-formed. Docs only, no tests needed."
+  }
+}
