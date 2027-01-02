@@ -22,7 +22,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "questions": [],
   "decisions": [
     {
@@ -36,6 +36,12 @@
       "recorded_by": "task-worker",
       "decision": "The function migration keeps this service's SET LOCAL lock_timeout prefix (as 000011 has); its down equals 000011's up exactly. Index files carry none.",
       "rationale": "Follows this service's existing rendering and MIGRATIONS.md s.3 (CONCURRENTLY files single-statement, no lock_timeout). Mutation proof: making the 000018 up equal its down fails both new tests; restored."
+    },
+    {
+      "timestamp": "2027-01-02T05:44:25Z",
+      "recorded_by": "pr-reviewer",
+      "decision": "The 000012 gap left for open PR #1269 is rejected: #1333 renumbers to 000012-000017. Each PR takes the next number after main; whichever merges second renumbers on rebase (#1269 would become 000018 if #1333 merges first).",
+      "rationale": "docs/architecture/MIGRATIONS.md s.1 and s.2: the database stores the last applied version and a migration below it is never applied, silently. A gap meant to be filled later is therefore a skipped migration once #1333 is deployed. This supersedes the earlier decision's numbering (append-only; earlier entry left as is)."
     }
   ],
   "git": {
@@ -43,5 +49,18 @@
     "pr_number": 1333,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1333",
     "pushed_at": "2027-01-02T05:43:31Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T05:44:25Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1333",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Version gap at 000012 is unsafe. PR #1269 (open, not merged) adds service-ordering 000012_installation_gate. If #1333 merges first and deploys, databases reach version 18; golang-migrate stores one number and Up only applies versions above it, so a later-merged 000012 is never applied and nothing reports it (docs/architecture/MIGRATIONS.md s.1 and s.2: a file numbered at or below a deployed version is skipped silently; gaps are fine only when nothing merges into them later). Renumber to the next free versions after main's 000011: index files 000012-000016, function re-render 000017 (rename both .up.sql and .down.sql, update the file names the migration tests read, keep the step counts -17 and -15 which do not change since the total stays 17 migrations). Whichever PR merges second renumbers on rebase (#1269 then takes 000018).",
+        "file": "services/service-ordering/internal/adapter/repository/migrations/000013_audit_redact_original_customer_id.up.sql",
+        "line": 1
+      }
+    ],
+    "notes": "Blocking finding only from the numbering check; CI, coverage, lint and mutation checks were not run because the renumber changes file names and the tests must be re-run after it. #1269 must renumber to the next free version on rebase if #1333 merges first (its task is not edited here)."
   }
 }
