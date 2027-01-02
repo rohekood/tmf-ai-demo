@@ -31,5 +31,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Reproduced: with the fix reverted, -race -p 1 -count=5 fails on the first run with 'relation \"erased_customers\" does not exist (SQLSTATE 42P01)' at main_test.go:1440. With the fix: -count=20 passes (ok, 42s). Coverage gate for services/shopping-cart passes at 100% (with TESTCONTAINERS_HOST_OVERRIDE set; without it the worker package's container tests fail locally, unrelated), golangci-lint 0 issues, gofmt clean. Eventually is bounded at 30s; any insert error is retried, not only a missing relation, so a real failure still fails in 30s but with the misleading message 'never migrated' and without the SQL error (follow-up filed). No other unguarded migration-dependent insert found in main_test.go (carts, outbox_events and product_prices inserts are already in Eventually; the remaining db calls are reads after the service has handled requests). Only this test and the task file changed; no other task edited. CI check runs were still pending at review time (only CodeQL analyses listed)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T05:36:10Z",
+    "verdict": "merge",
+    "notes": "Skimmed the diff (test-only Eventually around the erased_customers insert plus task files). Re-ran -race -p 1 -count=5 of TestRun_PrunesAbandonedCartsAndTheOldLedger with TESTCONTAINERS_HOST_OVERRIDE set: ok. golangci-lint 0 issues; board validator clean; follow-up task is well formed and carries the 'Eventually hides the SQL error' finding."
   }
 }
