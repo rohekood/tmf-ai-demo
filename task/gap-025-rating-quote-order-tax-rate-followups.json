@@ -41,22 +41,17 @@
     "pushed_at": "2027-01-02T08:07:57Z"
   },
   "review": {
-    "reviewed_at": "2027-01-02T08:12:47Z",
+    "reviewed_at": "2027-01-02T08:29:04Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1370",
     "verdict": "needs_work",
     "comments": [
       {
-        "summary": "Endpoint trusts customerId, orderId, quantity and unitPrice from the body: an order:rate holder can mint billable charges of any amount for any customer. Accept only orderId + taxRates and read the order from Order Management (TMF622 GET productOrder/{id}); refuse orders not completed or already rated; update tests and ARCHITECTURE.md.",
-        "file": "services/rating/internal/adapter/handler/handler.go",
-        "line": null
-      },
-      {
-        "summary": "ARCHITECTURE.md says 'The order:rate scope is granted to operators in the token issuer', which is false: reword to 'must be granted' (or grant it). A false claim added by this PR is fixed in this PR.",
+        "summary": "Runbook step in ARCHITECTURE.md section 5 (DLQ replay, step 2) still says 'copy the message body, add taxRates, post it'. The endpoint now takes only {orderId, taxRates} and answers 400 to any other member, so an operator following the runbook gets a 400. Reword to: post {orderId, taxRates} (orderId from the dead-lettered message).",
         "file": "services/rating/docs/ARCHITECTURE.md",
-        "line": null
+        "line": 147
       }
     ],
-    "notes": "Override of the earlier accept. Tests (-race -p 1), golangci-lint and the 'already has a rate' mutation (fails TestWithTaxRates_Refuses) all check out after rebasing onto origin/main, but the endpoint lets an operator invent arbitrary charges, and the doc carries a false claim; both were filed as non-blocking follow-ups but are blocking for a production path that produces billable charges. The other follow-ups (issuer grant item, TMF non-conformity note, DB integration test) stay in the -followups task; when the two blocking items are done, remove them from it."
+    "notes": "Round 1 blockers are fixed and verified: body is exactly {orderId, taxRates} (DisallowUnknownFields; handler and run() tests prove forged customerId/items/prices are 400 and never reach Order Management); customer, items and prices come only from the OM order (TMF622 productOrder relatedParty role customer + productOrderItem, matching OM's own representation); 404/409/400/502/501 mapped; config requires AUTH_TOKEN_URL, AUTH_AUDIENCE and client id with ORDER_MANAGEMENT_URL, unset gives 501; token scope order:read:any; no token in errors; OrderRated check plus ON CONFLICT with the race test; order-management untouched. Mutations caught: skipping OrderRated fails TestRateOrderWithTaxRates_Refuses, a hard-coded customer fails TestCompletedOrder_Reads.... Tests -race -p 1 pass, coverage gate 100%, golangci-lint 0 issues, gofmt/vet clean. Only blocking item is the stale runbook line. CI was still pending at review time."
   },
-  "stage": "in_review"
+  "stage": "needs_work"
 }

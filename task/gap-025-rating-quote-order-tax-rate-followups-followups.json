@@ -31,6 +31,10 @@
     {
       "step": "Wire Rating's new Order Management client (gap-025-rating-quote-order-tax-rate-followups review round 1): chart values and env ORDER_MANAGEMENT_URL, ORDER_MANAGEMENT_CLIENT_ID, ORDER_MANAGEMENT_CLIENT_SECRET (a Secret through enercon SOPS gitops, never kubectl), a Rating machine client in the token issuer granted order:read:any, and the umbrella chart bump per docs/KUBERNETES.md s.6; until then POST orderRating answers 501 (no URL) and the endpoint is off",
       "done": false
+    },
+    {
+      "step": "services/rating/internal/adapter/orders/client.go takes the first relatedParty with role customer and ignores any further one: an order with several customer parties should be refused (ErrInvalidRating or unavailable) rather than rated for an arbitrary one; add a test",
+      "done": false
     }
   ],
   "questions": [],
