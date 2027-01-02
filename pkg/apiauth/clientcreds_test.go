@@ -132,33 +132,27 @@ func TestClientCredentialsFailures(t *testing.T) {
 	})
 }
 
-// A slow issuer must not serialize callers: the token fetch runs outside the lock, so N callers
-// that all find the cache empty are in the issuer at the same time.
-func TestClientCredentialsSlowIssuerDoesNotSerializeCallers(t *testing.T) {
-	const callers = 5
-	var inFlight, peak, calls atomic.Int32
-	allIn := make(chan struct{})
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+// holdingIssuer answers the token endpoint only after release is closed, and counts the requests.
+func holdingIssuer(t *testing.T) (ts *httptest.Server, calls *atomic.Int32, release func()) {
+	t.Helper()
+	calls = &atomic.Int32{}
+	gate := make(chan struct{})
+	var once sync.Once
+	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		calls.Add(1)
-		if inFlight.Add(1) == callers {
-			close(allIn)
-		}
-		for {
-			p := peak.Load()
-			if n := inFlight.Load(); n <= p || peak.CompareAndSwap(p, n) {
-				break
-			}
-		}
-		// Hold every request until all callers are inside the issuer: under a lock held across
-		// the fetch this never happens and the test times out below.
-		select {
-		case <-allIn:
-		case <-time.After(5 * time.Second):
-		}
-		inFlight.Add(-1)
+		<-gate
 		_, _ = w.Write([]byte(`{"access_token":"tok","expires_in":3600}`))
 	}))
-	t.Cleanup(ts.Close)
+	release = func() { once.Do(func() { close(gate) }) }
+	t.Cleanup(func() { release(); ts.Close() })
+	return ts, calls, release
+}
+
+// Callers that find the cache stale together share one issuer request, and a slow issuer does
+// not hold a lock: every caller gets the token and the issuer is asked exactly once.
+func TestClientCredentialsConcurrentStaleCallersShareOneFetch(t *testing.T) {
+	const callers = 20
+	ts, calls, release := holdingIssuer(t)
 	c := &ClientCredentials{TokenURL: ts.URL, ClientID: "bff"}
 
 	var wg sync.WaitGroup
@@ -171,51 +165,92 @@ func TestClientCredentialsSlowIssuerDoesNotSerializeCallers(t *testing.T) {
 			tokens[i], errs[i] = c.Token(context.Background())
 		}()
 	}
+	// Give every caller time to reach the held request; a caller that is late finds the token
+	// cached, so the count is one either way, but an unshared fetch would show up as many.
+	time.Sleep(100 * time.Millisecond)
+	release()
 	wg.Wait()
 	for i := 0; i < callers; i++ {
 		require.NoError(t, errs[i])
 		assert.Equal(t, "tok", tokens[i])
 	}
-	assert.EqualValues(t, callers, peak.Load(), "callers waited on each other instead of the issuer")
+	assert.EqualValues(t, 1, calls.Load())
 
-	// The result is cached for later callers.
 	tok, err := c.Token(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, "tok", tok)
-	assert.EqualValues(t, callers, calls.Load())
+	assert.EqualValues(t, 1, calls.Load(), "the shared result is cached")
 }
 
-// A caller with a cancelled context is not held up by another caller's slow fetch.
-func TestClientCredentialsCancelledCallerReturnsWhileAnotherFetches(t *testing.T) {
-	release := make(chan struct{})
-	started := make(chan struct{}, 2)
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		started <- struct{}{}
-		select {
-		case <-release:
-		case <-r.Context().Done():
+// A slow issuer never blocks a caller's own cancellation, and a caller that gives up does not
+// take the shared fetch down with it.
+func TestClientCredentialsCancelledCallersReturnAndDoNotFailOthers(t *testing.T) {
+	ts, calls, release := holdingIssuer(t)
+	c := &ClientCredentials{TokenURL: ts.URL, ClientID: "bff"}
+
+	// The first caller starts the fetch and then cancels; it returns at once, issuer still held.
+	first, cancelFirst := context.WithCancel(context.Background())
+	firstErr := make(chan error, 1)
+	go func() { _, err := c.Token(first); firstErr <- err }()
+	require.Eventually(t, func() bool { return calls.Load() == 1 }, 5*time.Second, time.Millisecond)
+
+	other := make(chan string, 1)
+	otherErr := make(chan error, 1)
+	go func() {
+		tok, err := c.Token(context.Background())
+		other <- tok
+		otherErr <- err
+	}()
+	timed, cancelTimed := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancelTimed()
+	_, err := c.Token(timed)
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
+
+	cancelFirst()
+	assert.ErrorIs(t, <-firstErr, context.Canceled)
+
+	release()
+	require.NoError(t, <-otherErr)
+	assert.Equal(t, "tok", <-other)
+	assert.EqualValues(t, 1, calls.Load())
+}
+
+// A shared fetch is bounded even when no caller has a deadline.
+func TestClientCredentialsSharedFetchIsBounded(t *testing.T) {
+	old := fetchTimeout
+	fetchTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { fetchTimeout = old })
+	ts, _, _ := holdingIssuer(t)
+	// No client timeout, so only fetchTimeout can end the request.
+	c := &ClientCredentials{TokenURL: ts.URL, ClientID: "bff", Client: &http.Client{}}
+	_, err := c.Token(context.Background())
+	assert.ErrorContains(t, err, "token request")
+}
+
+// A failed shared fetch is returned to the callers that waited on it and the next call retries.
+func TestClientCredentialsSharedFailureIsNotCached(t *testing.T) {
+	var fail atomic.Bool
+	fail.Store(true)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if fail.Load() {
+			w.WriteHeader(http.StatusBadGateway)
 			return
 		}
 		_, _ = w.Write([]byte(`{"access_token":"tok","expires_in":3600}`))
 	}))
 	t.Cleanup(ts.Close)
 	c := &ClientCredentials{TokenURL: ts.URL, ClientID: "bff"}
-
-	first := make(chan error, 1)
-	go func() { _, err := c.Token(context.Background()); first <- err }()
-	<-started
-
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-	defer cancel()
-	_, err := c.Token(ctx)
-	require.Error(t, err)
-
-	close(release)
-	require.NoError(t, <-first)
+	_, err := c.Token(context.Background())
+	require.ErrorContains(t, err, "answered 502")
+	fail.Store(false)
+	tok, err := c.Token(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, "tok", tok)
 }
 
-// When two fetches finish out of order the token that expires later stays cached.
-func TestClientCredentialsKeepsTheLaterExpiringToken(t *testing.T) {
+// A refresh replaces the cached token with the freshly fetched one (there is never more than one
+// fetch in flight, so results cannot finish out of order).
+func TestClientCredentialsRefreshReplacesTheCachedToken(t *testing.T) {
 	var n atomic.Int32
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		if n.Add(1) == 1 {
@@ -231,11 +266,14 @@ func TestClientCredentialsKeepsTheLaterExpiringToken(t *testing.T) {
 	tok, err := c.Token(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, "long", tok)
-	// Force a second fetch that returns the shorter token, as an out-of-order finisher would.
-	c.mu.Lock()
-	c.expiry = now
-	c.mu.Unlock()
+	now = now.Add(2 * time.Hour)
 	tok, err = c.Token(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, "short", tok)
+	now = now.Add(time.Second)
+	tok, err = c.Token(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, "short", tok)
+	// 60 s token with a 30 s margin: stale again after 31 s.
+	assert.EqualValues(t, 2, n.Load())
 }

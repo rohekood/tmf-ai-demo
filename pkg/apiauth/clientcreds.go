@@ -37,10 +37,29 @@ type ClientCredentials struct {
 	mu     sync.Mutex
 	token  string
 	expiry time.Time
+	flight *tokenFlight
 }
+
+// tokenFlight is one token fetch shared by every caller that found the cache stale meanwhile.
+// token and err are written before done is closed and only read after.
+type tokenFlight struct {
+	done  chan struct{}
+	token string
+	err   error
+}
+
+// fetchTimeout bounds a shared token fetch, which runs detached from any caller's context.
+var fetchTimeout = 30 * time.Second
 
 // Token returns a valid access token, asking the issuer for a new one when the cached token is
 // missing or about to expire. A failure is returned, never an empty token.
+//
+// Callers that find the cache stale at the same time share one issuer request. That request runs
+// without the mutex held and on a context detached from the callers (values kept, cancellation
+// dropped, bounded by fetchTimeout), so a slow issuer never queues callers behind a lock, and the
+// first caller giving up does not fail the others. Each caller waits on its own ctx: a cancelled
+// caller returns at once while the fetch carries on for the rest. Only a successful fetch is
+// cached; an error is handed to the callers that waited on it and never stored.
 func (c *ClientCredentials) Token(ctx context.Context) (string, error) {
 	now := time.Now
 	if c.now != nil {
@@ -52,21 +71,36 @@ func (c *ClientCredentials) Token(ctx context.Context) (string, error) {
 		c.mu.Unlock()
 		return token, nil
 	}
+	f := c.flight
+	if f == nil {
+		f = &tokenFlight{done: make(chan struct{})}
+		c.flight = f
+		go c.refresh(context.WithoutCancel(ctx), f, now)
+	}
 	c.mu.Unlock()
-	// The fetch runs outside the lock, so callers never queue behind a slow issuer (each waits on
-	// its own request and context). Callers that find the cache stale at the same moment each
-	// fetch once; the later-expiring token is the one kept.
+	select {
+	case <-f.done:
+		return f.token, f.err
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+}
+
+// refresh performs the shared fetch for f, stores a success in the cache, and releases the waiters.
+// There is at most one flight at a time and it is cleared under the same lock that stores its
+// token, so a result always replaces an older cached token.
+func (c *ClientCredentials) refresh(ctx context.Context, f *tokenFlight, now func() time.Time) {
+	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
+	defer cancel()
 	token, ttl, err := c.fetch(ctx)
-	if err != nil {
-		return "", err
-	}
-	expiry := now().Add(ttl)
 	c.mu.Lock()
-	if expiry.After(c.expiry) {
-		c.token, c.expiry = token, expiry
+	if err == nil {
+		c.token, c.expiry = token, now().Add(ttl)
 	}
+	c.flight = nil
 	c.mu.Unlock()
-	return token, nil
+	f.token, f.err = token, err
+	close(f.done)
 }
 
 func (c *ClientCredentials) fetch(ctx context.Context) (string, time.Duration, error) {
