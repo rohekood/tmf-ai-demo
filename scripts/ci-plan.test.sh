@@ -58,6 +58,9 @@ plan_case docs-only pull_request docs/x.md "$(out '[]' false false false false f
 # The citations of docs/interfaces/external are checked by the scripts job, so either side moving runs it.
 plan_case external-doc pull_request docs/interfaces/external/nms.md "$(out '[]' false false false true false)"
 plan_case external-doc-sibling pull_request docs/interfaces/externalx/nms.md "$(out '[]' false false false false false)"
+# The Auth0 Login Action tests (identity/) run in the scripts job.
+plan_case identity pull_request identity/auth0/actions/customer-id-claim.js "$(out '[]' false false false true false)"
+plan_case identity-lookalike pull_request identityx/a.js "$(out '[]' false false false false false)"
 plan_case go-module pull_request services/a/x.go "$(out '["services/a"]' true false false true false)"
 plan_case ui pull_request services/self-service/ui/src/a.ts "$(out '[]' false true false true false)"
 plan_case ui-lookalike pull_request services/self-service/uix/a.ts "$(out '[]' false false false true false)"
