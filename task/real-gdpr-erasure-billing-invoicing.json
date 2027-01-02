@@ -15,7 +15,7 @@
       "done": true
     },
     {
-      "step": "MOVED to real-gdpr-erasure-billing-invoicing-ledger: Confirmed that no billing table can reach the person without account-payment's account (bills, bill_lines hold account and order ids only); recorded in the service docs",
+      "step": "MOVED to real-gdpr-erasure-billing-invoicing-followups: Confirmed that no billing table can reach the person without account-payment's account (bills, bill_lines hold account and order ids only); recorded in the service docs",
       "done": true
     },
     {
@@ -27,7 +27,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T04:25:30Z",
@@ -52,6 +52,12 @@
       "recorded_by": "task-worker",
       "decision": "The erase matches the canonical customer id exactly in the evt.bill.issued payload (customerId or billingAccountId) and does not search for other spellings; the ledger check on writes and the audit redaction are left to the ledger task; the tombstone is written now.",
       "rationale": "Customer ids in bills come from the identity provider's customer claim, which is canonical (pkg/erasure ids.go, the Auth0 action), so a second spelling is not expected; a database count before turning on is in the follow-ups. The audit rows hold the same keys as the ledger and are redacted together with it so an audit copy never outlives an anonymised row. Rejected: a SQL canonicaliser migration in this task (scope)."
+    },
+    {
+      "timestamp": "2027-01-02T04:41:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Step 2 (no billing table reaches the person without the account) is handed to real-gdpr-erasure-billing-invoicing-followups instead of real-gdpr-erasure-billing-invoicing-ledger; the MOVED prefix is re-targeted and the item is carried there verbatim and unticked.",
+      "rationale": "The ledger task is on main and this PR must not edit it, so it cannot carry the original text verbatim as docs/TASK_BOARD_CONVENTIONS.md (Handing an item off: MOVED) requires. The followups task is created in this PR, so it can. Its item notes that the ledger task delivers it. The item stays ticked as a hand-off (current practice; tick policy is with owner-board-moved-item-tick-policy). Rejected: editing the ledger task (another task checklist, out of scope)."
     }
   ],
   "git": {

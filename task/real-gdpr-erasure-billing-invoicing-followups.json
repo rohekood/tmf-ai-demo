@@ -27,6 +27,10 @@
     {
       "step": "Add a repository test that an evt.bill.overdue / dunning outbox row (payload carries customerId and billingAccountId, internal/adapter/publisher/dunning.go) is scrubbed by EraseCustomer too; erase_test.go only uses evt.bill.issued payloads, though the match is on the payload keys and would cover it",
       "done": false
+    },
+    {
+      "step": "Confirmed that no billing table can reach the person without account-payment's account (bills, bill_lines hold account and order ids only); recorded in the service docs (delivered by real-gdpr-erasure-billing-invoicing-ledger; tick when that task lands the confirmation and the docs)",
+      "done": false
     }
   ],
   "questions": [],
