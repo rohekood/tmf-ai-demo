@@ -34,5 +34,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Board-only PR. Item 7 of raise-gitops-agreement-deployment-items-followups is the dedup item (7 items, no item 8); decision appended (append-only); no other task edited; tick backed by the recorded decision; board validator clean."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T02:04:28Z",
+    "verdict": "merge",
+    "notes": "Board-only diff: only this task's file moved to done/. Verified item 7 of raise-gitops-agreement-deployment-items-followups is the dedup item (7 items, no item 8) and the original decision says item 8. Decisions append-only (was empty, one added). Board validator clean (1294 files)."
   }
 }
