@@ -21,5 +21,11 @@
       "decision": "Moved the mock-providers note whole into the first-release section (before the 'To cut the first release' steps) and kept the 31 count: 31 workflow files carry pkg/**; mock-providers-ci.yml defines four jobs (a -pr and a write variant per mock) of which two run per event.",
       "rationale": "Rejected a one-line pointer (the note is short, moving it is clearer) and rejected '32 jobs call the template' (self-service-ci.yml does not call the template, and the mock jobs are pairs)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/release-pipeline-remaining-services-followups-followups-followups",
+    "pr_number": 1375,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1375",
+    "pushed_at": "2027-01-02T08:45:07Z"
+  }
 }
