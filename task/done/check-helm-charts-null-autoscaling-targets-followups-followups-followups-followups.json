@@ -24,5 +24,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Case name and expectation correct: has_guard must accept a real guard between two trim-marker comments (|| fail). Same coverage as before (comment then guard) plus a trailing comment. Greedy .* mutation fails the case; reverted. check-helm-charts.sh passes, shellcheck -x clean, no findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T05:31:14Z",
+    "verdict": "merge",
+    "notes": "Skimmed diff (script-only: has_guard self-test case). Ran scripts/check-helm-charts.sh (helm charts OK), shellcheck -x clean, board validator clean. Own mutations: dropped the s flag (multi-line comment case failed) and replaced the non-greedy strip with strip-to-end (between-two-comments case failed); both reverted."
   }
 }
