@@ -1426,21 +1426,30 @@ func TestRun_PrunesAbandonedCartsAndTheOldLedger(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { sqlDB, _ := db.DB(); _ = sqlDB.Close() })
 	const oldCart, liveCart = "00000000-0000-0000-0000-0000000000c1", "00000000-0000-0000-0000-0000000000c2"
+	// The service migrates as it starts (a table, then its later columns), so an insert is retried
+	// until it succeeds; on timeout the last insert error is reported, so a real failure such as a bad
+	// column is not mistaken for a migration that never ran.
+	insertWhenMigrated := func(table, query string, args ...any) {
+		var lastErr error
+		deadline := time.Now().Add(30 * time.Second)
+		for time.Now().Before(deadline) {
+			if lastErr = db.Exec(query, args...).Error; lastErr == nil {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		require.NoError(t, lastErr, "the %s insert kept failing for 30s", table)
+	}
 	insertCart := func(id, age string) {
-		// The service migrates as it starts, so the insert is retried until the table exists.
-		require.Eventually(t, func() bool {
-			return db.Exec(`INSERT INTO carts (id, status, total_net_amount, total_tax_amount, tax_rate, total_one_time_amount,
-				total_one_time_net_amount, total_one_time_tax_amount, one_time_tax_rate, valid_for_end, updated_at, created_at)
-				VALUES (?, 'Active', 0, 0, 0, 0, 0, 0, 0, NOW() - ?::interval, NOW() - ?::interval, NOW() - ?::interval)`, id, age, age, age).Error == nil
-		}, 30*time.Second, 100*time.Millisecond)
+		insertWhenMigrated("carts", `INSERT INTO carts (id, status, total_net_amount, total_tax_amount, tax_rate, total_one_time_amount,
+			total_one_time_net_amount, total_one_time_tax_amount, one_time_tax_rate, valid_for_end, updated_at, created_at)
+			VALUES (?, 'Active', 0, 0, 0, 0, 0, 0, 0, NOW() - ?::interval, NOW() - ?::interval, NOW() - ?::interval)`, id, age, age, age)
 	}
 	insertCart(liveCart, "0 seconds")
 	insertCart(oldCart, "30 days")
 	ledger := func(ref, age string) {
 		// erased_customers is created by a later migration than carts, so wait for it on its own.
-		require.Eventually(t, func() bool {
-			return db.Exec(`INSERT INTO erased_customers (customer_ref, erased_at) VALUES (?, NOW() - ?::interval)`, ref, age).Error == nil
-		}, 30*time.Second, 100*time.Millisecond, "the erased_customers table was never migrated")
+		insertWhenMigrated("erased_customers", `INSERT INTO erased_customers (customer_ref, erased_at) VALUES (?, NOW() - ?::interval)`, ref, age)
 	}
 	ledger("old-ref", "200 days")
 	ledger("fresh-ref", "1 day")
