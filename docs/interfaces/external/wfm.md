@@ -370,9 +370,9 @@ its slot. It checks that:
    `domain.ErrNotFound` for an unknown id;
 3. `Dispatch` of the valid work order succeeds, succeeds again (idempotent), accepts a newer
    version, and accepts an older version without error (that the older version is also *ignored*
-  cannot be contract-tested: the port has no read-back, so the check sees only "no error". The
-  stand-in's own test, `standin_test.go`, proves the held version is kept; a real adapter must
-  prove it in its own tests);
+   cannot be contract-tested: the port has no read-back, so the check sees only "no error". The
+   stand-in's own test, `standin_test.go`, proves the held version is kept; a real adapter must
+   prove it in its own tests);
 4. `Dispatch` of the work order for the technician who cannot take the slot is
    `domain.ErrSlotUnavailable`;
 5. `Dispatch` to an unknown technician, without a work order id, or with a slot that does not end
