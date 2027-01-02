@@ -1,6 +1,6 @@
 {
   "title": "Follow-ups from bff-payment-method-refusal-echo-test-flake-followups review",
-  "description": "Non-blocking findings from the review of PR #1102 (task bff-payment-method-refusal-echo-test-flake-followups).",
+  "description": "Non-blocking findings from the review of PR #1102 (task bff-payment-method-refusal-echo-test-flake-followups). Context (added by bff-rabbitmq-debug-consumer-test-race-followups): the PRECONDITION_FAILED seen with -count>1 for TestFanoutConsumer_EveryInstanceReceivesEveryEvent, _QueueDisappearsWithConnectionAndGapEventsAreLost and _PassiveRequiresProvisionedExchanges only appears when they run after the other fanout tests in the same package run; each passes alone at -count=2. So the fix is exchange declaration hygiene between tests (declare identically, or delete on cleanup), not the tests themselves.",
   "status": "open",
   "milestone": "M5",
   "area": "services/self-service/bff",
