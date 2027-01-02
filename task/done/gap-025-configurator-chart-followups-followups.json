@@ -89,6 +89,12 @@
       "recorded_by": "orchestrator",
       "decision": "Rebased on main (tmf-platform umbrella 0.80.0 after #1258, service-ordering chart 0.1.1). Umbrella moves to 0.83.0 (0.81.0, 0.82.0, 0.84.0 and 0.85.0 go to the other open chart PRs rebased in the same pass); shopping-cart 0.7.1 stays, as main's shopping-cart chart is still 0.7.0 and main bumped no sub-chart this PR touches. No migrations involved. Chart.lock refreshed with the docs/KUBERNETES.md section 6 temp-copy recipe; scripts/check-helm-charts.sh and the default umbrella helm template render pass. No Go changes in this PR, so no coverage run.",
       "rationale": "Main's umbrella moved to 0.80.0, so this PR takes the next free umbrella version."
+    },
+    {
+      "timestamp": "2027-01-02T08:06:54Z",
+      "recorded_by": "orchestrator",
+      "decision": "Rebased on main (tmf-platform umbrella 0.82.0 after #1336). Umbrella stays 0.83.0; shopping-cart 0.7.1 stays, as main's shopping-cart chart is still 0.7.0. Chart.yaml and Chart.lock conflicts resolved as main's dependencies plus this PR's shopping-cart change; Chart.lock refreshed with the docs/KUBERNETES.md section 6 temp-copy recipe. scripts/check-helm-charts.sh and the default umbrella helm template render (12 objects) pass. No Go changes, so no coverage run.",
+      "rationale": "Main's umbrella moved to 0.82.0, below this PR's 0.83.0, so the version needs no change."
     }
   ],
   "git": {
