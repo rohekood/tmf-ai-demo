@@ -168,17 +168,7 @@ func TestMain(m *testing.M) {
 func runTests(m *testing.M) int {
 	ctx := context.Background()
 	deadline := time.Now().Add(containerStartBudget)
-	pgContainer, err := startContainer[postgres.PostgresContainer](ctx, deadline, func(ctx context.Context, timeout time.Duration) (*postgres.PostgresContainer, error) {
-		return postgres.Run(ctx,
-			"postgres:15",
-			postgres.WithDatabase("invoicing_db"),
-			postgres.WithUsername("testuser"),
-			postgres.WithPassword("testpass"),
-			testcontainers.WithWaitStrategy(
-				wait.ForLog("database system is ready to accept connections").
-					WithOccurrence(2).WithStartupTimeout(timeout)),
-		)
-	})
+	pgContainer, err := startContainer[postgres.PostgresContainer](ctx, deadline, runPostgres)
 	// Terminate even when Run returns an error: it may still hand back the started container.
 	defer func() {
 		if pgContainer != nil {
@@ -193,11 +183,7 @@ func runTests(m *testing.M) int {
 		testDBURL = connStr
 	}
 
-	rmqContainer, err := startContainer[tcrabbit.RabbitMQContainer](ctx, deadline, func(ctx context.Context, timeout time.Duration) (*tcrabbit.RabbitMQContainer, error) {
-		return tcrabbit.Run(ctx, "rabbitmq:3.12-management-alpine",
-			testcontainers.WithWaitStrategy(
-				wait.ForLog("Server startup complete").WithStartupTimeout(timeout)))
-	})
+	rmqContainer, err := startContainer[tcrabbit.RabbitMQContainer](ctx, deadline, runRabbitMQ)
 	testBroker = rmqContainer
 	defer func() {
 		if rmqContainer != nil {
@@ -236,6 +222,27 @@ func runTests(m *testing.M) int {
 	return m.Run()
 }
 
+// runPostgres is the real Postgres start of runTests. It is a named function so a test can prove
+// it runs under the ctx it is given (the attempt context that carries the budget deadline).
+func runPostgres(ctx context.Context, timeout time.Duration) (*postgres.PostgresContainer, error) {
+	return postgres.Run(ctx,
+		"postgres:15",
+		postgres.WithDatabase("invoicing_db"),
+		postgres.WithUsername("testuser"),
+		postgres.WithPassword("testpass"),
+		testcontainers.WithWaitStrategy(
+			wait.ForLog("database system is ready to accept connections").
+				WithOccurrence(2).WithStartupTimeout(timeout)),
+	)
+}
+
+// runRabbitMQ is the real RabbitMQ start of runTests; see runPostgres.
+func runRabbitMQ(ctx context.Context, timeout time.Duration) (*tcrabbit.RabbitMQContainer, error) {
+	return tcrabbit.Run(ctx, "rabbitmq:3.12-management-alpine",
+		testcontainers.WithWaitStrategy(
+			wait.ForLog("Server startup complete").WithStartupTimeout(timeout)))
+}
+
 // containerAttemptTimeout is how long one start attempt may wait for a test container to become
 // ready: well beyond the defaults, because a loaded host has been seen to miss them (RabbitMQ
 // "Server startup complete").
@@ -251,6 +258,16 @@ const containerStartBudget = 5 * time.Minute
 // attempt failed, so one slow start on a loaded host does not fail the whole package. It gives up
 // with the last error when the deadline has passed; each attempt runs under a context with that
 // deadline, so a hung image pull cannot outlast it.
+//
+// Leak analysis (testcontainers-go v0.45.0): when the deadline fires after the container is created,
+// Run returns the created container together with the error (generic.go, docker.go CreateContainer
+// and GenericContainer return it on a start or reaper failure), so the Terminate calls here and in
+// runTests reap it, using the outer ctx, which the attempt deadline does not cancel. When it fires
+// inside the Docker create API call itself, Run returns a nil container even if the daemon went on to
+// create it, so its id is unknown here and nothing can terminate it. The backstop for that window is
+// Ryuk (testcontainers' reaper container), which removes every container of the session when the
+// test process exits; this test setup must therefore keep Ryuk enabled
+// (no TESTCONTAINERS_RYUK_DISABLED).
 func startContainer[T any, C interface {
 	*T
 	Terminate(context.Context, ...testcontainers.TerminateOption) error
