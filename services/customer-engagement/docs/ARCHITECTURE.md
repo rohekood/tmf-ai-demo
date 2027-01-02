@@ -246,6 +246,11 @@ own log and UI hold the address: that is its job.) Customer Management's command
 an `Authorization` header to be present on the command (presence only), so a hand-published
 onboard command carries one.
 
+Chart values (`releases/charts/customer-engagement`, version 0.2.0): `notificationChannel` (default `log`),
+`smtp.addr`, `smtp.from`, `smtp.username`, `smtp.tls` and `smtp.passwordSecret{name,key}`, which renders
+`SMTP_PASSWORD` only through a `secretKeyRef`. The render fails for `notificationChannel=smtp` without
+`smtp.addr` and `smtp.from`. No provider values are set in the chart.
+
 **The contact is resolved at send time and kept nowhere.** `Email.Send` asks Customer Management
 for the customer's address (`query.customer.get` with `contact: email`, section 4.4 of the
 Customer Management architecture: the reply carries `email` only when asked, so the pricing
