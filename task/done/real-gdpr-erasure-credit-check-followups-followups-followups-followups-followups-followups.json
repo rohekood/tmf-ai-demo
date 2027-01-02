@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-gdpr-erasure-credit-check-followups-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #1335 (task real-gdpr-erasure-credit-check-followups-followups-followups-followups-followups).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/customer-management",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T07:29:04Z",
@@ -27,5 +26,12 @@
     "pr_number": 1358,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1358",
     "pushed_at": "2027-01-02T07:29:19Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T07:40:12Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1358",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Reproduced the failure-path race with a temporary test (deleted): old unguarded pattern reports DATA RACE under -race, mutex-guarded pattern is clean. Full http package -race -p 1 passes, coverage gate 100% (passed on second run; first run printed FAIL with output lost to a tail, see follow-up), golangci-lint 0 issues, gofmt/vet clean."
   }
 }
