@@ -647,6 +647,23 @@ func TestMigrations000012To000015_IndexesOnExistingAuditRowsKeepTheEraseTheSame(
 	assert.EqualValues(t, wantRows, got[0].Counts["audit.logged_actions"], "the indexed function redacts as many rows as the scanning one did")
 	assert.Zero(t, count(t, db, `SELECT count(*) FROM audit.logged_actions WHERE original_data::text LIKE $1 OR new_data::text LIKE $1 OR user_name = $2`, "%"+after+"%", after))
 
+	// Rows reachable through one predicate of the indexed function's WHERE only: every row seeded above
+	// is reached by several, so narrowing the WHERE to drop the new_data predicate, or the user_name
+	// one, must fail here.
+	only := uuid.NewString()
+	other := uuid.NewString()
+	_, err = db.Exec(`INSERT INTO audit.logged_actions (schema_name, table_name, user_name, transaction_id, action, original_data, new_data, query)
+	                  VALUES ('public', 'qualification_sessions', 'staff-1', 7, 'I', NULL, jsonb_build_object('id', 'only-new-data', 'customer_id', $1::text, 'address', 'Secret Street'), 'INSERT ... personal text'),
+	                         ('public', 'qualification_sessions', $1, 8, 'I', NULL, jsonb_build_object('id', 'only-user-name', 'customer_id', $2::text, 'address', 'Other Street'), 'INSERT ... personal text')`, only, other)
+	require.NoError(t, err)
+	require.NoError(t, newEraser(t, db).EraseCustomer(context.Background(), only))
+	assert.Zero(t, count(t, db, `SELECT count(*) FROM audit.logged_actions WHERE original_data::text LIKE $1 OR new_data::text LIKE $1 OR user_name = $2 OR query LIKE '%personal text'`, "%"+only+"%", only),
+		"neither the row that names the customer only in new_data nor the one that has it only as user_name keeps it")
+	assert.Equal(t, 1, count(t, db, `SELECT count(*) FROM audit.logged_actions WHERE new_data ->> 'id' = 'only-new-data' AND new_data ->> 'redacted' = 'true' AND user_name = 'staff-1' AND query IS NULL`),
+		"the new_data-only row is redacted and keeps its staff user_name")
+	assert.Equal(t, 1, count(t, db, `SELECT count(*) FROM audit.logged_actions WHERE new_data ->> 'id' = 'only-user-name' AND new_data ->> 'customer_id' = $1 AND new_data -> 'redacted' IS NULL AND user_name LIKE 'erased-%' AND query IS NULL`, other),
+		"the user_name-only row loses the actor and the statement text and keeps another customer's data")
+
 	// Rolling back the function migration alone: the previous function works with the indexes in place.
 	require.NoError(t, m.Steps(-1))
 	last := uuid.NewString()
