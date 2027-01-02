@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T07:56:44Z",
@@ -21,5 +21,11 @@
       "decision": "In the smoke's checkCheckout, wait for the Test card group (30s) and for its third radio (30s), then poll the radio count until it is exactly three (5s) before asserting, instead of a single immediate count after a 10s wait.",
       "rationale": "The card list renders after the payment config loads, which is slow on a loaded host; a one-shot count can read a render in progress. Rejected: a fixed sleep (slow and still racy) and relaxing the assertion to at-least-three (would hide extra radios)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-023-vat-rate-overrides-followups-ui-line-tax-followups-followups",
+    "pr_number": 1367,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1367",
+    "pushed_at": "2027-01-02T07:57:03Z"
+  }
 }
