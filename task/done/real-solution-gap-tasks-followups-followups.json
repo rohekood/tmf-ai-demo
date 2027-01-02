@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-solution-gap-tasks-followups review",
   "description": "Non-blocking findings from PR #1151 review of real-solution-gap-tasks-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "task",
   "depends_on": [
@@ -10,7 +10,7 @@
   "checklist": [
     {
       "step": "MOVED to owner-board-moved-item-tick-policy: docs/TASK_BOARD_CONVENTIONS.md says a MOVED item is ticked (hand-off is its deliverable) but the CLAUDE.md paragraph (PR #1149) says only 'never tick unless the deliverable is in the change' and is silent on MOVED. A reader could take a ticked MOVED item as done. Decide and state in CLAUDE.md (human-merged PR) whether MOVED items are ticked, then make the doc match",
-      "done": false
+      "done": true
     },
     {
       "step": "docs/TASK_BOARD_CONVENTIONS.md cites PR #1136 as established practice for ticked MOVED items, but #1136 is still open. Cite a merged task file that shows the MOVED form instead",
@@ -45,9 +45,14 @@
       "recorded_by": "task-worker",
       "decision": "This task stays open (status inprogress) with item 1 unticked; it waits on the owner's MOVED tick policy (owner-board-moved-item-tick-policy). PR opened with stage in_review.",
       "rationale": "The validator refuses to close a task with unticked items; item 1 is a MOVED hand-off."
+    },
+    {
+      "timestamp": "2027-01-02T10:58:21Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 ticked and task closed per the owner's 2027-01-02 decision: a MOVED item is ticked once the receiving task holds it. Verified owner-board-moved-item-tick-policy exists and carries the item (its checklist: state the tick rule in CLAUDE.md through a human-merged PR, make the conventions doc match).",
+      "rationale": "Supersedes the earlier decision to leave the task open awaiting the owner."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/real-solution-gap-tasks-followups-followups",
     "pr_number": 1374,
