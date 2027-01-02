@@ -52,9 +52,15 @@
       "recorded_by": "task-worker",
       "decision": "Edited services/order-management/docs/ARCHITECTURE.md (two lines) and docs/interfaces/order-management.json, in an area other tasks are working in.",
       "rationale": "Both said a cancelled order stays charged and Rating has no cancel consumer; that is false after this change. Only those sentences were changed."
+    },
+    {
+      "timestamp": "2027-01-02T01:28:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Reverted services/order-management/docs/ARCHITECTURE.md to origin/main, so the PR has no change under services/order-management/. The correction of its two stale sentences moved to task/gap-025-rating-reverse-on-cancel-followups.json, created by the reviewer. docs/interfaces/order-management.json stays edited.",
+      "rationale": "order-management is untagged, so touching it would cut its first release (review finding). Rejected: keeping the doc fix here, because it would trigger that release. This supersedes the earlier decision about editing that file; the earlier entry is left as is because decisions are append-only."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-rating-reverse-on-cancel",
     "pr_number": 1286,

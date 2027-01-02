@@ -292,8 +292,8 @@ Service Ordering, cancels the service order and releases its resources, and noth
   so the instances created from `evt.order.management.completed` stay `active` (decision: it will terminate them on the event, see
   `services/product-inventory/docs/ARCHITECTURE.md` s.4; refusing the cancel once instances exist is rejected, because the saga's own
   order `completed` event always creates them and the cancel would then never be possible; task `gap-025-product-inventory-cancel-consumer`);
-* it does not reverse rating charges itself: Rating consumes `evt.order.management.cancelled` (when its queue is provisioned and named) and
-  records a reversal per charge (`services/rating/docs/ARCHITECTURE.md` s.9); invoicing acting on it is task `gap-025-invoicing-reverse-cancelled-charges`. Customer Engagement reverses the loyalty points
+* it does not reverse rating charges (Rating rates on `evt.order.management.completed` and has no cancel consumer, so a cancelled order stays
+  charged: `services/rating/docs/ARCHITECTURE.md` s.6, task `gap-025-rating-reverse-on-cancel`). Customer Engagement reverses the loyalty points
   (`evt.order.management.cancelled` takes back what of the order's points is still unspent) and Assurance ends the order's SLA clock as `cancelled`
   (its ARCHITECTURE.md), so neither keeps the order's effects; a support ticket already open for the order stays open until an operator closes it;
 * it does not charge a cancellation fee (the payment itself is refunded by Account Payment, which consumes the event);
