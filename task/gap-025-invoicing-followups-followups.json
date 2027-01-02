@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from gap-025-invoicing-followups review",
+  "description": "Non-blocking findings from the review of PR #1348 (https://github.com/rohekood/tmf-ai-demo/pull/1348), parent task gap-025-invoicing-followups.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/billing-invoicing",
+  "depends_on": ["gap-025-invoicing-followups"],
+  "checklist": [
+    {
+      "step": "Make TestSelect_CartGrossAndPerLineGrossStayWithinTheRoundingBound pin the tightness of domain.RoundingBound: mutating (k+1)/2 to k/2 in payment.go leaves the sweep green. Add a case (or assert the largest observed diff equals the bound on some cart) so the mutant fails it",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

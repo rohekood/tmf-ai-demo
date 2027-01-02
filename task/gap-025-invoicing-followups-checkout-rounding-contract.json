@@ -1,12 +1,10 @@
 {
   "title": "Real cross-service test: checkout cart gross equals Rating's per-line gross within the rounding bound",
-  "description": "Follow-up of gap-025-invoicing-followups item 6. The billing-invoicing domain now has a sweep test that reimplements Pricing's per-rate VAT rounding and Rating's per-line rounding. Add a test in tests/e2e (or a contract test in pricing/rating) that runs a real cart checkout, reads the charges Rating records and asserts the sum of the recurring lines' gross equals the amount the checkout saga sends to Account Payment within domain.RoundingBound. Deferred because services/rating and tests/e2e are being changed by other work.",
+  "description": "Delivers gap-025-invoicing-followups item 6 (which stays unticked until this lands). The billing-invoicing domain now has a sweep test that reimplements Pricing's per-rate VAT rounding and Rating's per-line rounding. Add a test in tests/e2e (or a contract test in pricing/rating) that runs a real cart checkout, reads the charges Rating records and asserts the sum of the recurring lines' gross equals the amount the checkout saga sends to Account Payment within domain.RoundingBound. Deferred because services/rating and tests/e2e are being changed by other work.",
   "status": "open",
   "milestone": "M5",
   "area": "tests/e2e, services/rating, services/pricing",
-  "depends_on": [
-    "gap-025-invoicing-followups"
-  ],
+  "depends_on": [],
   "checklist": [
     {
       "step": "Add the test: cart checkout, Rating charges, recurring gross sum vs the payment amount sent to Account Payment, within RoundingBound; prove it by mutation",
