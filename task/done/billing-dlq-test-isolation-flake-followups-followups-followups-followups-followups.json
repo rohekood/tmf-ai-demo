@@ -37,5 +37,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Full package race test and 100% coverage gate pass locally, golangci-lint clean. Mutation (postgres.Run with context.Background()) makes TestRealStartersUseTheGivenContext fail; pass path starts no containers. Leak analysis checked against testcontainers-go v0.45.0 docker.go (create error returns nil at 1329; later failures return ctr at 1368/1378). Source reading accepted for item 2 (check, otherwise document)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T07:54:24Z",
+    "verdict": "merge",
+    "notes": "Rebased onto origin/main. Skimmed diff (test-only: runPostgres/runRabbitMQ extracted, cancelled-ctx test, Ryuk doc comment). Mutation postgres.Run(context.Background()) made TestRealStartersUseTheGivenContext fail; reverted. go test -race -p 1 -count=1 -run 'TestRealStarters|TestStartContainer' ./cmd/server passed; golangci-lint 0 issues; board validator clean; follow-up task well-formed."
   }
 }
