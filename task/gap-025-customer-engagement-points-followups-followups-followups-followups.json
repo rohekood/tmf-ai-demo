@@ -15,5 +15,11 @@
   ],
   "questions": [],
   "decisions": [],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-customer-engagement-points-followups-followups-followups-followups",
+    "pr_number": 1302,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1302",
+    "pushed_at": "2027-01-02T03:53:54Z"
+  }
 }
