@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T05:10:25Z",
@@ -29,5 +29,11 @@
       "decision": "Five index migrations (000012 to 000016: cart_id and customer_id on original_data and new_data, user_name) and the function re-render as 000017, built from the service's 000010 configuration (whitelist plus PseudonymiseActor).",
       "rationale": "The checklist says reuse the service's current AuditRedactConfig; 000010 is the current rendering (with PseudonymiseActor), so the 000017 down equals 000010's up. The cart_items table is found by cart_id (IDKeys), which is why there are five indexes rather than agreement's three. Rejected: rendering from the 000009 config without PseudonymiseActor, which would silently drop the actor pseudonymisation."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-audit-redact-index-shopping-cart",
+    "pr_number": 1318,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1318",
+    "pushed_at": "2027-01-02T05:12:00Z"
+  }
 }
