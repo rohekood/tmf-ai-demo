@@ -63,5 +63,10 @@
       }
     ],
     "notes": "Ran: BFF full go test -race -p 1 -count=1 (all ok), coverage gate bff 100%, ui coverage gate 100% (one transient vitest failure under host load on first run; full vitest and gate rerun green), golangci-lint 0 issues, gofmt/vet clean, tsc -b and eslint clean. Mutation (use typed area on reschedule) made TestAppointmentSlots fail; reverted. Browser smoke (existing smoke harness, stubbed API): first booking shows City/Postcode (count 1/1), reschedule shows none (0/0). TMF646 relatedPlace is a single place on the Appointment and the appointment service returns city/postcode on it. Precheck query matches the 000006 partial index predicate exactly. Items 1 and 2 met as worded; item 3 (decide and document rule in RELEASING.md) met by the RELEASING.md section plus the decision citing KUBERNETES.md section 6. CI checks were still pending at review time; local runs cover tests and gates."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T00:41:19Z",
+    "verdict": "merge",
+    "notes": "Re-ran: BFF transport/http tests -race -p 1 (ok); coverage gates bff go 100% and ui 100%; golangci-lint bff 0 issues, yarn lint and tsc clean; board validator clean. Mutation (Slots ignores live.place, uses typed area) failed TestAppointmentSlots, reverted. Smoke screenshots show City/Postcode on first booking, none on reschedule. Migration 000006 precheck predicate matches the index predicate. Checklist items met as worded; follow-up task well-formed."
   }
 }
