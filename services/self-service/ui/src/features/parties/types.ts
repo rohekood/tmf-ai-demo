@@ -7,6 +7,7 @@ export type PartyType = 'Individual' | 'Organization';
 // The statuses party-management accepts (its domain.CheckStatusTransition): the TMF632 values
 // (Initialized, Validated, Deceased for individuals, Closed for organizations) plus the project's
 // Active, DeletionPending and Deleted. There is no 'Inactive': party-management answers it with 422.
+// Kept in step with party-management by testdata/party-status/statuses.json (both sides test against it).
 // The list filter (?status=) also accepts the TMF632 lower-case spelling.
 export const PARTY_STATUSES = [
     'Initialized', 'Validated', 'Active', 'Deceased', 'Closed', 'DeletionPending', 'Deleted',

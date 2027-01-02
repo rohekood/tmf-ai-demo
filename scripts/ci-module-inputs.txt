@@ -66,3 +66,5 @@ pkg/erasure/pgtest services/customer-management/internal/infrastructure/postgres
 ui services/self-service/docs/contracts/
 # claims.test.ts reads testdata/attachment-url/cases.json.
 ui testdata/attachment-url/cases.json
+# types.test.ts reads testdata/party-status/statuses.json.
+ui testdata/party-status/statuses.json

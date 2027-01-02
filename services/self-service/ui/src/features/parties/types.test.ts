@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { getPartyDisplayName, isIndividual, isOrganization, PARTY_STATUSES, type PartyUnion, type NewAttachment } from './types'
 
 const person = { id: '1', '@type': 'Individual', givenName: 'Ann', familyName: 'Lee' } as PartyUnion
@@ -48,5 +50,14 @@ describe('PARTY_STATUSES', () => {
             ['Active', 'Closed', 'Deceased', 'Deleted', 'DeletionPending', 'Initialized', 'Validated'],
         )
         expect(PARTY_STATUSES).not.toContain('Inactive')
+    })
+})
+
+describe('PARTY_STATUSES contract', () => {
+    it('matches testdata/party-status/statuses.json, which party-management also tests', () => {
+        const contract = JSON.parse(
+            readFileSync(join(process.cwd(), '../../../testdata/party-status/statuses.json'), 'utf-8'),
+        ) as { statuses: { status: string }[] }
+        expect([...PARTY_STATUSES].sort()).toEqual(contract.statuses.map((s) => s.status).sort())
     })
 })
