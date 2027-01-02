@@ -21,5 +21,11 @@
       "decision": "startContainer passes each start func a context created with context.WithDeadline(ctx, deadline); the wait-strategy timeout stays as is.",
       "rationale": "A deadline on the attempt context caps image pull and container create too. Rejected: a timer around Run, which would leak the goroutine and the container."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/billing-dlq-test-isolation-flake-followups-followups-followups-followups",
+    "pr_number": 1339,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1339",
+    "pushed_at": "2027-01-02T06:10:08Z"
+  }
 }
