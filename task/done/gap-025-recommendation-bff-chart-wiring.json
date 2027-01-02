@@ -59,5 +59,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "All four ticks verified against main (#1244, acd75a44): bff env.recommendation + RECOMMENDATION_URL + env.extra guard + url-gated egress, recommendation networkPolicy.ingress.bffPods (release-scoped), umbrella guards.yaml, versions unchanged (bff 0.11.0, recommendation 0.2.0, umbrella 0.58.0), no chart file changed so no bump is right. New check-helm-charts.sh cases are real: mutating the bff egress selector (name: recommendation -> recommendationx) failed 'bff networkPolicy lacks egress to the recommendation pods'; breaking the env.extra RECOMMENDATION_ prefix guard failed 'bff renders env.extra RECOMMENDATION_*'. Restored. shellcheck -x clean; scripts/check-helm-charts.sh passes. docs/KUBERNETES.md bff row matches the chart and guards. Gitops values are tracked by raise-gitops-recommendation-bff-items (open). Scripts/docs only: no Go change, no visible surface, no smoke run. No blocking or non-blocking findings, so no follow-up task. GitHub CI (CodeQL Analyze jobs) was still pending at review time."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T02:12:34Z",
+    "verdict": "merge",
+    "notes": "Re-ran scripts/check-helm-charts.sh (passes) and shellcheck -x v0.12.0 (clean). Checked the bffPods tick against origin/main (recommendation networkpolicy.yaml and values.yaml bffPods; tmf-platform guards.yaml lines 201-223). Skimmed the full diff; only scripts, docs and the task file change, so no Go tests or smoke apply. Mutation of my own pick: dropped the ingress.from admit from the umbrella recommendation guard; the script failed 'tmf-platform refuses the bff recommendation url admitted through ingress.from'; restored. KUBERNETES.md bff row matches the guards. No findings left without a follow-up."
   }
 }
