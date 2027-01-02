@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from billing-dlq-test-isolation-flake-followups-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #1364 (task billing-dlq-test-isolation-flake-followups-followups-followups-followups-followups).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/billing-invoicing",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T09:44:14Z",
@@ -27,5 +26,12 @@
     "pr_number": 1382,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1382",
     "pushed_at": "2027-01-02T09:44:34Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T09:48:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1382",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Gate 100% with RYUK_DISABLED=false and host/socket overrides; golangci-lint, vet, gofmt clean; message with true is clear. Hard fail judged right: the doc comment makes Ryuk the only backstop for a nil container after a deadline inside Docker create, a silent skip would hide that. The devcontainer.json says false; /etc/environment here says true (stale, outside repo): tracked in follow-ups for the owner. CI Go jobs were pending at review time."
   }
 }
