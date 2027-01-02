@@ -1,0 +1,78 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-service-ordering review",
+  "description": "Non-blocking findings from the review of PR #1099 (https://github.com/rohekood/tmf-ai-demo/pull/1099), task real-gdpr-erasure-service-ordering.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/service-ordering",
+  "depends_on": [
+    "real-gdpr-erasure-service-ordering"
+  ],
+  "checklist": [
+    {
+      "step": "Gate the evt.customer.deleted consumer in services/service-ordering/cmd/server/main.go off by default (SERVICE_ORDERING_ERASURE_QUEUE unset = off, as order-decomposition does), or record that enable-service-ordering in tmf-gitops is ordered after the topology item raise-gitops-service-ordering-erasure-items; service-ordering is not deployed yet, but with RABBITMQ_PASSIVE_DECLARE=true and no topology the image would fail to start once enabled",
+      "done": true
+    },
+    {
+      "step": "MOVED to service-ordering-enable-erasure-gitops-items: Make sure the tmf-gitops task enable-service-ordering sets ERASURE_REF_KEY (from the customer-management-erasure Secret, clusters/dev/secrets/README.md) and APP_ENV: LoadConsumerKeys refuses to start outside dev/test/local without the key",
+      "done": true
+    },
+    {
+      "step": "Cover non-canonical stored customer ids: orders written before this PR may hold an upper-case, braced or unhyphenated uuid (order-management does not canonicalise customerId) and the erase searches only the canonical and the raw trimmed event form; add a case-insensitive/canonical SQL match (or a check that no such rows exist) with a test",
+      "done": true
+    },
+    {
+      "step": "Measure the erase scan cost: one audit.redact_subject call per order id (each scans audit.logged_actions) and the unindexed outbox_events payload match per customer id form; add a set-based variant or an index if a customer with many orders makes the erase slow",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T08:00:19Z",
+      "recorded_by": "task-worker",
+      "decision": "Gated the evt.customer.deleted consumer off by default: SERVICE_ORDERING_ERASURE_QUEUE unset builds no erasure consumer (the variable's default q.service-ordering.customer.erasure is gone), as order-decomposition does. ERASURE_REF_KEY/APP_ENV are still required at start, because the late-write guard uses the same keys.",
+      "rationale": "With RABBITMQ_PASSIVE_DECLARE=true an image consuming a queue the topology lacks fails to start, and Flux rolls images out automatically. Rejected: keeping the default and only ordering the gitops work (an ordering note cannot protect a rollout); also rejected: skipping key loading when off (the guard needs it). No chart edit: the chart task service-ordering-chart-erasure-env already adds env.erasureQueue, rendered only when set, so the code default (off) is all this PR relies on."
+    },
+    {
+      "timestamp": "2027-01-02T08:00:19Z",
+      "recorded_by": "task-worker",
+      "decision": "Non-canonical stored ids are found by a pre-step in ErasureRepo.Erase (withStoredForms): for a uuid customer it selects the distinct stored customer_id forms of service_orders whose value, trimmed and stripped of urn:uuid:, braces and hyphens and lower-cased, equals the canonical id, and adds them to the ids the existing per-id statements (outbox scrub, place strip, anonymise, audit redact) already handle. No migration and no expression index.",
+      "rationale": "Rejected: a functional index plus a migration 000018 (CREATE INDEX CONCURRENTLY on a normalising expression): an erase is a rare event and service_orders is the small operational table, so one scan per uuid erase is cheaper than a permanent write cost and a migration; non-uuid ids skip the scan and keep the exact match. Rejected: a single case-insensitive match in every statement (would change four statements and the kit's outbox scrub). Tested with upper-case, braced, unhyphenated, urn:uuid: and canonical rows, another customer's uuid left alone, and the lookup failing."
+    },
+    {
+      "timestamp": "2027-01-02T08:00:19Z",
+      "recorded_by": "task-worker",
+      "decision": "Erase scan cost: no set-based audit variant and no new index. The audit lookup is already indexed (migrations 000012 to 000017, five expression indexes; the kit measured 4 to 6 s over 1 000 000 audit rows scanning against 13 to 24 ms indexed, documented in services/service-ordering/docs/ARCHITECTURE.md section 10), so one audit.redact_subject call per order id is an index probe each. The outbox payload match is unindexed but outbox_events is bounded by the outbox pruner (SERVICE_ORDERING_OUTBOX_RETENTION), and it runs per id form (at most the few stored forms). I did not run a load measurement of my own: the host load makes timings unreliable.",
+      "rationale": "Rejected: a set-based redact function (a new migration replacing the kit-rendered function, diverging from the kit) and a payload expression index (write cost on every outbox insert, for a rare erase). Revisit if a customer with very many orders shows a slow erase in production."
+    },
+    {
+      "timestamp": "2027-01-02T08:00:19Z",
+      "recorded_by": "task-worker",
+      "decision": "The tmf-gitops item (enable-service-ordering sets ERASURE_REF_KEY from the customer-management-erasure Secret and APP_ENV, and now also env.erasureQueue) cannot be done in this repository, and this task did not create a raise-gitops task, so it is left unticked and carried by a new task service-ordering-enable-erasure-gitops-items.",
+      "rationale": "The existing raise-gitops-service-ordering-erasure-items-followups already lists env.erasure and env.appEnv but not the new env.erasureQueue switch and is not this PR's to edit. No gitops PR is opened here and no MOVED marker is used; the new task is ordered after the chart task and the topology item."
+    },
+    {
+      "timestamp": "2027-01-02T11:27:21Z",
+      "recorded_by": "orchestrator",
+      "decision": "Owner decided 2027-01-02: MOVED / later-task items are ticked and the task closes; item 2 (tmf-gitops enable-service-ordering sets ERASURE_REF_KEY and APP_ENV) carried by service-ordering-enable-erasure-gitops-items.",
+      "rationale": "The 08:11:30Z review's only blocking finding was that item 2 lacked the MOVED hand-off form. It now reads 'MOVED to service-ordering-enable-erasure-gitops-items: ' plus its original text verbatim, and is ticked. service-ordering-enable-erasure-gitops-items (created in this PR, open) carries the work: env.erasure (ERASURE_REF_KEY from the customer-management-erasure Secret) and env.appEnv on the enable-service-ordering release, plus env.erasureQueue. The task is not closed here because review.verdict is still needs_work; a fresh review and pr-decision pass must record an accept first."
+    }
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-service-ordering-followups",
+    "pr_number": 1368,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1368",
+    "pushed_at": "2027-01-02T08:01:44Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T11:30:51Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1368",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after needs_work. Item 2 now reads 'MOVED to service-ordering-enable-erasure-gitops-items: ' plus the original text verbatim and is ticked under the owner's 2027-01-02 decision. The receiving task exists (open, depends on this task) and its first item covers ERASURE_REF_KEY and APP_ENV. Code unchanged since the earlier pass; service-ordering coverage gate 100% re-run. No new non-blocking findings; earlier ones remain in real-gdpr-erasure-service-ordering-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T11:45:17Z",
+    "verdict": "merge",
+    "notes": "Rebased onto origin/main (was 25 behind, clean); re-ran service-ordering coverage gate (100.0%, race, -p 1), golangci-lint 0 issues, gofmt and vet clean; validate_tasks.py clean; code unchanged since review; MOVED item ticked per owner 2027-01-02 rule with the new gitops items task present."
+  }
+}

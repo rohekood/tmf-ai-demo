@@ -1,0 +1,24 @@
+{
+  "title": "tmf-gitops: enable the service-ordering erasure consumer (ERASURE_REF_KEY, APP_ENV, erasure queue)",
+  "description": "Follow-up of real-gdpr-erasure-service-ordering-followups. The service-ordering erasure consumer is off unless SERVICE_ORDERING_ERASURE_QUEUE is set (RABBITMQ_PASSIVE_DECLARE=true: a queue missing from the broker topology would stop the service), and the service does not start outside dev/test/local without ERASURE_REF_KEY. The tmf-gitops enable-service-ordering release must therefore set ERASURE_REF_KEY from the customer-management-erasure Secret (clusters/dev/secrets/README.md, SOPS in enercon-gitops) and APP_ENV, and turn the consumer on with the queue name only after the broker topology has q.service-ordering.customer.erasure and its dlx/dlq (raise-gitops-service-ordering-erasure-items-followups). This needs the chart values of service-ordering-chart-erasure-env. Raise the tmf-gitops PR only for the owner to merge; do not merge it.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "tmf-gitops",
+  "depends_on": [
+    "real-gdpr-erasure-service-ordering-followups",
+    "service-ordering-chart-erasure-env",
+    "raise-gitops-service-ordering-erasure-items-followups"
+  ],
+  "checklist": [
+    {
+      "step": "tmf-gitops enable-service-ordering release values set env.erasure (ERASURE_REF_KEY from the customer-management-erasure Secret) and env.appEnv so LoadConsumerKeys starts outside dev/test/local",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops sets env.erasureQueue=q.service-ordering.customer.erasure on the service-ordering release only in or after the step that provisions that queue, its dlx and DLQ in the broker topology; until then SERVICE_ORDERING_ERASURE_QUEUE stays unset",
+      "done": false
+    }
+  ],
+  "decisions": [],
+  "questions": []
+}

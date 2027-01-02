@@ -41,6 +41,29 @@ func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 	assert.Contains(t, topologytest.Routes(t, "customer.events", "evt.customer.deleted"), "q.service-ordering.customer.erasure")
 }
 
+// The erasure consumer is off while SERVICE_ORDERING_ERASURE_QUEUE is unset: the broker declares
+// queues passively, so an image that consumed a queue the topology lacks would not start.
+func TestRun_ErasureConsumerIsOffByDefault(t *testing.T) {
+	var rec topologytest.Recorder
+	orig := newConsumerFunc
+	newConsumerFunc = rec.NewConsumerWithConnection
+	defer func() { newConsumerFunc = orig }()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, envWith(map[string]string{"DB_URL": newDatabase(t, "ordering_noerasure"), "SERVICE_ORDERING_ERASURE_QUEUE": ""}))
+	}()
+
+	require.True(t, rec.Await(5, 60*time.Second), "consumers recorded: %v", rec.Queues())
+	time.Sleep(500 * time.Millisecond) // a sixth consumer, were it wrongly built, would be recorded by now
+	cancel()
+	require.NoError(t, <-done)
+
+	assert.ElementsMatch(t, []string{"q.service.ordering", "q.service.ordering.resource", "q.service.ordering.activation", "q.service.ordering.cancel", "q.service.ordering.assurance"}, rec.Queues())
+}
+
 // The broker of the compose stack and of production is provisioned from definitions.json alone
 // (its queues are declared passively), so a binding missing there silently drops the command
 // and no service order is ever created. The queue dead-letters to its own exchange and

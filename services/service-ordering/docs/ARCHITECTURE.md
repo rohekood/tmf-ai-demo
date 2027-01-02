@@ -219,8 +219,9 @@ subject is the acting user the audit trigger records (the system user for a comm
   (default `30s`), the fulfilment timeout of section 9 (it covers the wait for activation results too).
   Activation has **no switch**: it is always on after allocation (see "Completion"). The erasure
   consumer (section 10) needs `ERASURE_REF_KEY` (the service does not start without it unless `APP_ENV` is
-  `dev`, `development`, `test` or `local`) and reads the queue name from `SERVICE_ORDERING_ERASURE_QUEUE`
-  (default `q.service-ordering.customer.erasure`).
+  `dev`, `development`, `test` or `local`) and reads the queue name from `SERVICE_ORDERING_ERASURE_QUEUE`.
+  The consumer is **off while that variable is unset** (there is no default): the broker declares queues
+  passively, so it is turned on (`q.service-ordering.customer.erasure`) only once the topology has the queue.
 * Compose: port 8096 (`SERVICE_ORDERING_PORT`), database `tmf_service_ordering_db` from
   `scripts/db-init.sql` (only on a fresh volume: `docker compose down -v`, or create it by hand).
 * **Deployment items not done (tmf-gitops work is on hold, nothing is raised there):** the Helm chart
@@ -266,8 +267,10 @@ customer's premises (`SiteID`, derived by the decomposition from the product's `
 2. the place id characteristics are removed from the items of the customer's orders;
 3. `service_orders.customer_id` of all the customer's orders becomes one fresh `erased-<uuid>` (the
    orders are kept, anonymised, as the supporting record of an invoiced product order, PERSONAL_DATA.md
-   4.7); the customer's orders stored under another form of the same id (upper case or braced uuid,
-   from before ids were canonicalised) are found too;
+   4.7); the customer's orders stored under another form of the same id (upper case, braced,
+   unhyphenated or `urn:uuid:`, from before ids were canonicalised) are found too: for a uuid customer
+   the erase first reads the forms `service_orders` holds (`withStoredForms`, one scan, no index) and
+   runs every statement for each of them;
 4. `audit.redact_subject` (migration `000011`, actor pseudonymisation on) redacts the audit rows: by
    `customer_id` for `service_orders` and by `service_order_id` for `service_order_items`; a
    `user_name` equal to the customer's id becomes the tombstone;

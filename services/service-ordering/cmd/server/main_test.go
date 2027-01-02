@@ -178,6 +178,9 @@ func testEnv(k string) string {
 	case "APP_ENV":
 		// The erasure keys: the public development key, as the tests of every erasing service.
 		return "test"
+	case "SERVICE_ORDERING_ERASURE_QUEUE":
+		// The erasure consumer is off unless named; the tests run it on its provisioned queue.
+		return "q.service-ordering.customer.erasure"
 	}
 	return ""
 }
