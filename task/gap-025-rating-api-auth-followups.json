@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-rating-api-auth review",
   "description": "Non-blocking findings from the review of PR #839 (https://github.com/rohekood/tmf-ai-demo/pull/839) for gap-025-rating-api-auth.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/rating, services/billing-invoicing",
   "depends_on": [
@@ -10,13 +10,27 @@
   "checklist": [
     {
       "step": "Billing's ratingclient keeps a cached token until it nears expiry even when Rating answers 401 (a rotated signing key or a revoked client): drop the cached token on a 401 and retry once (pkg/apiauth.ClientCredentials has no invalidate), with a test; today the bill runs answer 502 chargesUnavailable until the cache expires",
-      "done": false
+      "done": true
     },
     {
       "step": "gap-025-invoicing-periodic-run (the scheduler) must read Rating through the same ratingclient/RATING_CLIENT_* credential and must not add a second credential or an unauthenticated path: note it in that task's description when it starts",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T07:52:50Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 needed no new code: services/billing-invoicing/internal/adapter/tokenrefresh (Renewing + Do, merged in #1001/#1010) already drops the cached client-credentials token on a 401 and retries once, and ratingclient.page sends through tokenrefresh.Do with renewing(ratingTokens) wired in cmd/server/main.go. Verified by ratingclient TestCharges_A401DropsTheTokenAndThePageIsRequestedOnceMoreWithANewOne; both packages run at 100.0% coverage.",
+      "rationale": "The checklist text predates that work (it says pkg/apiauth has no invalidate, which is still true, and the billing-side wrapper is the fix). Re-implementing would duplicate it; pkg/ is untouched as instructed."
+    },
+    {
+      "timestamp": "2027-01-02T07:52:50Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2: the note was recorded as an appended decisions entry on gap-025-invoicing-periodic-run, not as a description edit.",
+      "rationale": "CLAUDE.md board rules forbid editing another task's checklist and make decisions append-only on every task; they do not list the description as editable, so it is left unchanged. A decisions entry is allowed and is read with the task when it starts. Rejected: a 'MOVED to' hand-off (not wanted) and editing the description. The item is ticked on the understanding that the note exists in that task's decisions, not its description."
+    }
+  ],
+  "stage": "implementing"
 }
