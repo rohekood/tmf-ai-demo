@@ -94,7 +94,12 @@ env:
   # ASSURANCE_OUTBOX_RETENTION, a Go duration: how long a PUBLISHED outbox row is kept before it is
   # pruned (service default 168h, 7 days).
   outboxRetention: "168h"
-  # Extra container env (list of EnvVar).
+  # Extra container env (list of EnvVar). When the broker topology is provisioned externally
+  # (GitOps), set RABBITMQ_PASSIVE_DECLARE=true here so the consumers and the publisher
+  # (pkg/rabbitmq) only check that their queues and exchanges exist instead of declaring them:
+  #   extra:
+  #     - name: RABBITMQ_PASSIVE_DECLARE
+  #       value: "true"
   extra: []
 
 # Database connection pool, per pod (DB_* env, pkg/dbpool). Postgres sees replicaCount x

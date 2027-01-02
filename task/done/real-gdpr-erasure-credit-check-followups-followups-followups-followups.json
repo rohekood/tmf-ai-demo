@@ -1,0 +1,46 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-credit-check-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR 1137 (task real-gdpr-erasure-credit-check-followups-followups-followups).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/credit-check",
+  "depends_on": [
+    "real-gdpr-erasure-credit-check-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "services/customer-management erasure_store_test: add a case where the stored outcome is empty (pre-migration NULL) and a nothing_found arrives, so the `prev.Outcome != \"\"` guard in AddConfirmation is pinned (deleting it currently survives)",
+      "done": true
+    },
+    {
+      "step": "services/customer-management erasure_store.go: use the typed constant erasure.OutcomeNothingFound (tmf/pkg/erasure) instead of the local string const outcomeNothingFound, or record why the postgres package avoids the dependency",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T20:22:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Kept the local const outcomeNothingFound but defined it as string(erasure.OutcomeNothingFound); left the empty-outcome test item unticked until CI runs it.",
+      "rationale": "The store compares against the string field domain.ErasureConfirmation.Outcome, so a string const derived from the typed constant avoids a cast at each use while removing the duplicated literal (the package already imports tmf/pkg/erasure). Rejected changing the domain field type (wider change). The new test case (c: empty then nothing_found) could not run locally: podman keyring quota error on container start; CI 'Go (customer-management)' is the evidence."
+    }
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-credit-check-followups-followups-followups-followups",
+    "pr_number": 1167,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1167",
+    "pushed_at": "2027-01-01T20:22:46Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T23:15:08Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1167",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Ran customer-management postgres and transport/http packages with -race -p 1 (100.0% coverage each, golangci-lint 0 issues, vet and gofmt clean). Mutation: removing the `prev.Outcome != \"\"` guard makes TestErasureStore_NothingFoundDoesNotReplaceAnInformativeOutcome fail (expected nothing_found, got empty), so item 1 is proven and ticked. Item 2 uses erasure.OutcomeNothingFound via string(); decision recorded. One full coverage-gate run hit a load timeout in TestHealthHandler_ServeHTTP_UpThenDownWhenBrokerConnectionCloses (unrelated); the package passed on rerun and CI Go (customer-management) is green."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T23:19:20Z",
+    "verdict": "merge",
+    "notes": "Re-ran postgres package with -race -p 1 (ok), customer-management coverage gate (100.0%), golangci-lint (0 issues). Repeated mutation: removing the prev.Outcome != \"\" guard makes TestErasureStore_NothingFoundDoesNotReplaceAnInformativeOutcome fail (expected nothing_found, got empty); reverted. Item 1 tick and item 2 (string(erasure.OutcomeNothingFound)) hold as worded; decision is append-only. Reviewer saw no follow-up for the health_test flake; created task real-gdpr-erasure-credit-check-followups-followups-followups-followups-followups to stabilise it."
+  }
+}

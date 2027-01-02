@@ -162,7 +162,13 @@ account only; the customer's name and id stayed for ever. It now erases the cust
   has no customer id, so its audit rows are matched by the account id, which becomes the tombstone, and the whitelist
   keeps ids, amounts, status, dates; a consent's audit rows are matched the same way and keep ids, text version, channel, order
   and times, migration 000012); `audit.logged_actions.user_name` equal to the customer (the customer's own
-  writes) is pseudonymised (`PseudonymiseActor`, 4.8, adopted here: migration 000009); (5) the tombstone ledger row;
+  writes) is pseudonymised (`PseudonymiseActor`, 4.8, adopted here: migration 000009); the function finds a subject's audit rows
+  through five expression indexes on `audit.logged_actions` (`original_data ->> 'account_id'` and `'customer_id'`, the same on
+  `new_data`, and `user_name`; migrations 000013 to 000017, one `CREATE INDEX CONCURRENTLY` file each, the kit's
+  `AuditRedactIndexMigrations`) instead of reading every audit row (measured by the kit: 4 to 6 s over 1 000 000 audit rows scanning,
+  13 to 24 ms indexed), and migration 000018 re-renders it with `IndexedLookup`. Rolling back past 000018 needs nothing: the
+  older function is correct with the indexes, only slow; a failed index build leaves an `INVALID` index to drop by hand
+  (MIGRATIONS.md s.3); (5) the tombstone ledger row;
   (6) the confirmation `evt.privacy.customer.erased` in the outbox, with the correlation id and no user. The relay publishes
   it to `privacy.events` (`OutboxWorker.exchangeFor`), the service's own events to `ex.domain.billing` as before.
 * **Idempotent.** A second delivery finds no account of the id (it carries a tombstone id now), changes nothing,

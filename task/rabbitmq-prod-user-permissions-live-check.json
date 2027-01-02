@@ -1,0 +1,20 @@
+{
+  "title": "Confirm RabbitMQ tmf_* permissions against the applied production user on the live broker",
+  "description": "Hand-off from gap-025-customer-created-exchange-mismatch-followups-followups (PR #1253). Needs someone with production broker access (for example GET /api/permissions/tmf/<user> on the management API) because no worker has it. Static evidence is in that task's decisions: the customer.events -> tmf.events binding is a Binding CRD on tmf-gitops main (customer-management/bindings.yaml) declared by the topology operator with rabbitmq-topology-credentials, and scripts/rabbitmq-setup-prod.sh gives tmf_* configure empty, write and read .*, which covers read on customer.events and write on tmf.events. This task confirms that against what is actually applied.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "scripts/rabbitmq-setup-prod.sh",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "The production RabbitMQ user (scripts/rabbitmq-setup-prod.sh) must be allowed to bind exchange to exchange: binding customer.events -> tmf.events needs write on tmf.events and read on customer.events; check the permission patterns there once gitops resumes (configure is empty, write and read are .* today, which suffices, but confirm against the applied user)",
+      "done": false
+    },
+    {
+      "step": "Correction to the item above: tmf-gitops is no longer on hold and the binding is applied from gitops main (PR #29); confirm the permissions against the applied production user now, not 'once gitops resumes'",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

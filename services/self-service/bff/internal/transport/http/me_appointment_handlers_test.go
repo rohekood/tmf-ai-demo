@@ -110,11 +110,40 @@ func TestAppointmentSlots_OwnerSeesTheFreeSlotsAndNothingElse(t *testing.T) {
 	if got := strings.TrimSpace(rr.Body.String()); got != want {
 		t.Errorf("body = %s, want %s", got, want)
 	}
-	if len(e.appt.requests) != 1 || e.appt.requests[0] != "POST /tmf-api/appointment/v4/searchTimeSlot" {
+	if len(e.appt.requests) != 2 || e.appt.requests[1] != "POST /tmf-api/appointment/v4/searchTimeSlot" {
 		t.Fatalf("upstream = %v", e.appt.requests)
 	}
-	if e.appt.bodies[0] != `{"relatedPlace":{"city":"Tallinn","postcode":"10111"}}` {
-		t.Errorf("search body = %s", e.appt.bodies[0])
+	if e.appt.bodies[1] != `{"relatedPlace":{"city":"Tallinn","postcode":"10111"}}` {
+		t.Errorf("search body = %s", e.appt.bodies[1])
+	}
+}
+
+// A reschedule search is for the booked place: whatever the customer types (or mistypes) is ignored.
+func TestAppointmentSlots_WithALiveAppointmentSearchTheBookedPlaceNotTheTypedOne(t *testing.T) {
+	for name, typed := range map[string]string{"another city": `{"city":"Tartu","postcode":"50090"}`, "nothing": `{}`, "no body": ""} {
+		e := liveEnv(t)
+
+		rr := call(e.mux, "POST", apptPath+"/slots", typed, "user@example.com")
+
+		if rr.Code != 200 {
+			t.Fatalf("%s: got %d %q", name, rr.Code, rr.Body.String())
+		}
+		if got := e.appt.bodies[len(e.appt.bodies)-1]; got != `{"relatedPlace":{"city":"Tallinn","postcode":"10111"}}` {
+			t.Errorf("%s: search body = %s, want the booked place", name, got)
+		}
+	}
+	// A cancelled appointment is not live: the typed area applies to the new booking.
+	e := newApptEnv(t, 200, apptOrder)
+	e.appt.list = `[{"id":"old","status":"cancelled","relatedPlace":{"city":"Tallinn"}}]`
+	call(e.mux, "POST", apptPath+"/slots", `{"city":"Tartu"}`, "user@example.com")
+	if got := e.appt.bodies[len(e.appt.bodies)-1]; got != `{"relatedPlace":{"city":"Tartu"}}` {
+		t.Errorf("cancelled: search body = %s", got)
+	}
+	// An upstream failure reading the appointments is a 502.
+	e = newApptEnv(t, 200, apptOrder)
+	e.appt.listStatus = 500
+	if rr := call(e.mux, "POST", apptPath+"/slots", `{}`, "user@example.com"); rr.Code != 502 {
+		t.Errorf("list failure: %d, want 502", rr.Code)
 	}
 }
 
@@ -125,19 +154,19 @@ func TestAppointmentSlots_NoAreaAndNoBodySearchEverywhere(t *testing.T) {
 
 		rr := call(e.mux, "POST", apptPath+"/slots", body, "user@example.com")
 
-		if rr.Code != 200 || strings.TrimSpace(rr.Body.String()) != `{"slots":[]}` || e.appt.bodies[0] != `{}` {
+		if rr.Code != 200 || strings.TrimSpace(rr.Body.String()) != `{"slots":[]}` || e.appt.bodies[1] != `{}` {
 			t.Errorf("%s: got %d %q, upstream body %q", name, rr.Code, rr.Body.String(), e.appt.bodies)
 		}
 	}
 	e := newApptEnv(t, 200, apptOrder)
 	call(e.mux, "POST", apptPath+"/slots", `{"city":"Tartu"}`, "user@example.com")
-	if e.appt.bodies[0] != `{"relatedPlace":{"city":"Tartu"}}` {
-		t.Errorf("city only: %s", e.appt.bodies[0])
+	if e.appt.bodies[1] != `{"relatedPlace":{"city":"Tartu"}}` {
+		t.Errorf("city only: %s", e.appt.bodies[1])
 	}
 	e = newApptEnv(t, 200, apptOrder)
 	call(e.mux, "POST", apptPath+"/slots", `{"postcode":"50090"}`, "user@example.com")
-	if e.appt.bodies[0] != `{"relatedPlace":{"postcode":"50090"}}` {
-		t.Errorf("postcode only: %s", e.appt.bodies[0])
+	if e.appt.bodies[1] != `{"relatedPlace":{"postcode":"50090"}}` {
+		t.Errorf("postcode only: %s", e.appt.bodies[1])
 	}
 }
 
@@ -575,9 +604,9 @@ func TestAppointment_EveryCallCarriesTheServiceToken(t *testing.T) {
 		t.Fatalf("book: %d %s", rr.Code, rr.Body.String())
 	}
 
-	// slots (1), get (1), book (list + create = 2)
-	if len(*auths) != 4 {
-		t.Fatalf("upstream calls = %d, want 4", len(*auths))
+	// slots (list + search = 2), get (1), book (list + create = 2)
+	if len(*auths) != 5 {
+		t.Fatalf("upstream calls = %d, want 5", len(*auths))
 	}
 	for i, a := range *auths {
 		if a != "Bearer appt-token" {

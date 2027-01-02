@@ -1,0 +1,20 @@
+{
+  "title": "Carry the amqp-broker-readiness-rollout decision hand-off from the helper proposal",
+  "description": "Hand-off from amqp-broker-readiness-rollout-helper-proposal (PR #1261). That task decided per-service awaitBroker copies with no shared pkg/ helper (see its decisions entry) but may not edit the checklist of amqp-broker-readiness-rollout. These two items were MOVED here verbatim so the decision is not lost: the rollout's owner or its own PR should record the decision and reference the proposal, and confirm it.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/qualification",
+  "depends_on": [
+    "amqp-broker-readiness-rollout-helper-proposal"
+  ],
+  "checklist": [
+    {
+      "step": "The decision to keep per-package awaitBroker copies cites amqp-broker-readiness-rollout as already using the per-service copy, but that task is still open and its first checklist item (decide per-service copy vs shared pkg/ helper) is undecided. When that decision lands, confirm it is per-service copy; if it chooses a shared pkg/ helper, revisit the three qualification copies.",
+      "done": false
+    },
+    {
+      "step": "Rollout owner's decision on per-service copy versus shared pkg/ helper is recorded (by the rollout task's own PR or owner) and this proposal is referenced from it.",
+      "done": false
+    }
+  ]
+}

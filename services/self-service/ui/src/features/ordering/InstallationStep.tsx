@@ -73,6 +73,8 @@ interface PickerProps {
     onAction: (slot: InstallationSlot) => void;
     /** Buttons next to the action (the way back). */
     extra?: ReactNode;
+    /** The area is the booked place (the BFF resolves it), so the customer types none. */
+    areaFixed?: boolean;
 }
 
 /** The area form, the free slots grouped by day and the button that acts on the chosen one. */
@@ -87,26 +89,28 @@ function SlotPicker(p: PickerProps) {
                     p.onSearch();
                 }}
             >
-                <div className="form-grid">
-                    <FormField label="City" htmlFor="installation-city" hint="Leave both empty for any area.">
-                        <input
-                            id="installation-city"
-                            type="text"
-                            maxLength={100}
-                            value={p.area.city}
-                            onChange={(e) => p.onAreaChange({ ...p.area, city: e.target.value })}
-                        />
-                    </FormField>
-                    <FormField label="Postcode" htmlFor="installation-postcode">
-                        <input
-                            id="installation-postcode"
-                            type="text"
-                            maxLength={100}
-                            value={p.area.postcode}
-                            onChange={(e) => p.onAreaChange({ ...p.area, postcode: e.target.value })}
-                        />
-                    </FormField>
-                </div>
+                {!p.areaFixed && (
+                    <div className="form-grid">
+                        <FormField label="City" htmlFor="installation-city" hint="Leave both empty for any area.">
+                            <input
+                                id="installation-city"
+                                type="text"
+                                maxLength={100}
+                                value={p.area.city}
+                                onChange={(e) => p.onAreaChange({ ...p.area, city: e.target.value })}
+                            />
+                        </FormField>
+                        <FormField label="Postcode" htmlFor="installation-postcode">
+                            <input
+                                id="installation-postcode"
+                                type="text"
+                                maxLength={100}
+                                value={p.area.postcode}
+                                onChange={(e) => p.onAreaChange({ ...p.area, postcode: e.target.value })}
+                            />
+                        </FormField>
+                    </div>
+                )}
                 <Button variant="secondary" type="submit" loading={p.searching}>
                     {p.slots ? 'Refresh free slots' : 'Show free slots'}
                 </Button>
@@ -188,10 +192,11 @@ export function InstallationStepView(p: ViewProps) {
             <section className="card installation" aria-labelledby="installation-title" data-testid="installation-reschedule">
                 <h2 className="section-title" id="installation-title">Choose a new time</h2>
                 <p className="field-hint">
-                    Your visit is now on {formatSlot(p.appointment)}. Pick another free slot in the same area. Times are in UTC.
+                    Your visit is now on {formatSlot(p.appointment)}. Free slots are shown for the address of your booking. Times are in UTC.
                 </p>
                 <SlotPicker
                     {...p}
+                    areaFixed
                     actionLabel="Move to selected slot"
                     acting={c.moving}
                     actionError={c.moveError}

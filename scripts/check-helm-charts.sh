@@ -8,6 +8,7 @@
 # opt-in exclusive mode, no workload mounts its service account token by default, and (when kubeconform is on PATH)
 # that every rendered manifest is schema-valid. Works on a temp copy so `helm dependency update`
 # never leaves charts/ behind in the repository.
+# Prerequisites: helm, python3 with PyYAML and perl (has_guard strips template comments with it); kubeconform is optional.
 set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
@@ -17,6 +18,7 @@ cp -R "$repo/releases/charts" "$tmp/charts"
 cd "$tmp/charts"
 rm -rf tmf-platform/charts
 
+command -v perl >/dev/null || { echo "FAIL: this script needs perl on PATH (has_guard strips {{/* */}} template comments with it)" >&2; exit 1; }
 python3 -I -c 'import yaml' 2>/dev/null || { echo "FAIL: this script needs python3 with PyYAML (python3 -c 'import yaml' failed)" >&2; exit 1; }
 # Chart.lock must agree with the subcharts: every locked version equals the subchart's Chart.yaml
 # version, and `helm dependency build` (which restores exactly what the lock pins and rejects a lock
@@ -140,6 +142,12 @@ printf '%s\n' '{{/* fail "autoscaling.enabled needs x */}}' >"$tmp/guard.comment
 has_guard "$tmp/guard.comment.yaml" && fail "has_guard accepts a commented-out guard"
 printf '%s\n' '{{- if not .Values.x }}' '{{- fail "autoscaling.enabled needs x" }}' '{{- end }}' >"$tmp/guard.real.yaml"
 has_guard "$tmp/guard.real.yaml" || fail "has_guard rejects a real guard"
+printf '%s\n' '{{- /* fail "autoscaling.enabled needs x" */ -}}' >"$tmp/guard.trim.yaml"
+has_guard "$tmp/guard.trim.yaml" && fail "has_guard accepts a guard commented out with trim markers"
+printf '%s\n' '{{/*' '  fail "autoscaling.enabled needs x"' '*/}}' >"$tmp/guard.multiline.yaml"
+has_guard "$tmp/guard.multiline.yaml" && fail "has_guard accepts a guard inside a multi-line comment"
+printf '%s\n' '{{- /* note */ -}}' '{{- fail "autoscaling.enabled needs x" }}' >"$tmp/guard.after.yaml"
+has_guard "$tmp/guard.after.yaml" || fail "has_guard rejects a real guard that follows a trim-marker comment"
 
 mocks=" mock-billing mock-gis "
 # Charts with no HPA: the mocks must stay one consumer.

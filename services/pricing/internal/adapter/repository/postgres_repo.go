@@ -211,8 +211,8 @@ func (r *postgresRepo) GetUsagePrice(ctx context.Context, offeringID, usageType 
 	return domain.UsagePrice{}, false, nil
 }
 
-func (r *postgresRepo) UpsertCustomerTier(ctx context.Context, customerID, tier string, at time.Time) error {
-	row := CustomerTierTable{ID: customerID, Tier: tier, SourceUpdatedAt: at}
+func (r *postgresRepo) UpsertCustomerTier(ctx context.Context, customerID, tier, country string, at time.Time) error {
+	row := CustomerTierTable{ID: customerID, Tier: tier, Country: country, SourceUpdatedAt: at}
 	return r.withUser(ctx, func(tx *gorm.DB) error {
 		// A tier of an erased customer is not stored: the erase deleted it and this event (late or
 		// redelivered) would bring the customer's id back. The check holds the customer's lock.
@@ -221,7 +221,7 @@ func (r *postgresRepo) UpsertCustomerTier(ctx context.Context, customerID, tier 
 		}
 		return tx.Clauses(clause.OnConflict{
 			Columns:   []clause.Column{{Name: "id"}},
-			DoUpdates: clause.AssignmentColumns([]string{"tier", "updated_at", "source_updated_at"}),
+			DoUpdates: clause.AssignmentColumns([]string{"tier", "country", "updated_at", "source_updated_at"}),
 			Where:     newerThan("customer_tiers"),
 		}).Create(&row).Error
 	})
@@ -237,6 +237,15 @@ func (r *postgresRepo) GetCustomerTier(ctx context.Context, customerID string) (
 		return "", false, fmt.Errorf("db get customer tier failed: %w", err)
 	}
 	return row.Tier, true, nil
+}
+
+func (r *postgresRepo) GetCustomerCountry(ctx context.Context, customerID string) (string, error) {
+	var row CustomerTierTable
+	err := r.db.WithContext(ctx).Select("country").Limit(1).Find(&row, "id = ?", customerID).Error
+	if err != nil {
+		return "", fmt.Errorf("db get customer country failed: %w", err)
+	}
+	return row.Country, nil
 }
 
 // nullTime stores a zero time as NULL (an open bound).

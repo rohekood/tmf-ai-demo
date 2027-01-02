@@ -1,0 +1,72 @@
+{
+  "title": "Follow-ups from gap-025-assurance-resume-failed-service-order review",
+  "description": "Non-blocking findings from the review of PR #922 (https://github.com/rohekood/tmf-ai-demo/pull/922) of gap-025-assurance-resume-failed-service-order.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/service-ordering, scripts/rabbitmq/definitions.json",
+  "depends_on": [
+    "gap-025-assurance-resume-failed-service-order"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/service-ordering/values.yaml (comment near line 66) lists the queues the service consumes and omits q.service.ordering.assurance (evt.troubleticket.resolved from ex.domain.assurance); add it, with the chart and umbrella version bumps (umbrella >= 0.51.0 over main) and helm lint --strict plus scripts/check-helm-charts.sh",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T23:53:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Comment-only change: service-ordering chart 0.1.0 -> 0.1.1 and umbrella 0.57.0 -> 0.57.1 (patch), Chart.lock refreshed from a temp copy. scripts/rabbitmq/definitions.json untouched (queue already provisioned by the parent task).",
+      "rationale": "No values or templates change, so a minor bump is not warranted; KUBERNETES.md section 6 still requires the chart and umbrella bump. Rejected a minor bump as needless churn. The umbrella is above the 0.51.0 the item asked for."
+    },
+    {
+      "timestamp": "2027-01-02T01:55:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-bumped tmf-platform umbrella to 0.58.2 after rebase onto main (0.58.0).",
+      "rationale": "Assigned version in the rebase batch; Chart.lock regenerated from a temp copy. service-ordering stays 0.1.1 (main is 0.1.0)."
+    },
+    {
+      "timestamp": "2027-01-02T04:04:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-bumped after rebase onto main 0.58.1 (#1254): umbrella stays 0.58.2 and Chart.lock regenerated (service-ordering 0.1.1).",
+      "rationale": "Mechanical rebase; main moved the umbrella to 0.58.1, so the PR's 0.58.2 remains the next version."
+    },
+    {
+      "timestamp": "2027-01-02T04:59:39Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-bumped umbrella after rebase onto main 0.58.5 (#1281): 0.58.2 -> 0.58.7; Chart.lock regenerated.",
+      "rationale": "Mechanical rebase; main moved the umbrella to 0.58.5, so the PR takes its assigned next version 0.58.7."
+    },
+    {
+      "timestamp": "2027-01-02T06:20:08Z",
+      "recorded_by": "orchestrator",
+      "decision": "Rebased on main (tmf-platform umbrella 0.67.1 after #1292 and later merges). Umbrella re-bumped 0.58.7 -> 0.73.0; service-ordering stays 0.1.1 (main did not bump it). Chart.lock refreshed with the docs/KUBERNETES.md section 6 temp-copy recipe; scripts/check-helm-charts.sh and the default umbrella helm template render pass.",
+      "rationale": "Main's umbrella moved to 0.67.1, above the PR's 0.58.7; 0.73.0 is the umbrella version the orchestrator assigned this PR (0.70.0, 0.71.0 and 0.78.0+ are reserved elsewhere)."
+    },
+    {
+      "timestamp": "2027-01-02T07:15:43Z",
+      "recorded_by": "orchestrator",
+      "decision": "Rebased on main (tmf-platform umbrella 0.74.0 after #1260, plus #1332 and #1334). Umbrella moves from 0.73.0 to 0.80.0 (the next free version; 0.70.0 and 0.71.0 are reserved and 0.75.0 to 0.79.0 are held by other open chart PRs); service-ordering stays 0.1.1 (main's is still 0.1.0). No migrations or Go changes in this PR. Chart.lock refreshed with the docs/KUBERNETES.md section 6 temp-copy recipe; scripts/check-helm-charts.sh and the default umbrella helm template render pass.",
+      "rationale": "Main's umbrella moved to 0.74.0, past this PR's earlier 0.73.0, so the PR takes the next free umbrella version above the other open chart PRs."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-assurance-resume-failed-service-order-followups",
+    "pr_number": 1258,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1258",
+    "pushed_at": "2027-01-01T23:54:05Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T23:56:39Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1258",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Comment-only chart change. Queue q.service.ordering.assurance, exchange ex.domain.assurance and key evt.troubleticket.resolved match scripts/rabbitmq/definitions.json (queue, dlx, dlq, binding) and services/service-ordering/cmd/server/main.go and handler.HandleTicketResolved. Chart 0.1.1 / umbrella 0.57.1 with Chart.lock refreshed; check-helm-charts.sh OK; validate_tasks.py clean. Non-blocking: umbrella 0.57.1 also claimed by #1254 (later merge rebases); the same comment still wrongly says the service reads no ERASURE_REF_KEY and consumes no erasure event (tracked in gap-025-assurance-resume-failed-service-order-followups-followups)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T05:06:16Z",
+    "verdict": "merge",
+    "notes": "Re-confirmed after rebase onto main (umbrella 0.58.5 -> 0.58.7). Diff vs origin/main is still the reviewed change (service-ordering values.yaml comment, chart 0.1.1) plus umbrella 0.58.7 and regenerated Chart.lock (service-ordering 0.1.1, no Go changes). scripts/check-helm-charts.sh OK. helm dependency build in a temp copy succeeded and its Chart.lock matches. Re-bump decision recorded (2027-01-02T04:59:39Z). Board validator: 1315 files, no violations. Comment-only change, no smoke."
+  }
+}

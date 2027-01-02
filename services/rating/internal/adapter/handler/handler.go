@@ -27,6 +27,12 @@ const (
 	// UsagePath is the TMF635 usage collection the usage source posts its records to.
 	UsagePath = "/tmf-api/usageManagement/v4/usage"
 
+	// OrderRatingPath is the operator's endpoint to rate a completed order that carries no VAT rate by hand.
+	OrderRatingPath = "/tmf-api/rating/v1/orderRating"
+
+	// maxOrderRatingBody bounds the body (an order id and the rates).
+	maxOrderRatingBody = 256 << 10
+
 	// maxUsageBody bounds a usage record's body.
 	maxUsageBody = 16 << 10
 
@@ -44,6 +50,8 @@ const (
 	// ScopeUsageWrite lets a usage source (mediation, an operator) post usage records for any
 	// billing account; no customer token may.
 	ScopeUsageWrite = "usage:write"
+	// ScopeOrderRate lets an operator rate an order by hand (OrderRatingPath); no customer token may.
+	ScopeOrderRate = "order:rate"
 )
 
 // REST serves the read API and the usage ingest. Every request needs a valid bearer token (a 401 otherwise, also for an
@@ -66,6 +74,7 @@ func (h *REST) Register(mux *http.ServeMux) {
 	h.route(mux, "GET "+ChargePath, h.listCharges)
 	h.route(mux, "GET "+ChargePath+"/{id}", h.getCharge)
 	h.route(mux, "POST "+UsagePath, h.postUsage)
+	h.route(mux, "POST "+OrderRatingPath, h.postOrderRating)
 	h.route(mux, "/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "notFound", "no such resource")
 	})
@@ -208,6 +217,48 @@ func (h *REST) postUsage(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// postOrderRating rates a completed order that was dead-lettered for want of a VAT rate. The body
+// is the order's id and taxRates, the operator's rate for the recurring price of each named item
+// key, and nothing else: a body with any other member (customerId, items, quantities, prices) is a
+// 400, so no customer or price is ever taken from the caller. Rating reads the order from Order
+// Management (TMF622 productOrder/{id}) and rates that. 201 with the charges it stored, 200 with
+// none when a racing consumer rated it first, 400 for rates that do not fit the order, 404 for an
+// unknown order, 409 for an order that is not completed or is rated already, 422 for an order that
+// still cannot be rated, 501 when Rating has no Order Management, 502 when it cannot be read.
+func (h *REST) postOrderRating(w http.ResponseWriter, r *http.Request) {
+	p, _ := apiauth.PrincipalFrom(r.Context())
+	if !p.HasScope(ScopeOrderRate) {
+		forbidden(w, ScopeOrderRate, "the token does not allow this: it needs the "+ScopeOrderRate+" scope")
+		return
+	}
+	var in struct {
+		OrderID  string                 `json:"orderId"`
+		TaxRates map[string]json.Number `json:"taxRates"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxOrderRatingBody))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&in); err != nil {
+		writeError(w, http.StatusBadRequest, "badRequest", "the body must be {orderId, taxRates} and nothing else: the order is read from Order Management")
+		return
+	}
+	// The audit trigger attributes the write to the operator.
+	ctx := context.WithValue(r.Context(), rabbitmq.ContextKeyUserID, p.Subject)
+	charges, err := h.svc.RateOrderWithTaxRates(ctx, in.OrderID, in.TaxRates)
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	out := make([]chargeDTO, len(charges))
+	for i, c := range charges {
+		out[i] = fromCharge(c)
+	}
+	status := http.StatusOK
+	if len(out) > 0 {
+		status = http.StatusCreated
+	}
+	writeJSON(w, status, out)
+}
+
 // writeFailure maps a use case error to its status. Anything unrecognised is a 500 whose cause
 // is logged and never sent to the client.
 func writeFailure(w http.ResponseWriter, err error) {
@@ -216,6 +267,19 @@ func writeFailure(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "badRequest", "a billingAccount.id of 1-128 characters is required")
 	case errors.Is(err, domain.ErrNotFound):
 		writeError(w, http.StatusNotFound, "notFound", "no such resource")
+	case errors.Is(err, domain.ErrOrderNotCompleted):
+		writeError(w, http.StatusConflict, "orderNotCompleted", err.Error())
+	case errors.Is(err, domain.ErrOrderRated):
+		writeError(w, http.StatusConflict, "orderRated", err.Error())
+	case errors.Is(err, domain.ErrOrdersDisabled):
+		writeError(w, http.StatusNotImplemented, "orderRatingDisabled", err.Error())
+	case errors.Is(err, domain.ErrOrdersUnavailable):
+		slog.Error("order could not be read", "error", err)
+		writeError(w, http.StatusBadGateway, "orderUnavailable", "the order could not be read from Order Management, retry later")
+	case errors.Is(err, domain.ErrInvalidRating):
+		writeError(w, http.StatusBadRequest, "badRequest", err.Error())
+	case errors.Is(err, domain.ErrInvalidEvent):
+		writeError(w, http.StatusUnprocessableEntity, "invalidOrder", err.Error())
 	case errors.Is(err, domain.ErrInvalidUsage):
 		writeError(w, http.StatusBadRequest, "badRequest", err.Error())
 	case errors.Is(err, domain.ErrUsageConflict):

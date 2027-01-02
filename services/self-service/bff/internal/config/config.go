@@ -94,6 +94,11 @@ type Config struct {
 	// 502 on the appointment routes).
 	AppointmentClientID     string
 	AppointmentClientSecret string
+	// RecommendationURL is the base URL of Recommendation's TMF680 API (RECOMMENDATION_URL, default
+	// empty: off). The BFF serves a customer their own up-sell and cross-sell offers from it
+	// (GET /api/me/recommendations); where it is not deployed the route stays unregistered (404) and
+	// the UI shows nothing. The API takes no credential yet (gap-025-recommendation-api-auth).
+	RecommendationURL string
 	// Payment says how the shop's browser captures a payment method (PAYMENT_CAPTURE_*); see
 	// PaymentCapture. The mock capture is refused in production unless allowed.
 	Payment PaymentCapture
@@ -125,6 +130,7 @@ func Load() *Config {
 	cfg.AppointmentURL = strings.TrimRight(getEnv("APPOINTMENT_URL", ""), "/")
 	cfg.AppointmentClientID = getEnv("APPOINTMENT_CLIENT_ID", "")
 	cfg.AppointmentClientSecret = getEnv("APPOINTMENT_CLIENT_SECRET", "")
+	cfg.RecommendationURL = strings.TrimRight(getEnv("RECOMMENDATION_URL", ""), "/")
 	if cfg.EventsQueueMode == "" {
 		cfg.EventsQueueMode = EventsQueueShared
 	}
