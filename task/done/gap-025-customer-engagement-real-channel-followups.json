@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-customer-engagement-real-channel review",
   "description": "Non-blocking findings from the review of PR #1275 (https://github.com/rohekood/tmf-ai-demo/pull/1275), parent task gap-025-customer-engagement-real-channel.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/customer-engagement, services/customer-management",
   "skill": "service-architecture-review",
@@ -63,7 +63,6 @@
       "rationale": "Follows the existing GEO_ADDRESS_ID_KEY dev-only default pattern. Rejected: a required-value (${VAR:?}) form, which would break plain compose up for everyone not using smtp; rejected an empty default, which fails closed and breaks the smtp flow. Charts and gitops untouched (wiring follow-up). The opt-in smtp flow was not run against a live stack: host load is very high, so only `docker compose config` validation was done."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-customer-engagement-real-channel-followups",
     "pr_number": 1373,
@@ -71,16 +70,10 @@
     "pushed_at": "2027-01-02T08:29:58Z"
   },
   "review": {
-    "reviewed_at": "2027-01-02T08:37:18Z",
+    "reviewed_at": "2027-01-02T08:42:09Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1373",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Regression in the documented local e-mail flow: docker-compose.yml passes CUSTOMER_CONTACT_QUERY_TOKEN to neither customer-management nor customer-engagement, so NOTIFICATION_CHANNEL=smtp with the mail-catcher (the opt-in flow documented in the compose comment) now fails every send as a FORBIDDEN lookup. Pass CUSTOMER_CONTACT_QUERY_TOKEN=${CUSTOMER_CONTACT_QUERY_TOKEN:-} to both services (a dev default or a documented required value when smtp is on) and say so in the compose smtp comment; the wiring follow-up covers charts and gitops only.",
-        "file": "docker-compose.yml",
-        "line": 721
-      }
-    ],
-    "notes": "Coverage gate 100% for both modules, golangci-lint 0 issues, go vet clean, gofmt clean, citations ok (248), board validator clean. Mutation (claimed_at condition removed from settleClaimed) fails the repository tests; reverted. Only customer-engagement sends contact; pricing, recommendation, assurance, BFF never do, so no other caller gets FORBIDDEN. Default log channel does not query the contact. tmf-gitops deploys customer-management only, no customer-engagement, so nothing deployed breaks. RecordSendFailure has one caller, which handles ErrClaimLost. Fence: Truncate(Microsecond) matches timestamptz. Shared secret is acceptable as an interim trust model (constant time, fail closed, never logged) with the broker-user follow-up. CI: '* docs/interfaces/' in scripts/ci-module-inputs.txt makes every module run, so CI is slow and PR waits on #1301 (open); CI was still pending at review time."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1. Compose now passes CUSTOMER_CONTACT_QUERY_TOKEN to customer-management (main.go reads it via getEnvFn) and customer-engagement (getEnv), same name, same dev-only default; default appears only in docker-compose.yml (not charts or gitops) and is named dev-only. docker compose config ok. Coverage gate 100% for services/customer-management and services/customer-engagement; golangci-lint 0 issues both; board validator clean; round 0 findings still hold. Unit and contract tests prove the token path (asker presents token on contact query only, manager fails closed), so the unrun live smtp compose flow is non-blocking and tracked in the followups task. Open PRs also editing docker-compose.yml: 1299, 1296, 1269, 1234, 1110, 1107, 1091 (different hunks; textual conflict unlikely, non-blocking). CI: Go jobs not shown, only Analyze jobs pending at review time; PR still waits on #1301."
   }
 }

@@ -15,6 +15,10 @@
     {
       "step": "The 'Contact query refused' WARN is logged per refused request: rate-limit or sample it (a misconfigured or hostile client on the broker can flood the log), keeping one metric counter of refusals",
       "done": false
+    },
+    {
+      "step": "Run the opt-in smtp flow live once the host is quiet (NOTIFICATION_CHANNEL=smtp with the mail-catcher profile, no token set) and confirm the catcher receives the mail with the compose dev-only default token; the compose change was only validated with docker compose config",
+      "done": false
     }
   ],
   "questions": [],
