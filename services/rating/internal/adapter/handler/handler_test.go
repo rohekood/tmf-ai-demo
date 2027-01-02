@@ -40,6 +40,19 @@ type fakeSvc struct {
 	usageUser any
 	usageRes  ports.UsageResult
 	usageErr  error
+
+	ratedBy    []string
+	ratesIn    map[string]json.Number
+	ratedUser  any
+	ratedOut   []domain.Charge
+	ratedError error
+}
+
+func (f *fakeSvc) RateOrderWithTaxRates(ctx context.Context, orderID string, rates map[string]json.Number) ([]domain.Charge, error) {
+	f.ratedBy = append(f.ratedBy, orderID)
+	f.ratesIn = rates
+	f.ratedUser = ctx.Value(rabbitmq.ContextKeyUserID)
+	return f.ratedOut, f.ratedError
 }
 
 func (f *fakeSvc) RateUsage(ctx context.Context, u domain.UsageRecord) (ports.UsageResult, error) {

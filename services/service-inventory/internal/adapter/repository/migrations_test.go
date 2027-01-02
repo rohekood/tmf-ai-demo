@@ -90,6 +90,7 @@ func TestMigrations_RoundTripWithTheAuditTrigger(t *testing.T) {
 	assert.True(t, hasTerminatedTable(), "000004 remembers terminated service items")
 	assert.Error(t, db.Exec(`INSERT INTO terminated_service_items (product_order_id, service_order_item_id) VALUES ('po', 'i'), ('po', 'i')`).Error, "one row per item")
 
+	require.NoError(t, m.Steps(-4), "000010 (indexed lookup function) and 000007 to 000009 (its indexes): see audit_index_migrations_test.go")
 	require.NoError(t, m.Steps(-1), "000006 down")
 	require.NoError(t, m.Steps(-1), "000005 down")
 	assert.True(t, hasTerminatedTable())

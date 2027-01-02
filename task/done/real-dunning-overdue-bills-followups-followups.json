@@ -1,0 +1,46 @@
+{
+  "title": "Follow-ups from real-dunning-overdue-bills-followups review",
+  "description": "Non-blocking findings from the review of PR #1160 (https://github.com/rohekood/tmf-ai-demo/pull/1160) of real-dunning-overdue-bills-followups.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/billing-invoicing",
+  "depends_on": [
+    "real-dunning-overdue-bills-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Service.failing (consecutive-failure counter) only drops a bill when one of its steps ends without an error, so a bill that fails and then leaves the open set (e.g. paid out of band) stays in the map for the process lifetime: prune entries not seen in a pass (or bound the map), with a test",
+      "done": true
+    },
+    {
+      "step": "OpenCases is now ordered by bill id instead of overdue_at, so under a backlog larger than a pass can work the oldest overdue bills are no longer first: decide if that matters (e.g. a composite keyset cursor on overdue_at, bill_id) and record the decision",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T06:09:06Z",
+      "recorded_by": "task-worker",
+      "decision": "Keep OpenCases ordered and paged by bill id; no composite (overdue_at, bill_id) cursor and no schema change. The failing map is pruned at the end of each DunningPass to the bills that pass saw (open cases plus fresh overdue).",
+      "rationale": "DunningPass pages through the whole open set every pass (workOpenCases runs until a short page), so ordering decides no bill's chance of being worked; it would matter only if a pass were capped, which it is not. Neither TMF (TMF678 defines no collection order or dunning) nor the repo design docs require oldest-first. A composite cursor would want an index on (overdue_at, bill_id), i.e. a migration, and #1248 and #1306 already add billing-invoicing migrations. Follow-up only if a per-pass cap is introduced: then order by overdue_at, bill_id with an index. Rejected: bounding the map by size (drops live counters arbitrarily). Side effect noted: a fresh overdue bill beyond the NewOverdue batch restarts its count."
+    }
+  ],
+  "git": {
+    "branch": "task/real-dunning-overdue-bills-followups-followups",
+    "pr_number": 1340,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1340",
+    "pushed_at": "2027-01-02T06:20:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T06:17:57Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1340",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests with -race pass, coverage gate 100%, golangci-lint clean; mutation (removing forgetUnseen) fails both new tests. The failing counter only drives a log-only stuck alert (stuckAfter), so a fresh bill beyond the NewOverdue batch restarting its count does not stop any retry: non-blocking, tracked in the followups task. Ordering decision is sound: TMF678 defines no collection order or dunning, and DunningPass scans the whole open set, so order decides nothing."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T06:21:09Z",
+    "verdict": "merge",
+    "notes": "Rebased onto origin/main (7 behind, clean). Re-ran: go test -race -p 1 -count=1 ./internal/usecase/ ok; coverage gate billing-invoicing 100%; golangci-lint 0 issues; board validator clean. Read diff: failing map only feeds log counts and the stuck message (no retry cap), so pruning cannot weaken a give-up; both early error returns in DunningPass precede forgetUnseen. Mutation (removing the forgetUnseen call) fails both new tests. Follow-up task is well-formed."
+  }
+}

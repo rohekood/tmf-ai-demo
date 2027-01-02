@@ -28,6 +28,7 @@ import (
 	"tmf/pkg/rabbitmq"
 	"tmf/services/rating/internal/adapter/accounts"
 	"tmf/services/rating/internal/adapter/handler"
+	"tmf/services/rating/internal/adapter/orders"
 	"tmf/services/rating/internal/adapter/pricing"
 	"tmf/services/rating/internal/adapter/publisher"
 	"tmf/services/rating/internal/adapter/repository"
@@ -50,6 +51,9 @@ const (
 	defaultOutboxRetention = 7 * 24 * time.Hour
 	// pricingScope is the scope of the token Rating presents to Pricing to price usage.
 	pricingScope = "usage:price"
+	// orderScope is the scope of the token Rating presents to Order Management to read the order an
+	// operator asks it to rate by hand (TMF622 GET productOrder/{id}, any customer's order).
+	orderScope = "order:read:any"
 )
 
 // Seams for tests: the process exit, the migration run, the broker dial and consumer constructor,
@@ -91,6 +95,8 @@ func main() {
 // DB_URL and RABBITMQ_URL (both required), AUTH_ISSUER_URL and AUTH_AUDIENCE (both required, see
 // pkg/apiauth: a service without them does not start), HTTP_PORT (default 8080) and the DB_* pool settings of
 // pkg/dbpool and RATING_OUTBOX_RETENTION (how long published outbox rows are kept, default 168h).
+// Optional: PRICING_URL (usage rating), ACCOUNT_PAYMENT_URL (billing account lookup) and
+// ORDER_MANAGEMENT_URL (rating an order by hand; see orderSource).
 func run(ctx context.Context, getEnv func(string) string) error {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	slog.SetDefault(logger)
@@ -152,6 +158,13 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	var opts []usecase.Option
 	if resolver != nil {
 		opts = append(opts, usecase.WithAccounts(resolver))
+	}
+	orderSrc, err := orderSource(getEnv)
+	if err != nil {
+		return err
+	}
+	if orderSrc != nil {
+		opts = append(opts, usecase.WithOrders(orderSrc))
 	}
 	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), pricer, publisher.NewOutboxPublisher(), opts...)
 	events := handler.NewEvents(uc)
@@ -250,4 +263,28 @@ func usagePricer(getEnv func(string) string) (ports.UsagePricer, error) {
 		ClientID: getEnv("PRICING_CLIENT_ID"), ClientSecret: getEnv("PRICING_CLIENT_SECRET"),
 	}
 	return pricing.New(base, tokens, nil)
+}
+
+// orderSource builds the client of Order Management that rating an order by hand needs (the
+// operator's POST orderRating names an order id and rates; customer, items and prices come from the
+// stored order), from ORDER_MANAGEMENT_URL (an absolute http or https URL). Without it the endpoint
+// is off and answers 501, and nothing else changes. With it, the client-credentials settings are
+// required (Order Management only answers a bearer token): AUTH_TOKEN_URL, AUTH_AUDIENCE and
+// ORDER_MANAGEMENT_CLIENT_ID, with ORDER_MANAGEMENT_CLIENT_SECRET (optional for the dev-auth issuer).
+func orderSource(getEnv func(string) string) (ports.OrderSource, error) {
+	base := getEnv("ORDER_MANAGEMENT_URL")
+	if base == "" {
+		slog.Warn("ORDER_MANAGEMENT_URL is not set: rating an order by hand (POST orderRating) is refused")
+		return nil, nil
+	}
+	for _, k := range []string{"AUTH_TOKEN_URL", "AUTH_AUDIENCE", "ORDER_MANAGEMENT_CLIENT_ID"} {
+		if getEnv(k) == "" {
+			return nil, fmt.Errorf("%s is required with ORDER_MANAGEMENT_URL: Order Management only answers a bearer token", k)
+		}
+	}
+	tokens := &apiauth.ClientCredentials{
+		TokenURL: getEnv("AUTH_TOKEN_URL"), Audience: getEnv("AUTH_AUDIENCE"), Scope: orderScope,
+		ClientID: getEnv("ORDER_MANAGEMENT_CLIENT_ID"), ClientSecret: getEnv("ORDER_MANAGEMENT_CLIENT_SECRET"),
+	}
+	return orders.New(base, tokens, nil)
 }

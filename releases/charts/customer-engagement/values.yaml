@@ -59,8 +59,8 @@ readinessProbe:
 # .completed, .held, .cancelled and .reviewed from ex.domain.order) and q.customer.engagement.bills
 # (evt.bill.issued from ex.domain.billing), each with a dead-letter exchange and queue, and asks
 # Customer Management for the customer's type by RPC (query.customer.get on customer.events). It
-# publishes no events (no outbox). Notifications go through the mock log channel: no e-mail or SMS
-# provider is configured by this chart.
+# publishes no events (no outbox). Notifications go through the channel set by notificationChannel
+# (below): the mock log channel by default.
 env:
   secretName: tmf-secrets
   rabbitmq:
@@ -101,6 +101,27 @@ env:
   # set RABBITMQ_PASSIVE_DECLARE=true here when the broker is provisioned externally (GitOps), once that
   # topology is rolled out first, so the consumers only check the queues exist.
   extra: []
+
+# Notification channel (NOTIFICATION_CHANNEL). "log" (the default, and what an empty value means) is
+# the mock channel that writes a redacted line to the log and sends nothing. "smtp" sends e-mail;
+# it needs smtp.addr and smtp.from (the render fails without them) and nothing else changes on
+# upgrade while this stays "log". No e-mail provider is chosen yet: the smtp values are empty here.
+notificationChannel: log
+smtp:
+  # SMTP_ADDR: the relay as host:port.
+  addr: ""
+  # SMTP_FROM: the plain sender e-mail address (no display name).
+  from: ""
+  # SMTP_USERNAME and the password must be set together (or both left empty for no authentication).
+  username: ""
+  # SMTP_TLS: starttls (the service default when empty) or none. none is for a mail catcher in
+  # development and the service refuses it together with a username.
+  tls: ""
+  # SMTP_PASSWORD comes only from an existing Secret (never a plain value in values): name and key
+  # of that Secret. Create the Secret through GitOps. Both empty = no password.
+  passwordSecret:
+    name: ""
+    key: ""
 
 # Database connection pool, per pod (DB_* env, pkg/dbpool). Postgres sees replicaCount x
 # maxOpenConns connections from this service, so keep the product below max_connections. The

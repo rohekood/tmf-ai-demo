@@ -223,6 +223,34 @@ default stays the log channel. The settings, all from the environment:
 | `SMTP_USERNAME`, `SMTP_PASSWORD` | PLAIN authentication, both or neither; the password is a Secret (tmf-gitops, SOPS), never in the chart values |
 | `SMTP_TLS` | `starttls` (default: the connection is upgraded before credentials or mail go out, a server without it is refused) or `none` (a mail catcher in development; refused together with credentials) |
 
+**Compose smoke with a mail catcher (`gap-025-customer-engagement-smtp-compose-smoke`).**
+`docker-compose.yml` has a `mail-catcher` service (Mailpit, pinned by digest, profile
+`mail-catcher`, off by default, local compose only: never a chart image) and customer-engagement
+passes `NOTIFICATION_CHANNEL`, `SMTP_ADDR`, `SMTP_FROM` and `SMTP_TLS` through from the
+environment, all empty by default (the log channel). To send into the catcher:
+
+```
+NOTIFICATION_CHANNEL=smtp SMTP_ADDR=mail-catcher:1025 SMTP_FROM=noreply@example.test \
+  SMTP_TLS=none docker compose --profile mail-catcher up -d
+```
+
+The caught messages are at `http://localhost:${MAIL_CATCHER_PORT:-8025}` (UI) and
+`/api/v1/messages` (API). Result of a run with rabbitmq, postgres, customer-management,
+order-management, customer-engagement and the catcher: a customer onboarded with an Email contact
+medium, then `cmd.order.management.create` for that customer, gave exactly one caught message
+(`From noreply@example.test`, `To` the contact medium's address, subject `Order received`, body
+naming the order id); the `communication_messages` row was `completed` with the customer id only,
+and a grep of the customer-engagement, customer-management and order-management logs and of a
+`pg_dump` of the service database found neither the address nor the sender domain. (The catcher's
+own log and UI hold the address: that is its job.) Customer Management's command consumer needs
+an `Authorization` header to be present on the command (presence only), so a hand-published
+onboard command carries one.
+
+Chart values (`releases/charts/customer-engagement`, version 0.2.0): `notificationChannel` (default `log`),
+`smtp.addr`, `smtp.from`, `smtp.username`, `smtp.tls` and `smtp.passwordSecret{name,key}`, which renders
+`SMTP_PASSWORD` only through a `secretKeyRef`. The render fails for `notificationChannel=smtp` without
+`smtp.addr` and `smtp.from`. No provider values are set in the chart.
+
 **The contact is resolved at send time and kept nowhere.** `Email.Send` asks Customer Management
 for the customer's address (`query.customer.get` with `contact: email`, section 4.4 of the
 Customer Management architecture: the reply carries `email` only when asked, so the pricing
@@ -910,7 +938,8 @@ healthy ones back. Fix them, oldest first.
 * No chart (`gap-025-customer-engagement-chart`); the chart must set `AUTH_ISSUER_URL` and
   `AUTH_AUDIENCE` (the service does not start without them) and restrict traffic to the API.
 * BFF and self-service view: `gap-025-customer-engagement-bff-ui`.
-* The e-mail channel is built (section 3.1) but not deployed: the chart carries no
+* The e-mail channel is built (section 3.1) and smoked in compose against a mail catcher, but not
+  deployed: the chart carries no
   `NOTIFICATION_CHANNEL`/`SMTP_*` settings yet (`gap-025-customer-engagement-smtp-chart`, with the
   Secret in tmf-gitops), and the provider, sender identity and credentials are the owner's choice
   (`real-channel-provider-selection`). No SMS adapter, no per-customer channel preference or consent
