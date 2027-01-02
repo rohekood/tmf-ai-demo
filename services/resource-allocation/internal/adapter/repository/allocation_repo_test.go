@@ -998,3 +998,49 @@ func TestAllocate_WaitersNeverDeadlockWithEachOther(t *testing.T) {
 	assert.Equal(t, holders/2, won, "every resource the holders gave up was taken")
 	assert.Equal(t, waiters-holders/2, empty)
 }
+
+// A round that takes nothing frees the row locks it holds before it waits: while the waiter waits
+// for the holder, another connection can lock every row the waiter's statement met on the way
+// (FOR UPDATE NOWAIT). The locks are put there by a hook right before the SKIP LOCKED statement,
+// in the waiter's own transaction and so inside the round's savepoint; they stand for the lock of
+// a row that a contender's committed allocation made unfit. The probe runs just before the wait,
+// at the count of free-looking resources, where it also ends the holder, so nothing here depends
+// on timing.
+func TestAllocate_ARoundThatTakesNothingFreesItsRowLocksBeforeItWaits(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	takeAll(t, db, repo, 1)
+	release, held := holdOne(t, db, repo, "holder")
+
+	const lockRows = `SELECT id FROM pool_items WHERE resource_specification_id = 'RS_ONT' AND allocated_item_id IS NOT NULL FOR UPDATE`
+	var lockErr, probeErr error
+	probed, locked := 0, false
+	lock := func(tx *gorm.DB) {
+		if !strings.HasPrefix(tx.Statement.SQL.String(), "UPDATE pool_items SET allocated_item_id") || locked {
+			return
+		}
+		locked = true
+		_, lockErr = tx.Statement.ConnPool.ExecContext(tx.Statement.Context, lockRows)
+	}
+	_ = db.Callback().Row().Before("gorm:row").Register("probe:lock", lock)
+	nowait := func(tx *gorm.DB) {
+		if !strings.Contains(tx.Statement.SQL.String(), "SELECT count(*)") {
+			return
+		}
+		probed++
+		probeErr = db.Exec(lockRows + " NOWAIT").Error
+		if probed == 1 {
+			release() // the holder ends only now, so the waiter is sure to have met its lock
+		}
+	}
+	_ = db.Callback().Row().Before("gorm:row").Register("probe:nowait:row", nowait)
+
+	result := make(chan error, 1)
+	go func() { result <- allocateOnce(db, repo, "waiter") }()
+	require.NoError(t, <-result)
+	require.Error(t, <-held)
+
+	require.NoError(t, lockErr, "the hook locked the rows the statement met")
+	require.Positive(t, probed, "the waiter reached the count of free-looking resources")
+	assert.NoError(t, probeErr, "the waiter still held row locks while it waited")
+}
