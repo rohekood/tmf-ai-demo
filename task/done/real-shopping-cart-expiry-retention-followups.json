@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-shopping-cart-expiry-retention review",
   "description": "Non-blocking findings from the review of PR #1147 (https://github.com/rohekood/tmf-ai-demo/pull/1147), parent task real-shopping-cart-expiry-retention.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/shopping-cart, docs",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T07:49:37Z",
@@ -57,5 +56,12 @@
     "pr_number": 1365,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1365",
     "pushed_at": "2027-01-02T07:50:20Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T07:56:18Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1365",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Race tests, 100 percent coverage gate, golangci-lint, gofmt, vet and board validation pass; cap mutation killed by TestPruneCarts_StopsAtThePerPassCap. Item 4 proven in shopping-cart with a real erasure of a pruned cart. Non-blocking findings tracked in real-shopping-cart-expiry-retention-followups-followups."
   }
 }
