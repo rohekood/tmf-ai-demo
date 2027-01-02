@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-product-inventory-order-completed-event-followups-followups review",
   "description": "Non-blocking findings and tracked items from the review of PR #687 (gap-025-product-inventory-order-completed-event-followups-followups). Parent task: gap-025-product-inventory-order-completed-event-followups-followups. The qualification item relates to gap-010-backend-scope-enforcement (role/scope enforcement) but lives here by the owner rule: never edit another task's checklist. Note: running UI lint, tsc and vitest on pull requests is already tracked by ci-quality-gates (UI item), so it is not duplicated here.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/self-service/bff",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "POST /api/qualification/check (public, optional auth) forwards a client-chosen body customerId to Qualification: derive it from the verified token when one is present (resolveCallerCustomerID) and drop the body value (anonymous callers send none); failing-first BFF tests, 100% coverage. Related: gap-010-backend-scope-enforcement (staff CRM role/scope work; coordinate, do not edit its checklist). Raised by PR #687 review",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T08:03:36Z",
+      "recorded_by": "task-worker",
+      "decision": "On a signed-in call whose customer lookup fails (RPC error, ambiguous match) the qualification check is answered with that error and nothing is published; a signed-in caller with no customer yet, and anonymous callers, proceed with no customerId.",
+      "rationale": "Follows resolveCallerCustomerID as other BFF handlers do (fail closed, never guess). Rejected: falling back to an anonymous check on lookup failure, which would silently change pricing eligibility."
     }
   ]
 }
