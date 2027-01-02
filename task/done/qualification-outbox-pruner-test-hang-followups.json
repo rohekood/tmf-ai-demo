@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from qualification-outbox-pruner-test-hang review",
   "description": "Follow-ups from the review of PR #1157 (task qualification-outbox-pruner-test-hang).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/qualification",
   "depends_on": [
@@ -17,11 +17,17 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/qualification-outbox-pruner-test-hang-followups",
     "pr_number": 1310,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1310",
     "pushed_at": "2027-01-02T04:59:50Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T05:07:35Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1310",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Bound matches TestRun_StartsAndStopsTheOutboxPruner (60s select, same message). Mutation (select{} before run's return) failed with 'main_test.go:551: run did not return after the context was cancelled' after 60s instead of the 10m timeout; reverted. -race -p 1 -count=5 of both pruner tests passed; coverage gate services/qualification 100%; golangci-lint 0 issues; gofmt/vet clean; board validator clean. No non-blocking findings."
   }
 }
