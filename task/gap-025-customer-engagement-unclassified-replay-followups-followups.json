@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T00:03:25Z",
@@ -35,5 +35,11 @@
       "decision": "Item 3 resolved with no merge: the strict order already exists on main. gap-025-customer-engagement-dead-letter-operator-ui depends_on gap-025-customer-engagement-resend-operator-ui (and resend-operator-ui depends on resend-followups and bff-ui).",
       "rationale": "Evidence: task/gap-025-customer-engagement-dead-letter-operator-ui.json depends_on list. Merging would rewrite two other tasks' checklists, which this task must not edit; the dependency order already prevents a clash on the shared operator surface."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-customer-engagement-unclassified-replay-followups-followups",
+    "pr_number": 1266,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1266",
+    "pushed_at": "2027-01-02T00:03:51Z"
+  }
 }
