@@ -59,5 +59,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1. Both blockers fixed: nothing under services/order-management is edited (the old completed-saga copy is restored and TestLegacySagaStatusCompletedCopyMatchesTheContractFixture fails when it diverges, proven by mutation); the ANALYSIS_ORDERING link resolves. The new follow-up order-management-saga-contract-fixture-path is well formed; decisions are append-only. Verified: coverage gate for pkg, services/pocv, services/self-service/bff at 100%; UI coverage gate 100%; golangci-lint clean on the three modules; ci-plan, ci-changed-modules and check-e2e-module-inputs pass; order-management TestReplyMatchesTheDocumentedContract passes (read-only). No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T04:56:15Z",
+    "verdict": "merge",
+    "notes": "Re-ran after rework round 1 (0aa65538): diff vs origin/main touches nothing under services/order-management (only the new follow-up task file); coverage gate 100% for pkg, services/pocv, services/self-service/bff (TESTCONTAINERS_HOST_OVERRIDE set); golangci-lint 0 issues on all three; ci-plan and ci-changed-modules tests pass; order-management contract test passes read-only; own mutation (dropped the optional-key guard on unexpected keys in DiffShapeOptional) killed by TestAssertSameShapeOptional and reverted; board validator clean (1313 files); diff skimmed."
   }
 }
