@@ -2,6 +2,7 @@ package usecase_test
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 	"testing"
 
@@ -198,4 +199,26 @@ func TestRetryFailedOrder_AnInvalidCopyIsPermanent(t *testing.T) {
 
 	err := s.svc.RetryFailedOrder(context.Background(), domain.RetryCommand{TicketID: retryTicket, ServiceOrderID: failed.ID})
 	assert.ErrorIs(t, err, domain.ErrInvalidRequest)
+}
+
+// TMF641 has no channel back to the resolver of a ticket: the serviceOrder's errorMessage and jeopardy
+// belong to the order itself, and the dropped ticket has no order. The drop therefore stays silent
+// towards the operator (the live retry carries the state, and its failure raises its own fallout
+// ticket) and is logged at Warn with both orders, so support can tell why nothing was placed.
+func TestRetryFailedOrder_ADroppedTicketIsLoggedWithTheLiveOrder(t *testing.T) {
+	s, failed := failedOrder(t)
+	require.NoError(t, s.svc.RetryFailedOrder(context.Background(), domain.RetryCommand{TicketID: retryTicket, ServiceOrderID: failed.ID}))
+	first, _ := retryOf(s.repo, retryTicket)
+	buf := &strings.Builder{}
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	require.NoError(t, s.svc.RetryFailedOrder(context.Background(), domain.RetryCommand{TicketID: retryTicket2, ServiceOrderID: failed.ID}))
+
+	log := buf.String()
+	assert.Contains(t, log, "level=WARN")
+	assert.Contains(t, log, "ticketId="+retryTicket2)
+	assert.Contains(t, log, "liveServiceOrderId="+first.ID)
+	assert.Contains(t, log, "failedServiceOrderId="+failed.ID)
 }
