@@ -27,6 +27,9 @@
   ],
   "stage": "in_review",
   "git": {
-    "branch": "task/real-gdpr-erasure-audit-redact-index-service-inventory-followups"
+    "branch": "task/real-gdpr-erasure-audit-redact-index-service-inventory-followups",
+    "pr_number": 1342,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1342",
+    "pushed_at": "2027-01-02T06:23:57Z"
   }
 }
