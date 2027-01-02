@@ -1,0 +1,83 @@
+{
+  "title": "GDPR erasure: erasure operations in the external provider contracts (payment, identity, notification, credit bureau)",
+  "description": "Priority: P2. Erasing the platform's rows leaves the data at providers: the vaulted payment method behind every token, the identity provider user (e-mail, name), notification delivery logs and credit bureau enquiries. None of the contracts in docs/interfaces/external has an erasure operation. Evidence: docs/architecture/PERSONAL_DATA.md sections 3.14 and 4.11; docs/interfaces/external/payment-gateway.md, notification-channel.md, credit-bureau.md. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging. Owner decision 2026-12-28 (question 3 of real-gdpr-erasure-contract, 'Yes, by default'): an erasure sends a delete request to every external provider by default; failures are retried and reported.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "docs/interfaces/external, services/account-payment, services/customer-engagement, services/credit-check",
+  "skill": "harness:spec-review",
+  "depends_on": [
+    "real-gdpr-erasure-contract"
+  ],
+  "checklist": [
+    {
+      "step": "Provider deletion is a default step of every erasure (no opt-in flag): one request per provider (payment vault, identity provider, notification provider, credit bureau); a failed request is retried with backoff and reported (the erasure stays pending in the completion ledger and raises the 72 hour alert), never silently dropped; docs/architecture/PERSONAL_DATA.md section 4.11 and docs/interfaces/customer-erasure.json describe it",
+      "done": true
+    },
+    {
+      "step": "Each provider contract gains an erasure operation (what is sent, idempotency, what the provider keeps, how completion is reported) and the README index lists it",
+      "done": true
+    },
+    {
+      "step": "Payment gateway port: delete the vaulted method for a token, called on payment_methods erasure; notification channel and credit bureau: the equivalent or a documented 'none, retention at the provider is X'",
+      "done": true
+    },
+    {
+      "step": "Identity provider (Auth0) user deletion documented as a port operation called by default on erasure (owner decision 2026-12-28, question 3 of real-gdpr-erasure-contract), not an operator-only step",
+      "done": true
+    },
+    {
+      "step": "Docs checked: Markdown links resolve and each contract section names the open question or decision it depends on",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T05:58:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Auth0 users are deleted (Management API DELETE /api/v2/users/{id}), not blocked. Blocking stays only as the short-window guard (customer_erased flag).",
+      "rationale": "Owner decision 2026-12-28 (question 3 of real-gdpr-erasure-contract) sends a delete request to every provider by default, and GDPR Art. 17 asks for erasure; a blocked user still holds e-mail and name. Rejected: block-only (not erasure) and operator-only deletion (the task requires a port operation called by default)."
+    },
+    {
+      "timestamp": "2027-01-02T05:58:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Providers are expected confirmers in the completion ledger under service names provider.payment-vault, provider.identity, provider.notification, provider.credit-bureau; the service's own local confirmation is not held back.",
+      "rationale": "Reuses the existing ERASURE_EXPECTED_SERVICES ledger and the 72 hour alert (PERSONAL_DATA 4.10) additively, so a failed provider keeps the erasure pending and visible. Rejected: holding each service's own confirmation until the provider answers (changes the 4.10 confirmation rule for every service and hides that the local erase is done)."
+    },
+    {
+      "timestamp": "2027-01-02T05:58:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Provider calls run from a durable provider erasure task written in the erase transaction (holding only the provider's opaque reference), retried with backoff and no attempt ceiling, never inside the transaction.",
+      "rationale": "A provider outage must not block the platform's own erasure, and a retry must survive a restart. Rejected: call before the transaction (outage blocks erasure) and in-memory retry (lost on restart). References that need personal data (Auth0 user id, notification address) are resolved before the transaction."
+    },
+    {
+      "timestamp": "2027-01-02T05:58:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Notification via SMTP and credit bureau have no erasure operation: documented 'none', reported as retained with the provider's retention (notification log retention recommended at most 30 days, bureau enquiry retention = agency statutory period), both figures left to the agreements; optional Erase/Forget only for an adapter whose provider offers one.",
+      "rationale": "SMTP has no delete operation; a bureau is an independent controller whose lawful-enquiry record the platform cannot delete. Reporting 'erased' would be false. The retention figures are business/legal values not settled by TMF or GDPR, so they are stated as not decided rather than invented; The TMF APIs this platform implements define no provider-erasure operation, so there was nothing from TMF to follow."
+    },
+    {
+      "timestamp": "2027-01-02T05:58:30Z",
+      "recorded_by": "task-worker",
+      "decision": "One Auth0 user is bound to one customer id; erasing the customer deletes that user and a person's other customers re-provision on a new login.",
+      "rationale": "Matches the current Login Action model (app_metadata.customer_id is a single value). Rejected: keeping the user when the person has another customer (would need a multi-customer claim that does not exist). Revisit if the model changes."
+    }
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-external-systems",
+    "pr_number": 1337,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1337",
+    "pushed_at": "2027-01-02T05:58:34Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T05:59:27Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1337",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs-only PR. Auth0 paths (DELETE /api/v2/users/{id}, GET /api/v2/users with search_engine v3, GET /api/v2/users-by-email), scopes (delete:users, read:users) and 204 checked against auth0.com; the doc flags them as unverified. Auth0 lists no 404 for delete (follow-up). check-external-doc-citations ok (249); board validator clean. Retention values (notification log, bureau enquiry) left undecided: need owner decision (follow-up)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T06:00:36Z",
+    "verdict": "merge",
+    "notes": "Skimmed all five docs and the diff; checklist items met. Consistent with ERASURE_EXPECTED_SERVICES ledger (env in customer-management erasure.go) and the 72h alert (PERSONAL_DATA 4.10). Re-ran scripts/check-external-doc-citations.sh (ok, 249) and validate_tasks.py (no violations). Follow-up task well-formed; item 9 reworded as settled by the 2026-12-28 owner decision, with a decision appended and ticked. Docs-only: no code tests or smoke applicable."
+  }
+}

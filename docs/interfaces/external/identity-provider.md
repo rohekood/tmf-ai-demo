@@ -57,18 +57,94 @@ customers' records only through an `:any` scope it was granted (`docs/architectu
 `real-auth0-customer-id-app-metadata-sync`) the BFF keeps reading orders with its service credential
 and scopes the customer itself.
 
-### 2.3 Erasure
+### 2.3 Erasure of the claim (the flag, a guard)
 
-When a customer is erased (`evt.customer.deleted`, `docs/architecture/PERSONAL_DATA.md`), the backend
-removes `app_metadata.customer_id` and sets `app_metadata.customer_erased` (or deletes the Auth0
-user). Two things hold even if that write lags: the Action never emits a tombstone id (not a uuid), and
-an erased customer's records carry tombstone ids, so a token that still names the erased customer
-reads nothing. The `customer_erased` flag is the Action's second guard, so a stale `customer_id` is
-never emitted.
+When a customer is erased (`evt.customer.deleted`, `docs/architecture/PERSONAL_DATA.md`) the backend
+removes `app_metadata.customer_id` and sets `app_metadata.customer_erased` **only as a guard while
+the user still exists** (the window before 2.4 has deleted it, or if a deletion is refused and waits
+for an operator). Two things hold even if that write lags: the Action never emits a tombstone id (not
+a uuid), and an erased customer's records carry tombstone ids, so a token that still names the erased
+customer reads nothing. The `customer_erased` flag is the Action's second guard, so a stale
+`customer_id` is never emitted. **Blocking the user is not an erasure** and is never the end state:
+a blocked user keeps the e-mail and name (2.4).
+
+### 2.4 Erase the user (`DeleteUser`, proposed port method; Auth0 Management API)
+
+Depends on: owner decision 2026-12-28 (question 3 of `real-gdpr-erasure-contract`: a delete request to
+every provider by default, retried and reported), `docs/architecture/PERSONAL_DATA.md` sections 3.14
+and 4.11, and the common rules in [README.md](README.md) "Erasure at the provider". This is a
+**port operation called by default** on every erasure, not an operator-only step. There is no Go port
+for the identity provider today (the contract so far is a claim read by `pkg/apiauth`); the port to add
+lives in customer-management, which owns the erasure and the customer's e-mail:
+
+```go
+FindUsers(ctx context.Context, customerID, verifiedEmail string) ([]string, error) // Auth0 user ids
+DeleteUser(ctx context.Context, userID, idempotencyKey string) (DeleteUserResult, error)
+```
+
+**Deleted, not blocked (decision recorded on the task).** GDPR Art. 17 asks for erasure. A blocked
+user still holds the e-mail, name and login history, so blocking does not erase; the owner's decision
+of 2026-12-28 is to send a delete request to every provider. Blocking stays what 2.3 says: a guard
+for the short window.
+
+Sequence, in customer-management's erasure, **before** the delete transaction (the customer row and
+its e-mail still exist) and outside it:
+
+1. `FindUsers`: resolve the Auth0 users of the customer. First by
+   `GET /api/v2/users?q=app_metadata.customer_id:"<canonical id>"&search_engine=v3` (scope `read:users`);
+   when none is found and the platform has the verified e-mail, by `GET /api/v2/users-by-email`,
+   keeping only users whose `app_metadata.customer_id` is empty or equal to the customer (so a user of
+   another customer with the same e-mail is never deleted). A lookup that fails is transient: the
+   erasure is not started, the request stays as it is today and is retried.
+2. The delete transaction writes one provider erasure task per user id found (README rule 1), holding
+   the Auth0 user id only. Zero users found writes no task and the `provider.identity` confirmation is
+   `nothing_found`.
+3. The worker calls `DELETE /api/v2/users/{id}` (scope `delete:users`). Auth0 answers `204`; a user
+   that does not exist is `404`: `nothing_found`. The call is the Management API's own, so a
+   deleted user's sessions and refresh tokens end with it; an **access token already issued stays
+   valid until it expires** and carries a claim naming an erased customer, which the records no longer
+   match (2.3 and `docs/architecture/API_AUTH.md`).
+
+Request and answer (Management API reference,
+[Delete a User](https://auth0.com/docs/api/management/v2/users/delete-users-by-id); written from the
+reference as known, not fetched for this document: verify paths, scopes and status codes against the
+tenant when the adapter is written):
+
+| Call | Input | Success | `nothing_found` | Transient | Definite |
+|---|---|---|---|---|---|
+| search | `q` = `app_metadata.customer_id:"<id>"` | `200` with a list (may be empty) | an empty list | `429`, `5xx`, timeout | `401`, `403` |
+| delete | path `{id}` | `204` | `404` | `429` (honour the rate-limit reset header), `5xx`, timeout | `401`, `403` (missing `delete:users`) |
+
+* **Idempotent.** The same user id again is `404`: a success. No key is needed; the platform still
+  records `erasure-<customerRef>-identity` on the task for its own log.
+* **What the provider keeps.** The deleted user's profile, credentials and metadata go. **Tenant
+  logs** that name the user id or e-mail (logins, failed logins, Management API calls) are kept by
+  Auth0 for the retention of the tenant's plan and the platform cannot delete them: the outcome is
+  `deleted`, and the retention is stated in the data processing agreement, not decided here. An
+  upstream account of a social or enterprise connection (Google, a company directory) is not touched:
+  only the tenant's user is deleted. Several users for one customer (two connections) are all deleted.
+* **One user per customer.** The Login Action binds one user to one customer id (`app_metadata.customer_id`),
+  so erasing that customer deletes that user. A person with another active customer reaches it by a new
+  login and provisioning (`POST /api/v1/me/provision`); keeping two customers on one login is not part
+  of the current model. Decision recorded on the task; a change of that model revisits it.
+* **Credentials.** A separate Machine-to-Machine application with `read:users` and `delete:users`
+  only, **not** the application of 2.2 (which has `update:users_app_metadata` only): a separate
+  secret, through gitops/SOPS (`docs/PRODUCTION_SECRETS.md`); the tenant configuration (section 7)
+  gains it. Two secrets mean a leaked write-path secret cannot delete users.
+* **Rate limit.** The Management API is rate limited per tenant plan; a `429` is retried after the reset
+  time the response gives; erasures are few, so the worker sends one request at a time.
+* **Completion.** The last task publishes `evt.privacy.customer.erased` with `service: provider.identity`
+  (README rule 5); until then the erasure is pending and the 72 hour alert applies.
+* **Personal data crossing:** the customer id and the verified e-mail go in a search; only the Auth0
+  user id goes in the task and the delete.
+* **Test double:** the dev-auth issuer has no users to delete: a fake adapter answers `deleted` for an
+  id it knows and `nothing_found` otherwise. A contract test against the tenant sandbox creates a user,
+  deletes it, deletes it again (`nothing_found`), and searches by customer id (empty).
 
 ## 3. Idempotency
 
-The Action is a pure function of the user's profile; a re-run gives the same claim.
+The Action is a pure function of the user's profile; a re-run gives the same claim. The user
+deletion (2.4) is idempotent: a second delete is `404`, a success.
 
 ## 4. Errors and mapping
 
@@ -77,7 +153,9 @@ at the service, never a login error.
 
 ## 5. Timeouts and retries
 
-None: no network call. The Management API write (2.2) is retried by its caller.
+The Action: none, no network call. The Management API write (2.2) is retried by its caller. The erasure
+calls (2.4) run outside any request, with a 10 s deadline each, and are retried by the task worker
+without a ceiling (README rule 3).
 
 ## 6. Security
 
@@ -96,11 +174,19 @@ Done by an Auth0 administrator; this repository does not script the tenant.
    `identity/auth0/actions/customer-id-claim.js`, Deploy.
 2. Actions > Flows > Login: add the deployed Action to the flow.
 3. Create the M2M application for the backend's Management API write (2.2), scope
-   `update:users_app_metadata`.
+   `update:users_app_metadata`, and a second one for the erasure (2.4), scopes `read:users` and
+   `delete:users`.
 4. Record the deployed Action version and date in the operations log. Redeploy on every change of the
    file (`node --test identity/auth0/actions` first).
 
-## 8. Tests
+## 8. Not implemented yet
+
+* `FindUsers` and `DeleteUser` (2.4), the provider erasure task and worker, the second M2M application, the
+  `provider.identity` confirmation. Until they exist, an erased customer's Auth0 user stays in the tenant.
+  The backend's `app_metadata` write (2.2) is itself open (`real-auth0-customer-id-app-metadata-sync`),
+  so today the flag of 2.3 has nothing to set either.
+
+## 9. Tests
 
 `node --test identity/auth0/actions` (Node 20+, no dependencies; 100 % of the Action). The CI "Scripts" job runs it
 with a 100 % coverage gate.

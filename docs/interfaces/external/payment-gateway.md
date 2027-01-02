@@ -180,6 +180,67 @@ asking again with the same key is safe (section 3).
   sum would exceed the capture) cannot be fixed by retrying: it is logged at Error and the event is
   dead-lettered (`q.account.payment.saga.dlq`), the payment stays `done`.
 
+### 2.5 Erase a vaulted payment method (`DeletePaymentMethod`, proposed port method)
+
+Depends on: owner decision 2026-12-28 (question 3 of `real-gdpr-erasure-contract`: an erasure sends
+a delete request to every provider by default), `docs/architecture/PERSONAL_DATA.md` sections 3.14,
+4.6 and 4.11, and the common rules in [README.md](README.md) "Erasure at the provider". Not in the
+port yet: `Gateway` has `Capture`, `Void` and `Refund` only. The method to add is
+
+```go
+DeletePaymentMethod(ctx context.Context, req DeleteMethodRequest) (DeleteMethodResult, error)
+```
+
+Called by account-payment when it erases a customer's `payment_methods` (the consumer of
+`evt.customer.deleted`, `q.account-payment.customer.erasure`), **never inside the erase transaction**:
+the transaction writes one provider erasure task per distinct token and erases the token columns
+(README rule 1); a worker sends the request afterwards. The tokens of a customer are the
+`payment_methods.token` values and the `payments.payment_method_id` values (other than `erased`) that
+the erase replaces; a token seen twice is one task.
+
+| Request field | Type | Required | Meaning |
+|---|---|---|---|
+| `Token` | string, at most 255 characters | yes | the provider's opaque payment method token, the one the platform captured with (section 9) |
+| `IdempotencyKey` | string | yes | `erasure-<customerRef>-payment-vault-<n>`, stable across retries; `customerRef` is the erasure HMAC, never the customer id |
+
+| Result | Meaning |
+|---|---|
+| `Outcome` | `deleted`, `nothing_found` or `retained` (README rule 2) |
+
+What the provider must do: delete the stored method for the token (the card or bank details it
+vaults), detach it from any provider-side customer object, and **end every mandate or stored
+credential built on it**, so no later off-session capture (section 2.4) can use it. If the token was
+single-use and never stored, or is already gone, the answer is `nothing_found`. If the provider is
+obliged to keep the method (an open dispute or chargeback, a legal hold) it answers `retained` with
+a reason and the date it will delete; the platform then reports `retained` and does not ask again
+before that date.
+
+What the provider **keeps** and the platform cannot erase: its transaction records (settled captures,
+refunds, disputes, settlement reports) for its own statutory period (card scheme rules, anti-money
+laundering and tax record keeping). The length is not decided here: it is the figure to write into the
+data processing agreement (the "retention at the provider is X" of the task
+`real-gdpr-erasure-external-systems`), and until it is agreed the platform states only that the provider
+retains its transaction records. The platform's own `payments` rows keep the gateway `Reference` (an
+opaque id that has no card data) as the invoiced payment's record (`PERSONAL_DATA.md` section 4.7).
+
+* **Idempotent.** Deleting a deleted token is `nothing_found`, a success. The same
+  `IdempotencyKey` returns the first answer for as long as the provider honours keys (the recommendation
+  of section 3, at least 24 hours); after that the repeat is answered by the token being gone.
+* **Errors (section 4).** `404` or the provider's "no such payment method": `nothing_found`.
+  `409` for a method in use by a pending capture or dispute: transient, retry (or `retained` if the
+  provider says it will not delete). `401`/`403`: definite, the task stays pending and an operator fixes
+  the credential. `429`, `5xx`, timeout: transient.
+* **Timeout and retry.** The call is not on the checkout path and runs outside any database transaction:
+  the adapter's deadline is 10 s like the other calls (`GATEWAY_TIMEOUT` is not reused: it is for calls
+  inside the payment lock). The task worker retries as in README rule 3, with no ceiling.
+* **Completion.** The last task for the customer publishes `evt.privacy.customer.erased` with
+  `service: provider.payment-vault` (README rule 5); until then the erasure is pending and the 72 hour
+  alert applies.
+* **Personal data crossing:** the token only (and the idempotency key). Authorisation: the provider
+  credential needs the permission to delete payment methods, nothing more (section 6).
+* **Mock:** deletes the token from its in-process set and answers `deleted`, or `nothing_found` for a
+  token it never captured with (section 10 lists the mock's tokens).
+
 ## 3. Idempotency
 
 The key is the pair (`AccountID`, `IdempotencyKey`). The adapter passes it to the provider as the
@@ -209,6 +270,8 @@ same pair when the first answer was lost: a failed commit after a capture
   redelivered while the payment is still `done`; once the payment is stored `refunded` the gateway is
   not asked again. Honour the key at least as long as a capture's (below).
 * **Void** has no key of its own: the reference is the key.
+* **Erasure of a method** (section 2.5) is idempotent by nature (a deleted token answers
+  `nothing_found`) and also carries `IdempotencyKey`.
 * The key is the saga id for a checkout, so it is unique per order attempt and carries no personal
   data.
 
@@ -354,7 +417,10 @@ the column out); the payment command's outbox row carries it too, so the token s
 deletes PUBLISHED rows older than that; follow-up `real-payment-method-tokenization-followups`); and
 account-payment stores it as the payment's `payment_method_id`, which a refund or a void needs, with the
 gateway reference and the decline reason. The platform logs no token whole, amount per customer or
-reference beside a customer id (README, "Conventions").
+reference beside a customer id (README, "Conventions"). **Erasure:** at a customer's erasure the
+platform erases every one of these copies and asks the provider to delete the vaulted method behind
+the token (section 2.5); the PUBLISHED outbox row that still carries a token expires by the retention
+above and the erase scrubs the unpublished ones (`PERSONAL_DATA.md` section 4).
 
 ### How the token is captured and carried
 
@@ -456,6 +522,9 @@ applies.
 
 ## 11. Not implemented by the current mock
 
+* **`DeletePaymentMethod` (section 2.5):** not in the port, the mock or any adapter, and the provider
+  erasure task table, worker and the `provider.payment-vault` confirmation do not exist. Until they do,
+  an erased customer's vaulted method stays at the provider.
 * **Payment method capture (hosted fields):** the checkout page has the slot and the mock capture
   (test tokens, `tok_mock_*`, and `pm-declined` for the declining card) and the token is carried and
   validated end to end, but there is no capture for a real provider (`captureProviders` holds

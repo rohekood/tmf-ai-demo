@@ -91,6 +91,47 @@ closed (section 4). Its customer start date is written from Customer Management'
 and the defaults and arrears the platform recorded itself by the operator's seed script
 (`scripts/seed/seed-credit-history.sh`). A bureau adapter never touches it.
 
+### 2.3 Erasure: none by default (`Forget`, optional)
+
+Depends on: owner decision 2026-12-28 (question 3 of `real-gdpr-erasure-contract`: a delete request to
+every provider by default; "the equivalent or a documented none"), `docs/architecture/PERSONAL_DATA.md`
+sections 3.14, 4.7 (credit data: deleted unless open arrears or a recent default, decided 2026-12-28)
+and 4.11, and the common rules in [README.md](README.md) "Erasure at the provider". The port has `Lookup`
+only.
+
+**Default: none.** A credit bureau is an independent controller of its own file, not a processor that
+holds a copy for the platform. The enquiry the platform made is recorded in the bureau's file as a lawful
+enquiry and kept for the bureau's own statutory or regulatory period; the platform has no operation to
+delete it and a delete request from the platform would not bind the bureau. The data subject's right
+against the bureau is exercised at the bureau. So:
+
+* the adapter has **no erasure method**; credit-check reports `provider.credit-bureau` as **`retained`**
+  at once, and the outcome states the bureau's retention for enquiries: **X = the agency's statutory
+  retention for enquiries, to be written into the agreement and the runbook when the agency is chosen
+  (not decided; it differs by country and agency)**;
+* the platform **sends nothing new to the bureau at erasure**, so no identifying data leaves the
+  platform for the purpose of erasing;
+* what the platform can and does erase is its own side: `credit_history` and `credit_exemptions` by the
+  rule of 4.7, and the bureau's **answer** is not stored beyond the decision log (section 9), which is
+  covered by the credit-check erasure (`PERSONAL_DATA.md` section 3, `real-gdpr-erasure-credit-check`).
+
+**Optional `Forget`.** If the chosen agency offers a subject deletion or suppression for the enquiries a
+client made (some agencies let a client withdraw or flag its own enquiry records) the adapter implements
+
+```go
+Forget(ctx context.Context, req ForgetRequest) (ForgetResult, error)
+```
+
+and the common rules apply (README): request by the **bureau's own subject reference** (the agency's
+file id returned by `Lookup`, stored in the provider erasure task for the retry only; the stand-in and
+the current `BureauReport` carry none), idempotency key `erasure-<customerRef>-credit-bureau`, outcomes
+`deleted`, `nothing_found` and `retained`, retry with no ceiling, completion as
+`service: provider.credit-bureau`. The adapter's contract test adds the erasure cases only when it
+implements `Forget`.
+
+**Stand-in.** It reads the platform's own table, so there is nothing at a provider: `retained` is
+never reported for it; it reports `nothing_found`, and the table's own erasure is `real-gdpr-erasure-credit-check`.
+
 ## 3. Idempotency
 
 `Lookup` is a read: safe to repeat and to call concurrently. The platform makes one call per
@@ -200,7 +241,9 @@ The adapter must: query only with a lawful basis and permissible purpose recorde
 checkout; send the minimum identifying data; not store the bureau's raw answer beyond what the
 decision log needs (the log holds customer id, cart and order ids, decision, score, reasons and
 rule set, not the facts); and never log identifying data or the raw answer. Retention and subject
-rights follow the platform's data-retention and GDPR tasks.
+rights follow the platform's data-retention and GDPR tasks. **Erasure:** the bureau keeps its enquiry
+record for its own statutory period and the platform cannot delete it (section 2.3: `retained`, the
+period X is named in the agreement).
 
 ## 10. Test double and contract test
 
@@ -253,6 +296,8 @@ refused request is not looked up, and the caller giving up is an error.
 
 ## 11. Not implemented by the stand-in
 
+* The erasure outcome (section 2.3): the `provider.credit-bureau` confirmation (`retained` by default,
+  `Forget` only if the agency offers one) and the provider erasure task for it.
 * Any external call: a local table, so throttling and real outages are not exercised (the test
   settings above only imitate an outage and a delay).
 * Subject matching, consent and permissible purpose: the key is the platform customer id.
