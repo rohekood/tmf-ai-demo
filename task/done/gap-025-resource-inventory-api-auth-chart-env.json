@@ -55,5 +55,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Guard verified (hasPrefix https:// on lowercased issuer; empty caught by the earlier missing-value guard; leading space, http, ftp refused; HTTPS:// accepted, as the service's url.Parse lowercases the scheme). Mutation (guard removed) fails check-helm-charts.sh with the new case. Minor umbrella bump is right per KUBERNETES.md s6 (new accept/reject rule in a template); 0.64.0 unique among open PRs at review time. The other task's diff is a decision only, no checklist edit; no tenant values invented. check-helm-charts.sh, helm lint, shellcheck pass. Non-blocking findings in gap-025-resource-inventory-api-auth-chart-env-followups. CI: only CodeQL queued, main CI not started; no Go code changed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T01:37:10Z",
+    "verdict": "merge",
+    "notes": "Re-ran scripts/check-helm-charts.sh (helm charts OK), helm lint tmf-platform (0 failed), board validator (no violations). shellcheck not installed here; script change is one line mirroring adjacent cases. Mutation (https guard replaced by 'if false') fails check-helm-charts.sh with 'renders resource-inventory with a plain-http issuer'; reverted, tree clean. Umbrella 0.57.0 -> 0.64.0 is a minor bump; main is 0.57.0 and no other open PR uses 0.64.0 (open PRs claim 0.57.1-0.57.5, 0.58-0.63). Other task (raise-gitops-resource-inventory-chart-items-followups) diff is one appended decision, checklist untouched. Followups file well-formed (validator clean, each non-blocking finding has an item). Checklist items met as worded."
   }
 }
