@@ -61,5 +61,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1 (task JSON only since 66eb1b5b; code verified earlier: account-payment tests -race pass, mutation fails the test, coverage 100%, lint/gofmt clean). Follow-up task now references geo-address-test-date-timebomb / PR #1301 with a confirm-coverage first item, and the shopping-cart TestRun_PrunesAbandonedCartsAndTheOldLedger flake has its own item. Decision appended. No depends_on on #1301 is acceptable because its task file is not on main yet."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T04:57:44Z",
+    "verdict": "merge",
+    "notes": "Re-ran account-payment tests (-race -p 1 -count=1, all ok), coverage gate 100%, golangci-lint 0 issues, gofmt clean, board validator clean. Mutation: changing the fixture to a past date (t0-10y) fails TestListAccountsNewestFirstWithFilterAndPaging in the full package run (passes alone, as expected with a fresh DB). Grepped pocv and billing-invoicing: fixed dates only under fake clocks or relative to now. Diff touches only the one account-payment test file plus task JSON; no untagged services path."
   }
 }
