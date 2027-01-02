@@ -13,5 +13,11 @@
       "done": true
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/bff-debug-cost-stress-test-flake-followups-followups",
+    "pr_number": 1274,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1274",
+    "pushed_at": "2027-01-02T00:35:32Z"
+  }
 }
