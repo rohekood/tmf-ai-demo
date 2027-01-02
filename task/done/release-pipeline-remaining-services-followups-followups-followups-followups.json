@@ -1,8 +1,7 @@
 {
   "title": "Follow-ups from release-pipeline-remaining-services-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #1375 (https://github.com/rohekood/tmf-ai-demo/pull/1375), task release-pipeline-remaining-services-followups-followups-followups.",
-  "status": "inprogress",
-  "stage": "in_review",
+  "status": "closed",
   "milestone": "M5",
   "area": ".github/workflows, docs",
   "depends_on": [
@@ -19,5 +18,12 @@
     "pr_number": 1380,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1380",
     "pushed_at": "2027-01-02T09:22:19Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T09:22:43Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1380",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs-only. 'below' is correct (first-release steps follow the note); word-diff shows the rewrap changed no words; board validator passes."
   }
 }
