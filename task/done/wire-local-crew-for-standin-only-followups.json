@@ -41,8 +41,8 @@
     "notes": "Behaviour unchanged (same provider, default, error text); no global mutable state left; coverage gate services/appointment 100%; golangci-lint 0 issues, gofmt/vet clean, modules standalone ok; mutation (provider check disabled) fails the tests. Non-blocking: stale doc comment on providerTable.known (tracked in follow-ups)."
   },
   "pr_decision": {
-    "confirmed_at": "2027-01-02T05:16:57Z",
+    "confirmed_at": "2027-01-02T06:06:42Z",
     "verdict": "merge",
-    "notes": "Re-ran coverage gate services/appointment (100%), golangci-lint (0 issues), board validator (clean). Own mutation: readWorkforceConfig ignoring the passed table fails the provider tests. Diff skimmed: production behaviour unchanged (same default provider, error text, fresh table per call). Follow-up task well-formed (stale doc comment)."
+    "notes": "Earlier confirmation (coverage gate 100%, lint clean, mutation, diff skim) stands. Re-confirmed after rebase onto main and wfm.md citation re-point: readWorkforceConfig at workforce.go:93 and defaultProviders (standin.New registration) at workforce.go:39 match their sentences; scripts/check-external-doc-citations.sh ok (248 citations); git diff origin/main...HEAD --stat shows only the task's files; board validator clean."
   }
 }
