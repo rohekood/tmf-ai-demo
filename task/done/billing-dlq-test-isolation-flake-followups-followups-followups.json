@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Generic c != nil is correct: C is constrained to *T, so it is a plain pointer compare and a nil *T from a failed Run is detected. Budget math holds: attempt = min(2m, left), shared 5m deadline, exhausted budget returns an error without starting. New test is not vacuous: removing the min() cap makes TestStartContainer_BoundsAttemptsByBudget fail. Full billing-invoicing suite (-race -p 1 -count=1) passes, StartContainer tests pass at -count=10, coverage gate 100%, golangci-lint clean. One non-blocking finding tracked in the follow-up task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T00:48:39Z",
+    "verdict": "merge",
+    "notes": "Re-ran with TESTCONTAINERS_HOST_OVERRIDE: billing-invoicing cmd/server -race -p 1 -count=1 pass (190s); StartContainer tests -count=5 pass; coverage gate 100%; golangci-lint 0 issues; board validator clean. Mutation (drop min(attempt,left) cap) fails TestStartContainer_BoundsAttemptsByBudget, reverted. Generic c != nil on *T handles nil *T from failed Run; decisions append-only (stale decision lives in parent task, superseded by new entry); follow-up task well-formed."
   }
 }
