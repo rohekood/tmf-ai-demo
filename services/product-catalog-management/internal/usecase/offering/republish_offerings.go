@@ -42,8 +42,11 @@ func (uc *RepublishProductOfferingsUseCase) Execute(ctx context.Context, input p
 			continue
 		}
 		err := uc.tm.Run(ctx, func(ctx context.Context) error {
-			// Read again inside the transaction: the list may be stale by now.
-			current, err := uc.repo.Get(ctx, listed.ID)
+			// Read again inside the transaction, with the row locked: the list may be stale by now,
+			// and the whole row is written back, so a change committed between an unlocked read
+			// and that write would be reverted (and the replicas would get the stale body under a
+			// newer lastUpdate). A concurrent writer waits for this transaction instead.
+			current, err := uc.repo.GetForUpdate(ctx, listed.ID)
 			if err != nil {
 				return err
 			}

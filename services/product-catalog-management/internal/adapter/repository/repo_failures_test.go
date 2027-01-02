@@ -87,8 +87,9 @@ func TestRepositories_DatabaseErrorsArePropagatedNotMappedToNotFound(t *testing.
 		"offering create": func() error {
 			return offRepo.Create(ctx, &domain.ProductOffering{ID: "x", Name: "x", LastUpdate: now})
 		},
-		"offering get":  func() error { _, err := offRepo.Get(ctx, "x"); return err },
-		"offering list": func() error { _, err := offRepo.List(ctx, nil); return err },
+		"offering get":            func() error { _, err := offRepo.Get(ctx, "x"); return err },
+		"offering get for update": func() error { _, err := offRepo.GetForUpdate(ctx, "x"); return err },
+		"offering list":           func() error { _, err := offRepo.List(ctx, nil); return err },
 		"offering update": func() error {
 			return offRepo.Update(ctx, &domain.ProductOffering{ID: "x", Name: "x", LastUpdate: now})
 		},

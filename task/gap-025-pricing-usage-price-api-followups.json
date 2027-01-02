@@ -34,7 +34,7 @@
     },
     {
       "step": "Fix the republish lost update: lock the row (SELECT ... FOR UPDATE) in the read inside the transaction or write only last_update, with a test that a concurrent PATCH is not overwritten; then remove the now-redundant item from gap-025-pricing-usage-price-api-followups-followups",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
@@ -92,13 +92,19 @@
       "recorded_by": "task-worker",
       "decision": "Not done in this PR and carried in gap-025-pricing-usage-price-api-followups-followups: wiring scripts/republish-offerings.test.sh into the 'Script self-tests' step of .github/workflows/ci.yml (a humanMergePaths file; the seed-catalog test is not wired there either), the tmf-gitops and Auth0 enablement, the republish run in the rollout, and the rating ARCHITECTURE.md prose that waits for #1091.",
       "rationale": "Workflow files and gitops are owner-merged paths."
+    },
+    {
+      "timestamp": "2027-01-02T03:18:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Republish lost update fixed with a new repository method GetForUpdate (SELECT ... FOR UPDATE inside the transaction, ErrNoTransaction outside one) that the use case calls instead of Get; it then stamps lastUpdate, writes with the existing Update and publishes the locked, current row. The redundant item was removed from gap-025-pricing-usage-price-api-followups-followups (created by this PR).",
+      "rationale": "The lock closes the window for every column and keeps the published body identical to the stored one, with no change to Update's semantics for other callers. Rejected: updating only last_update, which needs a second write method on the port and leaves the published body (read earlier, unlocked) still able to be stale unless it is re-read after the write anyway, so it is the same read-lock-or-race question with more code. Proof: TestRepublishOfferings_AConcurrentChangeSurvives (real Postgres, a PATCH started right after the republish's read) and TestOfferingRepository_GetForUpdate (a writer waits for the lock); mutation-checked by reverting the use case to Get and by removing the locking clause: both fail."
     }
   ],
   "git": {
     "branch": "task/gap-025-pricing-usage-price-api-followups",
     "pr_number": 1299,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1299",
-    "pushed_at": "2027-01-02T02:58:09Z"
+    "pushed_at": "2027-01-02T03:20:49Z"
   },
   "review": {
     "reviewed_at": "2027-01-02T03:11:56Z",
@@ -113,5 +119,5 @@
     ],
     "notes": "Ran: race tests for product-catalog-management, pricing, rating (all ok, TESTCONTAINERS_HOST_OVERRIDE set); coverage gate 100% for the three modules; golangci-lint, go vet, gofmt clean; check-helm-charts.sh OK; shellcheck v0.12.0 clean; republish-offerings.test.sh ok; docker compose config ok. Mutation-checked republish (usage-prices filter removed and lastUpdate stamp removed both fail tests). Chart bumps per KUBERNETES.md s.6 (pricing 0.4.0, rating 0.4.0, umbrella 0.69.0) distinct from #1091's rating 0.3.0. Four non-blocking findings tracked in gap-025-pricing-usage-price-api-followups-followups. Go CI jobs had not started on the PR at review time (only CodeQL queued); local runs stand in. OVERRIDE by pr-decision: non-blocking finding 1 (lost update in republish) is blocking; see comments."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

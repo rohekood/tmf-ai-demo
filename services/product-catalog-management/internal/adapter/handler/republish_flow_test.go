@@ -61,3 +61,74 @@ func TestRepublishOfferings_WritesTheOutboxEventsWithAFreshLastUpdate(t *testing
 	require.NoError(t, err)
 	assert.True(t, untouched.LastUpdate.Equal(old))
 }
+
+// afterRead runs hook right after every read of an offering (plain or locking), which is the
+// window between the republish's read and its write.
+type afterRead struct {
+	ports.ProductOfferingRepository
+	hook func(id string)
+}
+
+func (a afterRead) Get(ctx context.Context, id string) (*domain.ProductOffering, error) {
+	o, err := a.ProductOfferingRepository.Get(ctx, id)
+	a.hook(id)
+	return o, err
+}
+
+func (a afterRead) GetForUpdate(ctx context.Context, id string) (*domain.ProductOffering, error) {
+	o, err := a.ProductOfferingRepository.GetForUpdate(ctx, id)
+	a.hook(id)
+	return o, err
+}
+
+// A PATCH that commits between the republish's read and its write must survive: the republish
+// writes the whole row back, so without the row lock it would revert the PATCH and the replicas
+// would receive the stale body under a newer lastUpdate.
+func TestRepublishOfferings_AConcurrentChangeSurvives(t *testing.T) {
+	require.NoError(t, sharedDB.AutoMigrate(&repository.OutboxEventModel{}, &repository.ProductOfferingModel{}))
+	sharedDB.Exec("TRUNCATE TABLE product_offerings CASCADE")
+
+	real := repository.NewProductOfferingRepo(sharedDB)
+	tm := repository.NewTransactionManager(sharedDB)
+	old := time.Now().UTC().Add(-48 * time.Hour).Truncate(time.Millisecond)
+	require.NoError(t, seed(t, func(ctx context.Context) error {
+		return real.Create(ctx, &domain.ProductOffering{ID: "off-race", Name: "before", LifecycleStatus: "Active", LastUpdate: old})
+	}))
+
+	patchDone := make(chan error, 1)
+	var patchErr error
+	patchFinished := false
+	hook := func(string) {
+		go func() {
+			patchDone <- tm.Run(context.Background(), func(ctx context.Context) error {
+				o, err := real.Get(ctx, "off-race")
+				if err != nil {
+					return err
+				}
+				o.Name = "patched"
+				o.LastUpdate = time.Now().UTC()
+				return real.Update(ctx, o)
+			})
+		}()
+		// Unlocked, the PATCH commits within milliseconds; locked, it is blocked on the row until
+		// the republish commits, so the wait times out and the republish carries on.
+		select {
+		case patchErr = <-patchDone:
+			patchFinished = true
+		case <-time.After(750 * time.Millisecond):
+		}
+	}
+	uc := offering.NewRepublishProductOfferingsUseCase(afterRead{real, hook}, publisher.NewOutboxPublisher(sharedDB), tm)
+
+	res, err := uc.Execute(context.Background(), ports.RepublishProductOfferingsInput{})
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, res.Republished)
+	if !patchFinished {
+		patchErr = <-patchDone
+	}
+	require.NoError(t, patchErr)
+	stored, err := real.Get(context.Background(), "off-race")
+	require.NoError(t, err)
+	assert.Equal(t, "patched", stored.Name, "the republish must not revert a concurrent PATCH")
+}

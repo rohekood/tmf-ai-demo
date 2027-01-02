@@ -37,10 +37,6 @@
       "done": false
     },
     {
-      "step": "Review finding (PR #1299): RepublishProductOfferingsUseCase reads the offering with repo.Get inside the transaction and writes it back with repo.Update without a row lock, so a concurrent PATCH committed between the two is overwritten by the republish's stale copy (narrow window, read committed). Take a SELECT ... FOR UPDATE in that read (or update only last_update) and add a test",
-      "done": false
-    },
-    {
       "step": "Review finding (PR #1299): cmd.catalog.offering.republish runs up to 2 minutes inside the catalog's command consumer, so other catalog commands queue behind it; and the script's default MGMT_AUTH guest:guest is the dev broker user. Decide whether a large catalog needs batching or a separate queue, and document that the command needs the management-API credential of an operator only (never a service credential), in the catalog ARCHITECTURE.md 3.5",
       "done": false
     },

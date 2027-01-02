@@ -8,6 +8,7 @@ import (
 	"tmf/services/product-catalog-management/internal/core/ports"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type ProductOfferingRepo struct {
@@ -37,6 +38,24 @@ func (r *ProductOfferingRepo) Get(ctx context.Context, id string) (*domain.Produ
 	// fmt.Printf("DEBUG: ProductOfferingRepo.Get called with id='%s'\n", id)
 	var model ProductOfferingModel
 	if err := GetTx(ctx, r.db).First(&model, "id = ?", id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, domain.ErrNotFound
+		}
+		return nil, err
+	}
+	return model.ToDomain(), nil
+}
+
+// GetForUpdate is Get with a row lock (SELECT ... FOR UPDATE) held until the transaction ends. A
+// concurrent writer of the row waits for it, so what is read here is still current when it is
+// written back. The lock only exists inside a transaction, so the context must carry one.
+func (r *ProductOfferingRepo) GetForUpdate(ctx context.Context, id string) (*domain.ProductOffering, error) {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var model ProductOfferingModel
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&model, "id = ?", id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, domain.ErrNotFound
 		}

@@ -32,8 +32,8 @@ func TestRepublish_EveryOfferingIsStampedAndPublished(t *testing.T) {
 	repo, pub, uc := republishFixture()
 	a, b := priced("a", "recurring"), priced("b", "usage")
 	repo.On("List", mock.Anything, map[string]any(nil)).Return([]*domain.ProductOffering{a, b}, nil)
-	repo.On("Get", mock.Anything, "a").Return(a, nil)
-	repo.On("Get", mock.Anything, "b").Return(b, nil)
+	repo.On("GetForUpdate", mock.Anything, "a").Return(a, nil)
+	repo.On("GetForUpdate", mock.Anything, "b").Return(b, nil)
 	repo.On("Update", mock.Anything, mock.Anything).Return(nil)
 	pub.On("PublishProductOfferingUpdated", mock.Anything, mock.Anything).Return(nil)
 
@@ -55,7 +55,7 @@ func TestRepublish_UsagePricesOnlySkipsTheOthers(t *testing.T) {
 	repo, pub, uc := republishFixture()
 	flat, usage := priced("flat", "recurring", "one_time"), priced("usage", "recurring", "usage")
 	repo.On("List", mock.Anything, mock.Anything).Return([]*domain.ProductOffering{flat, usage}, nil)
-	repo.On("Get", mock.Anything, "usage").Return(usage, nil)
+	repo.On("GetForUpdate", mock.Anything, "usage").Return(usage, nil)
 	repo.On("Update", mock.Anything, usage).Return(nil)
 	pub.On("PublishProductOfferingUpdated", mock.Anything, mock.Anything).Return(nil)
 
@@ -63,7 +63,7 @@ func TestRepublish_UsagePricesOnlySkipsTheOthers(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, 1, res.Republished)
-	repo.AssertNotCalled(t, "Get", mock.Anything, "flat")
+	repo.AssertNotCalled(t, "GetForUpdate", mock.Anything, "flat")
 	assert.Equal(t, time.Unix(1000, 0).UTC(), flat.LastUpdate, "a skipped offering is untouched")
 }
 
@@ -71,8 +71,8 @@ func TestRepublish_AnOfferingDeletedMeanwhileIsSkipped(t *testing.T) {
 	repo, pub, uc := republishFixture()
 	gone, kept := priced("gone"), priced("kept")
 	repo.On("List", mock.Anything, mock.Anything).Return([]*domain.ProductOffering{gone, kept}, nil)
-	repo.On("Get", mock.Anything, "gone").Return((*domain.ProductOffering)(nil), domain.ErrNotFound)
-	repo.On("Get", mock.Anything, "kept").Return(kept, nil)
+	repo.On("GetForUpdate", mock.Anything, "gone").Return((*domain.ProductOffering)(nil), domain.ErrNotFound)
+	repo.On("GetForUpdate", mock.Anything, "kept").Return(kept, nil)
 	repo.On("Update", mock.Anything, kept).Return(nil)
 	pub.On("PublishProductOfferingUpdated", mock.Anything, mock.Anything).Return(nil)
 
@@ -90,16 +90,16 @@ func TestRepublish_FailuresStopTheRunAndSayHowFarItGot(t *testing.T) {
 		},
 		"get": func(r *MockOfferingRepo, _ *MockEventPublisher, o *domain.ProductOffering) {
 			r.On("List", mock.Anything, mock.Anything).Return([]*domain.ProductOffering{o}, nil)
-			r.On("Get", mock.Anything, o.ID).Return((*domain.ProductOffering)(nil), boom)
+			r.On("GetForUpdate", mock.Anything, o.ID).Return((*domain.ProductOffering)(nil), boom)
 		},
 		"update": func(r *MockOfferingRepo, _ *MockEventPublisher, o *domain.ProductOffering) {
 			r.On("List", mock.Anything, mock.Anything).Return([]*domain.ProductOffering{o}, nil)
-			r.On("Get", mock.Anything, o.ID).Return(o, nil)
+			r.On("GetForUpdate", mock.Anything, o.ID).Return(o, nil)
 			r.On("Update", mock.Anything, o).Return(boom)
 		},
 		"publish": func(r *MockOfferingRepo, p *MockEventPublisher, o *domain.ProductOffering) {
 			r.On("List", mock.Anything, mock.Anything).Return([]*domain.ProductOffering{o}, nil)
-			r.On("Get", mock.Anything, o.ID).Return(o, nil)
+			r.On("GetForUpdate", mock.Anything, o.ID).Return(o, nil)
 			r.On("Update", mock.Anything, o).Return(nil)
 			p.On("PublishProductOfferingUpdated", mock.Anything, mock.Anything).Return(boom)
 		},
