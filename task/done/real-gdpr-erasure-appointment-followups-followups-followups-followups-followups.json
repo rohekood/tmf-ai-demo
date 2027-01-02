@@ -19,5 +19,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Docs-only at 4d64cf264. Runbook section 3 and appointment ARCHITECTURE.md (Runbook: a dead-lettered erase) now say 1 + DefaultMaxRetries; accurate against pkg/rabbitmq/consumer.go (DefaultMaxRetries = 3, message tried at most DefaultMaxRetries+1 times). No other hard-coded 4 for this limit remains in either doc. check-external-doc-citations.sh ok (248), board validator clean. No code changed; CI jobs pending at review time (no tests affected). One non-blocking finding filed in the -followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T07:45:44Z",
+    "verdict": "merge",
+    "notes": "Skimmed the docs-only diff; 1 + DefaultMaxRetries matches pkg/rabbitmq/consumer.go (DefaultMaxRetries = 3, at most DefaultMaxRetries+1 attempts). check-external-doc-citations.sh ok (248); board validator clean; follow-up task well-formed. Rebased onto origin/main (was 2 behind)."
   }
 }
