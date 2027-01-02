@@ -71,6 +71,12 @@
       "recorded_by": "task-worker",
       "decision": "Re-bumped umbrella after rebase onto main 0.58.5 (#1281): 0.58.4 -> 0.58.9; Chart.lock regenerated (shopping-cart 0.7.1).",
       "rationale": "Mechanical rebase; main moved the umbrella to 0.58.5, so the PR takes its assigned next version 0.58.9."
+    },
+    {
+      "timestamp": "2027-01-02T06:22:31Z",
+      "recorded_by": "orchestrator",
+      "decision": "Rebased on main (tmf-platform umbrella 0.67.1 after #1292 and later merges). Umbrella re-bumped 0.58.9 -> 0.75.0; shopping-cart stays 0.7.1 (main did not bump it). Chart.lock refreshed with the docs/KUBERNETES.md section 6 temp-copy recipe; scripts/check-helm-charts.sh and the default umbrella helm template render pass.",
+      "rationale": "Main's umbrella moved to 0.67.1, above the PR's 0.58.9; 0.75.0 is the umbrella version the orchestrator assigned this PR (0.70.0, 0.71.0 and 0.78.0+ are reserved elsewhere)."
     }
   ],
   "git": {
