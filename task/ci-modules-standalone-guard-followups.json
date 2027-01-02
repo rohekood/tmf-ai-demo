@@ -15,6 +15,10 @@
     {
       "step": "Decision on ci-modules-standalone-guard cites scripts/ci-module-inputs.txt for pkg/ coverage, but the rule is the ^(pkg|scripts)/ regex in scripts/ci-changed-modules.sh; record a correcting decision (decisions are append-only)",
       "done": false
+    },
+    {
+      "step": "Confirm the 'Go modules build standalone' job runs (not skipped) and passes on the first merged PR that touches a Go module; link the run.",
+      "done": false
     }
   ]
 }
