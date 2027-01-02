@@ -1,0 +1,16 @@
+{
+  "title": "Re-check shopping-cart audit erasure test once the audit delete exists",
+  "description": "Moved from real-shopping-cart-expiry-retention-followups-followups item 3. TestPruneCarts_TheAuditRowsOfAPrunedCartAreRedactedByALaterErasure (shopping-cart) proves that a later erasure redacts the audit rows of a pruned cart. real-audit-log-retention adds an audit delete, which could change what that test proves, so it must be re-checked after that task lands. It cannot be done earlier, and real-audit-log-retention's checklist is not ours to edit.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/*",
+  "depends_on": [
+    "real-audit-log-retention"
+  ],
+  "checklist": [
+    {
+      "step": "When real-audit-log-retention implements the audit delete, check that TestPruneCarts_TheAuditRowsOfAPrunedCartAreRedactedByALaterErasure (shopping-cart) still proves erasure redaction of a pruned cart's audit rows, and reference it from that task as a decision (its checklist item asked for the test there; this PR met it in shopping-cart without editing that task)",
+      "done": false
+    }
+  ]
+}
