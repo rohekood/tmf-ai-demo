@@ -43,5 +43,11 @@
       "rationale": "Run on current main (2d4cccbd) with no chart changes."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-service-inventory-api-auth-chart-env",
+    "pr_number": 1293,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1293",
+    "pushed_at": "2027-01-02T02:06:50Z"
+  }
 }
