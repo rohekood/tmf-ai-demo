@@ -47,5 +47,11 @@
       "rationale": "The validator refuses to close a task with unticked items; item 1 is a MOVED hand-off."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/real-solution-gap-tasks-followups-followups",
+    "pr_number": 1374,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1374",
+    "pushed_at": "2027-01-02T08:45:02Z"
+  }
 }
