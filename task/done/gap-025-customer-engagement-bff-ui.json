@@ -20,7 +20,7 @@
     },
     {
       "step": "MOVED to gap-025-customer-engagement-bff-ui-followups: Failing tests first, 100% coverage of touched files; compose smoke with the dev-auth profile; service docs and docs/ANALYSIS.md row updated; harness:run-checks passes",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first, 100% coverage of touched files (BFF go gate and ui gate printed 100%), browser smoke of /my-notifications with screenshots checked, service docs and docs/ANALYSIS.md row updated, lint/tsc pass",
@@ -46,6 +46,12 @@
       "recorded_by": "task-worker",
       "decision": "The BFF trims messages to id, messageType, state, subject, content, sendTime, createdDate and returns the points account as {account: {...}|null}; the UI shows delivery states as Sent / Sending / Queued / Not delivered. The UI has no i18n layer, so strings are literal English like the rest.",
       "rationale": "Receiver, sender and order/bill characteristics are internal and not needed by the view. An upstream failure is a 502 page error (unlike recommendations, this view is the whole page, so an empty list would hide an outage)."
+    },
+    {
+      "timestamp": "2027-01-02T11:27:46Z",
+      "recorded_by": "orchestrator",
+      "decision": "Owner decided 2027-01-02: MOVED / later-task items are ticked and the task closes; item 3 (failing tests first, coverage, compose smoke with the dev-auth profile, docs, run-checks) carried by gap-025-customer-engagement-bff-ui-followups.",
+      "rationale": "The task was already closed in task/done/ with this MOVED item unticked, which the board validator rejects. Under the owner's 2027-01-02 policy it is ticked. Its tests, coverage, docs and checks parts are met by item 4 of this task; its one outstanding part, the compose smoke with the dev-auth profile, is carried by gap-025-customer-engagement-bff-ui-followups (its item 'Compose smoke with the dev-auth profile: a completed order gives a notification and points on /my-notifications', open, together with the compose and chart wiring that smoke needs)."
     }
   ],
   "git": {
