@@ -83,7 +83,9 @@ run_case input-star "$all" main docs/interfaces/x.json
 run_case input-star-lookalike '[]' main docs/interfaces.md
 
 # A bad or missing rules file fails closed, also when a shared input selects everything anyway.
-for bad in 'services/nope services/a/' 'services/b' 'services/b services/a/ gofiles'; do
+# (a fourth field is never ignored; a ui rule takes no filter, ci-plan.sh would not honour it)
+for bad in 'services/nope services/a/' 'services/b' 'services/b services/a/ gofiles' \
+  'services/b services/a/ go-only extra' 'services/b services/a/ extra' 'ui docs/ui-only/ go-only'; do
   printf '%s\n' "$bad" >"$tmp/bad.txt"
   new_repo "$tmp/bad" "$tmp/go.work" "$tmp/bad.txt"
   mkdir -p "$tmp/bad/pkg"
@@ -112,6 +114,29 @@ else
   echo "ok: crlf-rules"
 fi
 rm -rf "$tmp/crlf"
+# A CRLF go-only line keeps a \r on the filter (and, after trailing blanks, on a lone last field): both are stripped.
+# crlf_go_only_case <name> <rules line, printf format> <file changed> <expected stdout>
+crlf_go_only_case() {
+  local name="$1" got
+  # shellcheck disable=SC2059 # the rules line is a printf format with \r escapes
+  printf "$2" >"$tmp/crlf-go.txt"
+  new_repo "$tmp/crlf" "$tmp/go.work" "$tmp/crlf-go.txt"
+  mkdir -p "$tmp/crlf/$(dirname "$3")"
+  echo x >>"$tmp/crlf/$3"
+  git -C "$tmp/crlf" add -A
+  git -C "$tmp/crlf" commit -q -m change
+  got="$("$tmp/crlf/scripts/ci-changed-modules.sh" main~1 2>&1)"
+  if [ "$got" != "$4" ]; then
+    echo "FAIL: $name: got $got, want $4"; failures=$((failures + 1))
+  else
+    echo "ok: $name"
+  fi
+  rm -rf "$tmp/crlf"
+}
+crlf_go_only_case crlf-go-only-go-file 'services/b docs/goonly/ go-only\r\n' docs/goonly/x.go '["services/b"]'
+crlf_go_only_case crlf-go-only-readme 'services/b docs/goonly/ go-only\r\n' docs/goonly/README.md '[]'
+crlf_go_only_case crlf-go-only-trailing-blank 'services/b docs/goonly/ go-only \r\n' docs/goonly/x.go '["services/b"]'
+crlf_go_only_case crlf-no-filter-trailing-blank 'services/b docs/goonly/ \r\n' docs/goonly/README.md '["services/b"]'
 
 # A directory rule without the trailing slash fails (it would be an exact-file rule that never matches).
 printf 'services/b services/a/shared\n' >"$tmp/noslash.txt"

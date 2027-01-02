@@ -38,7 +38,7 @@ exchanges = {e["name"]: e for e in defs["exchanges"]}
 bindings = {(b["source"], b["destination"], b["destination_type"], b.get("routing_key", "")) for b in defs["bindings"]}
 
 problems = []
-have_q, have_e, have_b = {}, set(), set()  # have_q: queue name -> owning service folder
+have_q, have_e, have_b = {}, {}, set()  # have_q / have_e: queue / exchange name -> owning service folder
 for path in sorted(glob.glob(os.path.join(dir_, "*", "*.yaml"))):
     for doc in yaml.safe_load_all(open(path)):
         if not doc or doc.get("kind") not in ("Queue", "Exchange", "Binding"):
@@ -49,7 +49,7 @@ for path in sorted(glob.glob(os.path.join(dir_, "*", "*.yaml"))):
         if kind == "Queue":
             have_q[s["name"]] = svc
         elif kind == "Exchange":
-            have_e.add(s["name"])
+            have_e[s["name"]] = svc
         else:
             have_b.add((s["source"], s["destination"], s["destinationType"], s.get("routingKey", "")))
         if kind == "Queue":
@@ -94,6 +94,17 @@ for qname, svc in sorted(have_q.items()):
             key = (b["source"], qname, "queue", b.get("routing_key", ""))
             if b["source"] != dlx:
                 need(svc, key in have_b, f"binding {key[0]} -> {qname} ({key[3]!r})")
+
+# Exchange-to-exchange bindings (destination_type exchange): needed by the service that declares
+# the source exchange, or failing that the destination exchange, in gitops.
+for b in def_bindings:
+    if b["destination_type"] != "exchange":
+        continue
+    svc = have_e.get(b["source"]) or have_e.get(b["destination"])
+    if svc is None:
+        continue  # neither exchange is deployed through gitops
+    key = (b["source"], b["destination"], "exchange", b.get("routing_key", ""))
+    need(svc, key in have_b, f"binding {key[0]} -> {key[1]} ({key[3]!r})")
 
 for p in problems:
     print(p)

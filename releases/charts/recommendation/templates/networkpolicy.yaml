@@ -12,10 +12,18 @@ spec:
   policyTypes:
     - Ingress
     - Egress
-  {{- if .Values.networkPolicy.ingress.from }}
+  {{- if or .Values.networkPolicy.ingress.bffPods .Values.networkPolicy.ingress.from }}
   ingress:
     - from:
-        {{- toYaml .Values.networkPolicy.ingress.from | nindent 8 }}
+        {{- if .Values.networkPolicy.ingress.bffPods }}
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: bff
+              app.kubernetes.io/instance: {{ .Release.Name }}
+        {{- end }}
+        {{- with .Values.networkPolicy.ingress.from }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
       ports:
         - protocol: TCP
           port: {{ .Values.service.port }}

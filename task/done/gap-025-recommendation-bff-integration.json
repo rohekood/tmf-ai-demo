@@ -1,0 +1,85 @@
+{
+  "title": "Show recommendations in the self-service UI through the BFF",
+  "description": "services/recommendation answers POST /tmf-api/recommendationManagement/v4/queryProductRecommendation (gap-025-recommendation-management) but nothing calls it. Add a BFF route for the logged-in customer (the customer id comes from the session, never from the request) and show the up-sell and cross-sell offers in the demo UI (for example on the account or products page and in the cart), with an add-to-cart action. The BFF treats a 502 or a timeout as 'no recommendations', not as a page error.",
+  "milestone": "M6",
+  "area": "services/self-service",
+  "depends_on": [
+    "gap-025-recommendation-management"
+  ],
+  "checklist": [
+    {
+      "step": "BFF route GET /api/me/recommendations calling the Recommendation service for the session customer; failure degrades to an empty list",
+      "done": true
+    },
+    {
+      "step": "Demo UI shows the recommended offers with their reason and an add-to-cart action",
+      "done": true
+    },
+    {
+      "step": "Tests first, every touched file at 100% coverage (scripts/coverage-gate.sh all)",
+      "done": true
+    },
+    {
+      "step": "Smoke run with the playwright skill: screenshots of the recommendations for a customer with and without products, console clean",
+      "done": true
+    }
+  ],
+  "status": "closed",
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T22:33:08Z",
+      "recorded_by": "task-worker",
+      "decision": "The BFF sends the TMF680 query with relatedParty [{id: <session customer>, role: customer}] and no limit, and maps the reply's recommendationItem list to {recommendations: [...]} keeping only id, priority, productOffering{id,name}, recommendationType, reasonCode, reason and recurringPrice.",
+      "rationale": "TMF680 (Recommendation Management) models a recommendation request as a QueryProductRecommendation naming the related party and returns ProductRecommendationItems each referring a productOffering with a priority; the service's extensions (recommendationType, reasonCode, reason, recurringPrice) are what the UI needs to show 'why'. The customer id is resolved from the verified email claim (party, then customer), never from the request, so a caller can only ask for their own offers. Rejected: passing the TMF body through (leaks the service's resource id and relatedParty back to the browser for no use) and a client-chosen limit (the service default of 5 fits a card row)."
+    },
+    {
+      "timestamp": "2027-01-01T22:33:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Every Recommendation failure (unreachable, 3 s timeout, any non-2xx including 502 and 404, unreadable body) is logged at warn level and answered 200 with an empty list; a caller with no customer yet also gets an empty list. Only failing to identify the caller (401, customer lookup failure) is an error. The UI reads any failure of the route, including a 404 for an off route, as no recommendations.",
+      "rationale": "The task says 502 or timeout means 'no recommendations', and TMF680 recommendations are advisory by nature: a page (products, cart) must never fail or show an error because an up-sell engine is down. I applied it to every upstream outcome rather than only 502 and timeout, since a 4xx or garbage body from the service is equally not the customer's problem. Rejected: relaying a 502 and letting the UI hide it (every client would need the same rule) and a long timeout (3 s keeps the page responsive)."
+    },
+    {
+      "timestamp": "2027-01-01T22:33:08Z",
+      "recorded_by": "task-worker",
+      "decision": "The BFF sends no bearer token to the Recommendation service and gets no client credential config; only RECOMMENDATION_URL (off when empty, route unregistered).",
+      "rationale": "The service's API is unauthenticated today (gap-025-recommendation-api-auth is the open task that adds it) and is protected by a NetworkPolicy that admits only the bff. Adding a credential now would be dead config. When the service starts validating tokens the handler takes a TokenSource like the other backends. The chart therefore adds only env.recommendation.url/external and the bff-to-recommendation NetworkPolicy flags (recommendation chart ingress.bffPods), with umbrella guards for the url/enabled/policy agreement."
+    },
+    {
+      "timestamp": "2027-01-01T22:33:08Z",
+      "recorded_by": "task-worker",
+      "decision": "The UI shows 'Recommended for you' (RecommendationsSection in features/recommendations) on the My products page and on the cart page; the cart page leaves out offerings already in the cart. Add to Cart posts to /api/cart/items with the customer id and the existing cart id but no qualificationSessionId, then opens the cart.",
+      "rationale": "Products page is where a customer sees what they own (the up-sell context) and the cart is where a cross-sell converts. The cart service's AddItem takes the qualification session optionally and otherwise uses the price synced from the catalog (manage_items.go inlinePrice), so an offer recommended without a fresh address check can still be added; the later checkout keeps its own checks. Rejected: forcing a re-qualification first (no address is known on these pages) and placing it in components/ (a shared area; the section is feature code)."
+    },
+    {
+      "timestamp": "2027-01-01T22:33:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Renamed the task title from 'demo UI' to 'self-service UI'.",
+      "rationale": "Repo convention since the self-service rename: the product is not a demo. The task id is unchanged."
+    },
+    {
+      "timestamp": "2027-01-01T22:47:52Z",
+      "recorded_by": "task-worker",
+      "decision": "An add from a recommendation sends no qualification session, so the cart line shows 'Offering: <id>' instead of the offering name, and a cross-sell whose offering needs another product in the cart (Wifi 6 Router needs an Internet offering) is refused by the cart service with the existing add-failed toast.",
+      "rationale": "Seen in the smoke run. The cart service names a line from the qualification session and validates the configuration against the cart only, not against what the customer already owns; fixing either is a shopping-cart change (an offering-name lookup, owned-product awareness), outside this task, so it stays as is and is reported for a follow-up. Rejected: sending a fake session (the cart would price and check it as an address check that never happened)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-recommendation-bff-integration",
+    "pr_number": 1244,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1244",
+    "pushed_at": "2027-01-01T22:48:23Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T23:03:16Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1244",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full review: bff race tests -p 1 pass; coverage gate bff 100%; UI vitest 2061 pass at 100% statements/branches/functions/lines; yarn lint, lint:classes, golangci-lint 0 issues, vet, gofmt, check-helm-charts OK; mutation (timeout 3s->30s) killed by test. Customer id only from verified claim; every upstream failure is a 200 with empty list (advisory, consistent with task wording); route unregistered when RECOMMENDATION_URL empty; no credential sent, gap-025-recommendation-api-auth exists; bff egress and recommendation ingress bffPods policies and umbrella guards agree. Smoke screenshots (no products, with Fiber 1000, 502 degraded, cart) match all 4 checklist items. Title rename only, no checklist wording changed. Non-blocking findings are in gap-025-recommendation-bff-integration-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T23:15:10Z",
+    "verdict": "merge",
+    "notes": "Re-ran: coverage-gate go (bff) 100%, coverage-gate ui 100%, yarn lint + lint:classes, golangci-lint 0 issues, check-helm-charts OK. Mutations killed by tests: handler returning 502 on Recommendation failure; customer read from a query param (both reverted). Read handler, NetworkPolicy, umbrella guards, follow-up tasks; looked at smoke screenshots (no products, with Fiber 1000, degraded, cart). Decisions are TMF680-grounded; customer id only from verified claim."
+  }
+}

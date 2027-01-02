@@ -16,8 +16,8 @@ automountServiceAccountToken: false
 # authenticated yet (the service reads no AUTH_* setting for its own API: gap-025-recommendation-api-auth;
 # the AUTH_* it does read are the credential it calls Product Inventory with, see env), so keep the
 # Service ClusterIP, expose it through no ingress, route or gateway mapping, and enable networkPolicy
-# with the callers listed under ingress.from. No service in this repository calls it yet (the BFF
-# integration is gap-025-recommendation-bff-integration).
+# with the callers admitted: the BFF (GET /api/me/recommendations) through ingress.bffPods, any other
+# caller under ingress.from.
 service:
   enabled: true
   type: ClusterIP
@@ -154,10 +154,12 @@ podDisruptionBudget:
 networkPolicy:
   enabled: false
   ingress:
-    # Nothing is admitted by default: no service in this repository calls the API yet (the BFF
-    # integration is gap-025-recommendation-bff-integration, which will add its own peer flag). List a
-    # peer here as NetworkPolicyPeer items (they reach service.port) for an operator tool or a caller
-    # of another release. With `from` empty the policy denies all ingress.
+    # Nothing is admitted by default. The caller in this repository is the BFF
+    # (GET /api/me/recommendations): set bffPods to true so the bff pods of the same release may reach
+    # the API on service.port (it needs them deployed under that release name, as the umbrella does).
+    # List any other peer under `from` as NetworkPolicyPeer items (an operator tool, a caller of another
+    # release). With bffPods false and `from` empty the policy denies all ingress.
+    bffPods: false
     from: []
   egress:
     dns:

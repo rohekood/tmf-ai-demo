@@ -1,0 +1,42 @@
+{
+  "title": "Follow-ups from shopping-cart-prune-test-ledger-race review",
+  "description": "Non-blocking findings from the review of shopping-cart-prune-test-ledger-race (PR #1326).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/shopping-cart",
+  "depends_on": [
+    "shopping-cart-prune-test-ledger-race"
+  ],
+  "checklist": [
+    {
+      "step": "In services/shopping-cart/cmd/server/main_test.go TestRun_PrunesAbandonedCartsAndTheOldLedger, make the insertCart and ledger require.Eventually conditions keep the last insert error and report it in the failure message (or retry only on SQLSTATE 42P01 and fail at once on any other error), so a real failure such as a bad column is not reported as 'the erased_customers table was never migrated' after 30s.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T07:13:29Z",
+      "recorded_by": "task-worker",
+      "decision": "Retry the inserts on any error and report the last insert error on timeout, rather than retrying only on SQLSTATE 42P01.",
+      "rationale": "Tried 42P01-only first: the test failed at once with SQLSTATE 42703 (column of carts does not exist), because carts is created first and its columns are added by later migrations, so transient errors other than 42P01 are expected during startup. A shared helper now keeps the last error and fails with it after 30s."
+    }
+  ],
+  "git": {
+    "branch": "task/shopping-cart-prune-test-ledger-race-followups",
+    "pr_number": 1352,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1352",
+    "pushed_at": "2027-01-02T07:13:51Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T07:16:24Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1352",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Test-only. insertWhenMigrated retries any error for 30s and fails with require.NoError(lastErr, 'the <table> insert kept failing for 30s'), so a permanent error (bad column) fails in bounded time naming the real SQL error. Item wording allows keep-and-report-last-error. Decision to retry on any error is justified (42703 during start-up). 3x -race -count=1 runs pass, coverage gate 100%, golangci-lint 0 issues, gofmt/vet clean. No visible surface. Minor: the 30s deadline and 100ms sleep are hard-coded in the helper (acceptable)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T07:20:10Z",
+    "verdict": "merge",
+    "notes": "Rebased onto origin/main. Skimmed diff (test-only insertWhenMigrated helper). Mutation: bad column in erased_customers insert fails in 30.5s naming the SQL error (42703), reverted. TestRun_PrunesAbandonedCartsAndTheOldLedger -race -count=1 passes; golangci-lint 0 issues; board validator clean."
+  }
+}

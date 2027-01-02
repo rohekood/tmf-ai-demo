@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-025-customer-engagement-api-auth-followups-followups-followups-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-025-customer-engagement-api-auth-followups-followups-followups-followups-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1252), about the section 8.2 poison-lot runbook.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/customer-engagement",
+  "depends_on": [
+    "gap-025-customer-engagement-api-auth-followups-followups-followups-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Runbook 8.2 (ARCHITECTURE.md) says the fix script aborts when the lot is not a due accrual, and step 2 says one row back means the lot is due, but the SQL only checks type='accrual', remaining>0 and an expiry row for the order; it never checks expires_at <= now(). Either add 'AND l.expires_at <= now()' to the poison CTE and the confirm query (plus a test with a not-yet-due lot) or reword the text to what the SQL checks",
+      "done": false
+    },
+    {
+      "step": "PR #1252 edits services/customer-engagement/docs/ARCHITECTURE.md (4.2 and new 8.2), as do open #1247 and #1234; after they merge, re-read sections 4.2, 8 and 9 for consistency (line in 4.2 exceeds the doc's wrap width too)",
+      "done": false
+    }
+  ]
+}

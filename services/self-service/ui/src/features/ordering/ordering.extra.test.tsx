@@ -10,6 +10,7 @@ import OrderStepTracker from './OrderStepTracker'
 import * as api from './api'
 import { NotificationProvider } from '../../design-system/components/common/ToastProvider'
 
+vi.mock('../recommendations/RecommendationsSection', () => ({ RecommendationsSection: () => null }))
 vi.mock('./api', () => ({
     useCart: vi.fn(), useRemoveCartItem: vi.fn(), useCheckout: vi.fn(), useSagaStatus: vi.fn(), usePaymentConfig: vi.fn(),
 }))

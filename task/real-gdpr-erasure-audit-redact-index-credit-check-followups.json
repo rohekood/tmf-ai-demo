@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-audit-redact-index-credit-check review",
+  "description": "Non-blocking findings from the review of PR #1312 (https://github.com/rohekood/tmf-ai-demo/pull/1312), parent task real-gdpr-erasure-audit-redact-index-credit-check.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/credit-check",
+  "depends_on": [
+    "real-gdpr-erasure-audit-redact-index-credit-check"
+  ],
+  "checklist": [
+    {
+      "step": "The kit's rendered audit.redact_subject header comment reads awkwardly with PseudonymiseActor on ('it also pseudonymises user_name (so it does not keep it)' next to 'it keeps ... user_name'); fix the wording in the pkg/erasure template (kit-wide, regenerate each service's next migration, never edit applied files)",
+      "done": false
+    }
+  ]
+}

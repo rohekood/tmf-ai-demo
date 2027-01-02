@@ -179,8 +179,11 @@ describe('InstallationStep: change a booked appointment', () => {
         expect(screen.getByTestId('installation-reschedule')).toHaveTextContent('Your visit is now on Monday 28 December, 08:00-10:00 UTC');
         const move = () => screen.queryByRole('button', { name: 'Move to selected slot' });
         expect(move()).not.toBeInTheDocument();
-        await user.type(screen.getByLabelText('City'), 'Tallinn');
+        // The area is the booked place, which the BFF resolves: the customer types none.
+        expect(screen.queryByLabelText('City')).not.toBeInTheDocument();
+        expect(screen.queryByLabelText('Postcode')).not.toBeInTheDocument();
         await user.click(screen.getByRole('button', { name: 'Show free slots' }));
+        expect(apiClient.post).toHaveBeenCalledWith('/api/me/orders/ord-1/appointment/slots', { city: '', postcode: '' });
         await user.click(await screen.findByLabelText('08:00-10:00 UTC', { selector: '#installation-slot-2026-12-29T08\\:00\\:00Z' }));
         expect(move()).toBeEnabled();
         await user.click(move() as HTMLElement);

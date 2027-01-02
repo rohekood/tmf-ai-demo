@@ -1,0 +1,50 @@
+{
+  "title": "customer-management: index the audit redaction lookup",
+  "description": "Parent task real-gdpr-erasure-audit-redact-scan-cost added to the erasure kit the opt-in indexed lookup of audit.redact_subject: audit.redact_subject scans all of audit.logged_actions in the erase transaction (measured 4 to 6 s over 1 000 000 audit rows, linear in the table, under the per-customer advisory lock). The kit now renders, as new migrations, the expression indexes (erasure.AuditRedactIndexMigrations: one CREATE INDEX CONCURRENTLY file each) and the function re-rendered with AuditRedactConfig.IndexedLookup true (13 to 24 ms). This task adopts them in customer-management (services/customer-management/internal/infrastructure/postgres/migrations). Read docs/architecture/MIGRATIONS.md s.3 (CONCURRENTLY files) first.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/customer-management",
+  "depends_on": [
+    "real-gdpr-erasure-audit-redact-scan-cost"
+  ],
+  "checklist": [
+    {
+      "step": "Reuse the service's AuditRedactConfig (same Tables, AppRole and PseudonymiseActor as its current audit redact migration). Add one new migration pair per entry of erasure.AuditRedactIndexMigrations(cfg), in the order returned, each .up.sql and .down.sql being exactly the rendered Up and Down (single statement, no transaction, no lock_timeout), then one further pair whose up re-renders audit.redact_subject with IndexedLookup true (down restores the previous rendering). Next free versions on main; no edit to an applied file",
+      "done": true
+    },
+    {
+      "step": "The service's migration test asserts the files equal the kit's rendering (as its existing audit redact test does), applies them on a real Postgres from the previous version with audit rows in place, checks the indexes are valid and that an erase redacts the same rows as before",
+      "done": true
+    },
+    {
+      "step": "Run the service's erase tests and coverage gate; note in the service docs/ARCHITECTURE.md the indexes and that rolling back past the function migration needs nothing (the older function works with the indexes)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T04:59:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The kit config for the index and function migrations is the service's existing config with PseudonymiseActor true (as migration 18), so five indexes are rendered (customer_id and id on original_data and new_data, plus user_name) as migrations 19 to 23, and 24 re-renders the function with IndexedLookup.",
+      "rationale": "Migration 18 already renders with PseudonymiseActor, and the function's candidate filter includes a.user_name, so the user_name index is needed for it to be index-driven. Rejected: rendering without PseudonymiseActor, which would leave the user_name branch scanning and would not equal the current function's semantics."
+    }
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-audit-redact-index-customer-management",
+    "pr_number": 1314,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1314",
+    "pushed_at": "2027-01-02T05:09:03Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T05:21:11Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1314",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Files 19-24 equal the kit rendering (5 indexes with PseudonymiseActor, matching migration 18); CONCURRENTLY files single-statement, exempt per MIGRATIONS.md s.3; downs only drop indexes / restore 18. Mutation (renamed key in 22 up) fails the kit-equality test. Customer-management race tests, 100% coverage gate, golangci-lint, modules-standalone and doc-citation checks pass. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T05:30:19Z",
+    "verdict": "merge",
+    "notes": "Re-ran customer-management tests (-race -p 1, all ok), coverage gate 100%, golangci-lint 0 issues. Skimmed full diff: migrations 19-24 + kit-equality and same-redaction-before/with-indexes/with-function test, ARCHITECTURE.md note, wiring version 18->24, only this task file edited. Mutation: appended a line to 000024 down -> kit-equality test fails; reverted. Sibling PR #1309 (agreement) has the same shape (index migrations + indexed function, same test pattern)."
+  }
+}

@@ -25,8 +25,7 @@ func (m *MockBroadcaster) Broadcast(msg any) {
 // startHandleMessages runs dc.handleMessages over msgs and, in t.Cleanup, closes
 // msgs and waits for the loop to return, so no goroutine outlives the test. The
 // already-closed NotifyClose channel makes the loop return at once with the
-// "no reason" error instead of waiting on the package-level closeReasonWait,
-// which other tests rewrite.
+// "no reason" error instead of waiting on the close-reason wait.
 func startHandleMessages(t *testing.T, dc *DebugConsumer, msgs chan amqp.Delivery) {
 	t.Helper()
 	closed := make(chan *amqp.Error)
@@ -98,7 +97,6 @@ func TestDebugConsumer_HandleMessages(t *testing.T) {
 	case <-time.After(100 * time.Millisecond):
 		t.Error("Timeout waiting for broadcast")
 	}
-
 }
 
 func TestDebugConsumer_HandleMessages_Raw(t *testing.T) {
@@ -221,7 +219,6 @@ func TestDebugConsumer_HandleMessages_OrderingExchanges(t *testing.T) {
 			case <-time.After(100 * time.Millisecond):
 				t.Error("Timeout waiting for broadcast")
 			}
-
 		})
 	}
 }

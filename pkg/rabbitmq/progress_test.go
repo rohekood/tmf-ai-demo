@@ -1,6 +1,7 @@
 package rabbitmq
 
 import (
+	"runtime"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -161,5 +162,34 @@ func TestWatcherReportsToSeamCapturedAtArming(t *testing.T) {
 	case <-laterCalled:
 		t.Fatal("watcher read the seam at exit instead of the one captured at arming")
 	default:
+	}
+}
+
+// A timed-out AwaitConsumerWatchers must report false and leave no goroutine behind, and a
+// later wait must still succeed once the watcher count drops.
+func TestAwaitConsumerWatchersTimeoutLeavesNoGoroutine(t *testing.T) {
+	if !AwaitConsumerWatchers(seamWait) {
+		t.Fatal("watchers from an earlier test are still running")
+	}
+	before := runtime.NumGoroutine()
+	testWatchers.Add(1)
+	released := false
+	defer func() {
+		if !released {
+			testWatchers.Add(-1)
+		}
+	}()
+	for i := 0; i < 20; i++ {
+		if AwaitConsumerWatchers(time.Millisecond) {
+			t.Fatal("wait reported success with a watcher still counted")
+		}
+	}
+	if after := runtime.NumGoroutine(); after > before {
+		t.Fatalf("timed-out waits leaked goroutines: %d before, %d after", before, after)
+	}
+	testWatchers.Add(-1)
+	released = true
+	if !AwaitConsumerWatchers(seamWait) {
+		t.Fatal("wait did not succeed after the watcher exited")
 	}
 }

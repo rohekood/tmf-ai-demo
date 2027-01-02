@@ -1,23 +1,28 @@
 # Notification channel provider contract
 
-Port: `Channel` at `services/customer-engagement/internal/core/ports/ports.go:98-99`
-(`Send(ctx, domain.Message) error`). Mock: `services/customer-engagement/internal/adapter/channel/log.go:12-15`
-(`Log`, asserted at `log.go:20`). Status: the mock is for test and staging only.
+Port: `Channel` at `services/customer-engagement/internal/core/ports/ports.go:112-114`
+(`Send(ctx, domain.Message) error`). Adapters: the e-mail channel over SMTP
+(`services/customer-engagement/internal/adapter/channel/email.go:81-93`, `Email`, selected with
+`NOTIFICATION_CHANNEL=smtp`), provider-neutral: any provider's SMTP submission service works, the
+provider, the sender identity and the credentials are the owner's choice
+(`real-channel-provider-selection`); and the mock `services/customer-engagement/internal/adapter/channel/log.go:12-15`
+(`Log`, asserted at `log.go:20`), the default, for test and staging only. The receiver's address
+comes through the `Contacts` port (`services/customer-engagement/internal/core/ports/ports.go:102-107`).
 
 ## 1. Purpose and caller
 
 Customer Engagement sends one notification per order and type (order created, completed, held,
 cancelled, not approved) when it consumes the order events, and one per bill (a new bill was
 issued) when it consumes Billing's `evt.bill.issued` (`docs/interfaces/billing-invoicing.json`).
-`deliver` in `services/customer-engagement/internal/usecase/engagement.go:567-605` (called by
-`notify` for an order and by `BillIssued` for a bill) stores the message, calls `Channel.Send`, and
-marks it completed. The channel is the e-mail or SMS provider (or a gateway in front of both). A
+`deliver` in `services/customer-engagement/internal/usecase/engagement.go:580-617` (called by
+`notify` for an order and by `BillIssued` for a bill) stores and claims the message (`inProgress`,
+committed), calls `Channel.Send` with no transaction open, and marks it completed. The channel is the e-mail or SMS provider (or a gateway in front of both). A
 bill and an order message use the same port and the same contract: the provider sees one `Message`
 either way.
 
 ## 2. Operations
 
-### 2.1 Send (`ports.go:99`)
+### 2.1 Send (`ports.go:113`)
 
 Delivers one message to its receiver.
 
@@ -26,17 +31,18 @@ Request (`domain.Message`, `services/customer-engagement/internal/core/domain/do
 | Field | Type | Meaning |
 |---|---|---|
 | ID | string (UUID) | message id; the **idempotency key** |
-| Type | string | `orderCreated`, `orderCompleted`, `orderHeld`, `orderCancelled`, `orderRejected`, `billIssued` (`domain.go:259-265`) |
-| ChannelType | string | the channel; today always `log` (`ChannelLog`, `domain.go:344`, `NewMessage`; `domain.go:397`, `NewBillMessage`) |
+| Type | string | `orderCreated`, `orderCompleted`, `orderHeld`, `orderCancelled`, `orderRejected`, `billIssued` (`domain.go:261-269`) |
+| ChannelType | string | the channel the service was configured with: `log` or `email` (`domain.ChannelLog`, `domain.ChannelEmail`; set by `deliver`, shown to clients as `messageType`) |
 | Subject | string | short subject |
 | Content | string | plain-text body, for example `Your order <id> is completed.` (`domain.go:331-342`), or for a bill `Your bill <billId> for 2026-12 is ready. Total 349.78 EUR, amount due 217.80 EUR. Bill date 2026-12-25T10:00:00Z.` (`NewBillMessage`, `domain.go:395-400`) |
 | CustomerID | string | opaque customer id, at most 128 characters; **the only receiver the message holds** |
 | OrderID | string (UUID) | the order; empty for a bill message |
 | BillID | string (UUID) | the bill (the customer's reference, also in the content); empty for an order message. Exactly one of OrderID and BillID is set |
 | CreatedAt | time (UTC) | when the message was created |
-| State | string | platform-internal lifecycle state (`completed`, `failed`); not for the provider |
+| State | string | platform-internal lifecycle state (`inProgress` while the send is claimed, then `completed`, `failed`); not for the provider |
 | SendTime | time pointer | platform-internal: set when the send is accepted; not for the provider |
 | Attempts | int | platform-internal: number of failed sends; not for the provider |
+| ClaimedAt | time pointer | platform-internal: when the claim was taken; not for the provider |
 
 Response: success is a nil error, meaning the provider has **accepted** the message for delivery.
 No delivery id is returned or stored today. Final delivery status (delivered, bounced) is not
@@ -44,48 +50,66 @@ reported back (see section 11).
 
 ### 2.2 Receiver resolution
 
-The message holds no e-mail address or phone number: `domain.go:301-303` says a real channel
-"resolves the contact from Customer Management at send time". The adapter therefore needs the
-customer's contact from Customer Management (the `Customers` port at `ports.go:89` resolves only the
-party type today) and the customer's channel preference and consent. A customer with no usable
-contact, or no consent, is a **definite** failure (see section 4), not a retry.
+The message holds no e-mail address or phone number. The e-mail adapter resolves the address at
+send time through `Contacts.Email`, implemented by the Customer Management client
+(`query.customer.get` on `customer.events` with `"contact": "email"`; the reply carries `email`
+only when asked: the address of a contact medium of type Email that is valid now, the preferred one
+first). The address is held in memory for one `Send` and is never stored or logged. A customer with
+no usable address (none recorded, or one that is not a bare address) is `domain.ErrNoContact`. It is
+not a typed fail-at-once: it is retried like any other failed send, up to `domain.MaxSendAttempts`, and
+then the message becomes `failed` (see section 4; a typed definite failure is listed in section 11).
+Consent: these are transactional notices (order
+status, a new bill) sent to perform the contract, so no marketing consent is asked for; a
+per-customer channel preference and a consent record are not built (TMF681 carries neither for a
+transactional message) and would be the place to opt a customer out of a channel.
 
 ## 3. Idempotency
 
-The key is `Message.ID`. The platform sends a message at most once per success, but can call
-`Send` again for the same message after a crash between the send and the state update
-(`engagement.go:585-589`) or after a retry of the event. The adapter must pass `Message.ID` to the
-provider as its idempotency key (or de-duplicate itself), so the customer is not notified twice.
-The provider must honour the key for at least 24 hours (recommended).
+The key is `Message.ID`. The e-mail adapter sends it as the RFC 5322 `Message-ID` header
+(`<Message.ID@sender-domain>`), which providers can deduplicate on. The platform sends a message
+**at most once**: the claim (`inProgress`) is committed before `Send` is called and the outcome is
+recorded after, so a crash between the send and the update leaves a claim that no event retry and
+no operator resend within `domain.StaleClaim` (5 minutes) sends again (architecture section 3.1).
+`Send` is therefore called again for the same message only by an operator's resend of a stale claim
+(the first send may have reached the customer) or after a refused send released the claim. A
+provider that deduplicates by `Message.ID` (for at least 24 hours, recommended) makes that one case
+safe too.
 
 ## 4. Errors and mapping
 
-The port has no typed error; any non-nil error is a failed send.
+The port has no typed error except `domain.ErrNoContact` and `domain.ErrCustomerLookup`; any
+non-nil error is a failed send. The e-mail adapter's errors name the SMTP stage and the reply code
+(`smtp recipient failed (reply 550)`) and nothing else: a server's reply text often echoes the
+recipient, so it is dropped.
 
 | Provider outcome | Adapter returns | Platform behaviour |
 |---|---|---|
 | Accepted (2xx) | `nil` | Message marked `completed` with the send time |
-| Transient: unreachable, timeout, 5xx, 429 | non-nil error | Failure counted; below `MaxSendAttempts` (3, `domain.go:278`) the error is returned and the event retried; at the ceiling the message becomes `failed` and the event is acknowledged for an operator (`engagement.go:585-604`) |
+| Transient: unreachable, timeout, 5xx, 429 | non-nil error | Failure counted and the claim released; below `MaxSendAttempts` (3, `domain.go:290`) the error is returned and the event retried; at the ceiling the message becomes `failed` and the event is acknowledged for an operator (`engagement.go:600-617`) |
 | Definite: invalid address, no consent, blocked recipient | non-nil error | Same path today: retried until the ceiling, then `failed`. A typed error that fails at once is a follow-up (section 11) |
 
 An adapter's error may carry the resolved contact, so the use case does not log it
-(`engagement.go:599-600`). The **adapter** logs its own cause, redacted: message id, type,
+(`engagement.go:611-612`). The **adapter** logs its own cause, redacted: message id, type,
 provider status code, never the address, phone number, subject or content.
 
 ## 5. Timeouts and retries
 
-- Adapter deadline per `Send`: recommended 10 s, from configuration. The consumer's message
-  timeout is 30 s (`usecase.ConsumerMessageTimeout`, `services/customer-engagement/internal/usecase/engagement.go:41`, for the order queue; `services/customer-engagement/cmd/server/main.go:243` for the bill queue).
+- Adapter deadline per `Send`: 10 s (`usecase.DefaultSendTimeout`), applied by the use case as the
+  context deadline; the e-mail adapter bounds every SMTP step by it and closes the connection when
+  the context ends. The consumer's message
+  timeout is 30 s (`usecase.ConsumerMessageTimeout`, `services/customer-engagement/internal/usecase/engagement.go:42`, for the order queue; `services/customer-engagement/cmd/server/main.go:279` for the bill queue).
 - Retries are made by the platform: the shared consumer redelivers the event, three attempts in all
   (`domain.go:276-278`, `cmd/server/main.go:297-305`). The adapter does not retry inside `Send` beyond
   its deadline.
 
 ## 6. Authentication and authorization
 
-Not implemented today. A real adapter authenticates with the provider's API key or OAuth 2.0
-client credentials from the secret store (`docs/PRODUCTION_SECRETS.md`); rotation without a
-restart is expected. The sender identity (domain, number) is configured and verified at the
-provider.
+The e-mail adapter authenticates with SMTP PLAIN (`SMTP_USERNAME`, `SMTP_PASSWORD`) over STARTTLS
+(`SMTP_TLS=starttls`, the default: a server that does not offer it is refused, and `none` is
+refused together with credentials). The password is a Secret delivered through tmf-gitops (SOPS),
+never a chart value (`docs/PRODUCTION_SECRETS.md`); it is read at start, so a rotation restarts the
+pod. An API-key or OAuth provider (an HTTP API instead of SMTP) is another adapter. The sender
+identity (`SMTP_FROM`, a bare address) is verified at the provider.
 
 ## 7. Service levels and limits
 
@@ -115,10 +139,13 @@ anything else. The platform itself stores and logs only the opaque customer id
 
 The mock `Log` writes `notification sent` with channel, message id, type, customer id and order id
 (or, for a bill message, bill id) to the log and returns nil (`log.go:23-28`, log call at `:25-26`). It logs neither subject nor content. Use only in tests
-and staging.
+and staging. The e-mail adapter's tests (`internal/adapter/channel/email_test.go`) run it against
+an in-process SMTP server that speaks STARTTLS and AUTH with a generated certificate, and the
+repository tests run the whole service over a real database (`real_channel_test.go`).
 
 A real adapter must pass a contract test, run against the mock and, in staging, against the
-provider's sandbox:
+provider's sandbox; the e-mail adapter passes 1 to 7 against the in-process server
+(`TestEmail_*`) and is to be run against the chosen provider's sandbox once there is one:
 
 1. `Send` of a valid message returns nil.
 2. `Send` twice with the same `Message.ID` delivers once (provider sandbox shows one message).
@@ -130,16 +157,12 @@ provider's sandbox:
 7. A bill message (`Type` `billIssued`, `BillID` set, `OrderID` empty) is accepted and de-duplicated
    by `Message.ID` exactly like an order message; its content (amounts included) is not logged.
 
-## 11. Not implemented by the current mock
+## 11. Not implemented yet
 
-- Any delivery: it only logs, and cannot fail, so the failure path (`RecordSendFailure`, the
-  `failed` state) is tested only with other doubles.
-- Receiver resolution, channel preference and consent: no contact is looked up.
-- A channel choice: `ChannelType` is fixed to `ChannelLog` (`domain.go:344`, `:397`) and shown to clients as
-  `messageType` (field `MessageType`, `services/customer-engagement/internal/adapter/handler/dto.go:44`). Real channels need a per-customer value.
-- Authentication, deadlines (it ignores the context), rate limiting.
+- An SMS adapter, and a provider-specific API adapter (the SMTP one is provider-neutral).
+- Channel preference and consent: one channel is configured for the whole service.
 - A delivery id and delivery status callbacks (delivered, bounced): `Send` returns only an error.
-- Typed definite failures that skip the retries.
+- Typed definite failures that skip the retries (a bounced address is retried up to the ceiling).
 - Templates and localisation: the text is built in `NewMessage`, English only.
-- Refusal to run in production: the channel is constructed directly in
-  `cmd/server/main.go:217`. Real channel work is `gap-025-customer-engagement-real-channel`.
+- Rate limiting.
+- The deployment: chart values and the Secret in tmf-gitops (`gap-025-customer-engagement-smtp-chart`).

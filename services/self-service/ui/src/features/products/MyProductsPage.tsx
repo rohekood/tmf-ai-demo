@@ -11,6 +11,7 @@ import { formatDate } from '../../lib/format';
 import { useConfirm } from '../../components/dialogs/Confirm';
 import { saveErrorMessage } from '../../lib/saveError';
 import { useOfferings } from '../catalog/api';
+import { RecommendationsSection } from '../recommendations/RecommendationsSection';
 import { useMyProducts, useTerminateProduct, isRouteOff, PRODUCTS_PAGE_SIZE, type ProductsPage } from './api';
 import type { Product } from './types';
 import './MyProductsPage.css';
@@ -191,6 +192,7 @@ export default function MyProductsPage() {
                     </Button>
                 </nav>
             )}
+            <RecommendationsSection />
         </div>
     );
 }

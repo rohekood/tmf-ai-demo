@@ -1,0 +1,62 @@
+{
+  "title": "Propose per-service awaitBroker copies for the AMQP readiness rollout and confirm qualification",
+  "description": "Follow-up from amqpconn-dial-tests-flake-followups-followups-followups review. The rollout task amqp-broker-readiness-rollout has an open first item: per-service copy of awaitBroker versus one shared test helper under pkg/. Proposal: per-service copies. Reasons: a pkg/ helper needs its own non-parallel PR in a shared area and couples the 27 services to one change; the rollout names services/qualification as its reference implementation, which is a per-service copy; an internal/testutil package would ship test code in a production module under the coverage gate. TMF has no bearing on test helpers. services/qualification currently keeps three per-package awaitBroker copies on this assumption. This task takes the proposal to the owner of the rollout and records the outcome.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/qualification",
+  "depends_on": [
+    "amqpconn-dial-tests-flake-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "MOVED to amqp-broker-readiness-rollout-decision-handoff: The decision to keep per-package awaitBroker copies cites amqp-broker-readiness-rollout as already using the per-service copy, but that task is still open and its first checklist item (decide per-service copy vs shared pkg/ helper) is undecided. When that decision lands, confirm it is per-service copy; if it chooses a shared pkg/ helper, revisit the three qualification copies.",
+      "done": true
+    },
+    {
+      "step": "MOVED to amqp-broker-readiness-rollout-decision-handoff: Rollout owner's decision on per-service copy versus shared pkg/ helper is recorded (by the rollout task's own PR or owner) and this proposal is referenced from it.",
+      "done": true
+    },
+    {
+      "step": "If the decision is a shared pkg/ helper, migrate the three awaitBroker copies in services/qualification to it; if per-service copy, confirm here and close with no code change.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T23:59:07Z",
+      "recorded_by": "task-worker",
+      "decision": "Confirm per-service copies of awaitBroker (no shared pkg/ helper); services/qualification keeps its three per-package copies (cmd/server, cmd/mock-gis, internal/infrastructure/amqpconn) unchanged. No code change.",
+      "rationale": "TMF has no bearing on test helpers, so this is an engineering call. A pkg/ helper would need its own non-parallel PR in a shared area (pkg/ is in flight) and couple 27 services to one change; the rollout names services/qualification as its reference implementation, itself a per-service copy; an internal/testutil package would ship test code in a production module under the 100% coverage gate; the helper is about 10 lines (poll amqp.Dial). Rejected: shared pkg/rabbitmq helper (the existing pkg/rabbitmq/rabbittest is a candidate home but adds a cross-service dependency and a shared-area PR for 10 lines). The rollout task's own decision record and checklist item are not edited here (another task's checklist); items 1 and 2 are handed off to it as MOVED and stay unticked."
+    },
+    {
+      "timestamp": "2027-01-02T00:00:17Z",
+      "recorded_by": "pr-reviewer",
+      "decision": "Checklist items 1 and 2 are handed off to the new task amqp-broker-readiness-rollout-decision-handoff, which carries them verbatim and unticked; the 'MOVED to' prefix now follows the exact convention.",
+      "rationale": "Review of PR #1261: the first version prefixed the items with a parenthetical naming amqp-broker-readiness-rollout, but that task was not given the items (another task's checklist must not be edited) and its first item is a 'decide' item, not a verbatim carry. A new task on this board is the standard hand-off."
+    },
+    {
+      "timestamp": "2027-01-02T00:00:54Z",
+      "recorded_by": "task-worker",
+      "decision": "Ticked checklist items 1 and 2 as hand-offs to amqp-broker-readiness-rollout-decision-handoff, which carries both open (unticked, text identical after the MOVED prefix); item texts unchanged.",
+      "rationale": "Board practice: a MOVED item is ticked in the source task as a hand-off and stays unticked in the target. Leaving them unticked here would make this task unable to close. Rejected: editing the item text or earlier decisions."
+    }
+  ],
+  "git": {
+    "branch": "task/amqp-broker-readiness-rollout-helper-proposal",
+    "pr_number": 1261,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1261",
+    "pushed_at": "2027-01-01T23:59:31Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T00:01:22Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1261",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1. Items 1 and 2 read exactly 'MOVED to amqp-broker-readiness-rollout-decision-handoff: <original>' (compared with main) and are ticked as hand-offs; the target task carries both byte-identical and unticked, depends_on resolves. Item 3 ticked with the decision recorded. Decisions append-only (main had none). Only two task files changed; no other task's checklist edited. Board validator passes (1273 files). Board-only PR, no code or visible surface, so no tests/smoke apply; CI jobs were still pending at review time (CodeQL analyses only)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T00:02:02Z",
+    "verdict": "merge",
+    "notes": "Board-only PR. Re-ran board validator (1273 files, no violations). Items 1 and 2 are exactly 'MOVED to amqp-broker-readiness-rollout-decision-handoff: <main original>' and ticked; target carries both byte-identical and unticked, depends_on resolves. Item 3 ticked; three awaitBroker copies exist in services/qualification (cmd/server, cmd/mock-gis, amqpconn) and pkg/rabbitmq is a shared area. Decisions append-only (main had none). Only the two task files changed (plus removal of the open-board copy)."
+  }
+}

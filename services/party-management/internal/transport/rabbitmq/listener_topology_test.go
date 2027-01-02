@@ -2,6 +2,7 @@ package rabbitmq
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -43,6 +44,11 @@ func topologyBroker(t *testing.T) string {
 		topoContainer, topoErr = runRabbitContainer(context.Background())
 		if topoErr == nil {
 			topoURL, topoErr = topoContainer.AmqpURL(context.Background())
+			if topoErr == nil {
+				if e := awaitBroker(topoURL, brokerReadyTimeout); e != nil {
+					topoErr = fmt.Errorf("rabbitmq container started but the broker is not ready: %w", e)
+				}
+			}
 		}
 	})
 	if topoErr != nil {

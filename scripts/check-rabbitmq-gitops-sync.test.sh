@@ -114,6 +114,41 @@ reverse_case reverse-queue-binding-missing 1 'reverse: svc: binding ex -> r.q (.
 reverse_case reverse-all-missing 1 '3 definitions.json object(s) missing' "dlx dlq dlqbinding"
 if grep -q 'u\.q' "$tmp/reverse-all-missing.out"; then echo "FAIL: reverse-undeployed-service-not-reported"; failures=$((failures + 1)); else echo "ok: reverse-undeployed-service-not-reported"; fi
 
+# Exchange-to-exchange bindings (destinationType exchange), both directions. Defs hold
+# src.ex -> dst.ex (rk "evt.#"); gitops declares both exchanges in svc/.
+edefs="$tmp/edefs.json"
+cat >"$edefs" <<'JSON'
+{"queues":[],
+ "exchanges":[{"name":"src.ex","type":"topic","durable":true,"auto_delete":false},
+              {"name":"dst.ex","type":"topic","durable":true,"auto_delete":false}],
+ "bindings":[{"source":"src.ex","destination":"dst.ex","destination_type":"exchange","routing_key":"evt.#"}]}
+JSON
+# e2e_case <name> <expected exit> <pattern (or -)> <binding spec yaml, or empty for none>
+e2e_case() {
+  local name="$1" want="$2" pat="$3" bind="$4" d="$tmp/$1/clusters/dev/release/rabbitmq/svc"
+  mkdir -p "$d"
+  {
+    printf '%s\n' '---' 'kind: Exchange' 'spec: {name: src.ex, type: topic, durable: true, autoDelete: false}'
+    printf '%s\n' '---' 'kind: Exchange' 'spec: {name: dst.ex, type: topic, durable: true, autoDelete: false}'
+    [ -z "$bind" ] || printf '%s\n' '---' 'kind: Binding' "spec: $bind"
+  } >"$d/all.yaml"
+  "$script" "$tmp/$name" "$edefs" >"$tmp/$name.out" 2>&1
+  local got=$?
+  if [ "$got" -eq "$want" ] && { [ "$pat" = - ] || grep -q -- "$pat" "$tmp/$name.out"; }; then
+    echo "ok: $name"
+  else
+    echo "FAIL: $name: exit $got, want $want, pattern $pat"; sed 's/^/  /' "$tmp/$name.out"
+    failures=$((failures + 1))
+  fi
+}
+e2e_case e2e-in-sync 0 - '{source: src.ex, destination: dst.ex, destinationType: exchange, routingKey: "evt.#"}'
+# Forward: gitops binding that definitions.json lacks (different routing key).
+e2e_case e2e-forward-missing-from-definitions 1 'binding src.ex -> dst.ex (.evt.other.) missing from definitions.json' '{source: src.ex, destination: dst.ex, destinationType: exchange, routingKey: "evt.other"}'
+# Forward: same source/destination/key but declared as a queue binding is not the exchange binding.
+e2e_case e2e-forward-wrong-type 1 'missing from definitions.json' '{source: src.ex, destination: dst.ex, destinationType: queue, routingKey: "evt.#"}'
+# Reverse: definitions.json binding absent from gitops.
+e2e_case e2e-reverse-missing-from-gitops 1 'reverse: svc: binding src.ex -> dst.ex (.evt.#.)' ''
+
 "$script" "$tmp/nonexistent" "$defs" >/dev/null 2>&1
 if [ $? -eq 2 ]; then echo "ok: missing-dir"; else echo "FAIL: missing-dir"; failures=$((failures + 1)); fi
 

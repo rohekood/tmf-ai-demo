@@ -45,12 +45,15 @@ type Service struct {
 	// failing counts the passes in a row in which a step of a bill failed (count).
 	failMu  sync.Mutex
 	failing map[string]int
+	// cycle and cycleDay run the bill of each account for the month that ended (WithBillCycle).
+	cycle    ports.CycleRepository
+	cycleDay int
 }
 
 // New returns the service over its repository, transaction manager, charge source, payment source
 // and event publisher.
 func New(repo ports.Repository, tm ports.TransactionManager, src ports.ChargeSource, pay ports.PaymentSource, pub ports.EventPublisher) *Service {
-	return &Service{repo: repo, tm: tm, src: src, pay: pay, pub: pub, now: time.Now, lease: DefaultCollectionLease, batch: DefaultCollectionBatch, backoff: domain.CollectionBackoff}
+	return &Service{repo: repo, tm: tm, src: src, pay: pay, pub: pub, now: time.Now, lease: DefaultCollectionLease, batch: DefaultCollectionBatch, backoff: domain.CollectionBackoff, cycleDay: domain.DefaultCycleDay}
 }
 
 // WithClock sets the clock the service reads (time.Now by default); main wires a variable so an

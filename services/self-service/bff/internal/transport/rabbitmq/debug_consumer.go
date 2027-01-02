@@ -107,8 +107,9 @@ type debugChannel interface {
 
 // closeReasonWait bounds how long a dropped delivery channel waits for the
 // NotifyClose reason, which the amqp library delivers just after it closes the
-// deliveries.
-var closeReasonWait = 2 * time.Second
+// deliveries. It is a constant: consumers carry their own reasonWait (zero means
+// this default) so tests inject a different wait without rewriting shared state.
+const closeReasonWait = 2 * time.Second
 
 // DebugConsumer consumes all messages for debugging purposes
 //
@@ -127,6 +128,10 @@ type DebugConsumer struct {
 	stopped   bool
 	closeOnce sync.Once
 	lost      chan error
+
+	// reasonWait bounds the wait for the NotifyClose reason; zero means
+	// closeReasonWait. Only tests set it.
+	reasonWait time.Duration
 }
 
 // Lost receives one error when the broker drops the debug subscription (not on
@@ -293,7 +298,7 @@ func (dc *DebugConsumer) handleMessages(stop <-chan struct{}, msgs <-chan amqp.D
 			return nil
 		case delivery, ok := <-msgs:
 			if !ok {
-				return closeReason(closed)
+				return closeReason(closed, dc.reasonWait)
 			}
 			d = delivery
 		}
@@ -346,15 +351,18 @@ func (dc *DebugConsumer) handleMessages(stop <-chan struct{}, msgs <-chan amqp.D
 }
 
 // closeReason builds the error for a dropped delivery channel from the amqp
-// NotifyClose reason, waiting briefly for it to arrive.
-func closeReason(closed <-chan *amqp.Error) error {
+// NotifyClose reason, waiting up to wait (closeReasonWait when zero) for it.
+func closeReason(closed <-chan *amqp.Error, wait time.Duration) error {
+	if wait == 0 {
+		wait = closeReasonWait
+	}
 	select {
 	case reason := <-closed:
 		if reason != nil {
 			return fmt.Errorf("debug consumer: broker closed the channel: %w", reason)
 		}
 		return errors.New("debug consumer: broker closed the channel without a reason")
-	case <-time.After(closeReasonWait):
+	case <-time.After(wait):
 		return errors.New("debug consumer: delivery channel closed, no NotifyClose reason received")
 	}
 }
