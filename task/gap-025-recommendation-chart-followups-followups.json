@@ -1,0 +1,18 @@
+{
+  "title": "Follow-ups from gap-025-recommendation-chart-followups review",
+  "description": "Non-blocking findings from the review of PR #1289 (https://github.com/rohekood/tmf-ai-demo/pull/1289) of gap-025-recommendation-chart-followups.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "releases/charts",
+  "depends_on": [
+    "gap-025-recommendation-chart-followups"
+  ],
+  "checklist": [
+    {
+      "step": "scripts/check-helm-charts.sh: add a case that tmf-platform renders with product-inventory.enabled=false and product-inventory.networkPolicy.ingress.bffPods/orderManagementPods/recommendationPods=true (the new guard deliberately skips a disabled service), so the guard's product-inventory.enabled condition is pinned by a test",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

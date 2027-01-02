@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-recommendation-chart review",
   "description": "Non-blocking findings from the review of PR #865 (https://github.com/rohekood/tmf-ai-demo/pull/865) of gap-025-recommendation-chart.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "releases/charts, tmf-gitops (separate repository)",
   "depends_on": [
@@ -28,11 +28,21 @@
       "rationale": "PR #1288 also claims 0.64.0. Checked every open PR's Chart.yaml version with gh: 0.57.1-0.57.5, 0.59.0-0.64.0 are claimed, 0.65.0 is free. Still a minor bump with no Chart.lock change. The earlier decision is left as written; its version figure is superseded by this one."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-recommendation-chart-followups",
     "pr_number": 1289,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1289",
     "pushed_at": "2027-01-02T01:38:08Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T01:45:17Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1289",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: no check-helm-charts.sh case pins that product-inventory.enabled=false with a peer flag preset still renders (the decision's rejected alternative); tracked in gap-025-recommendation-chart-followups-followups."
+      }
+    ],
+    "notes": "check-helm-charts.sh OK; shellcheck 0.12.0 clean; mutations removing each of bffPods, orderManagementPods, recommendationPods from the guard list each fail the matching new case; a disabled product-inventory with recommendationPods=true renders (rc 0); 0.65.0 is unique among open PRs and minor is right per docs/KUBERNETES.md section 6; extra orderManagementPods flag is justified and recorded as a decision. No Go code changed."
   }
 }
