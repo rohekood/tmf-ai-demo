@@ -1,7 +1,7 @@
 {
   "title": "Rating reverses the charges of a cancelled product order",
   "description": "Decision of gap-025-product-order-cancel-followups (TMF622 cancelProductOrder): rating rates on evt.order.management.completed, so an order cancelled afterwards stays charged and invoicing bills it.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/rating, docs/interfaces",
   "depends_on": [
@@ -60,7 +60,6 @@
       "rationale": "order-management is untagged, so touching it would cut its first release (review finding). Rejected: keeping the doc fix here, because it would trigger that release. This supersedes the earlier decision about editing that file; the earlier entry is left as is because decisions are append-only."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-rating-reverse-on-cancel",
     "pr_number": 1286,
@@ -68,16 +67,10 @@
     "pushed_at": "2027-01-02T01:22:59Z"
   },
   "review": {
-    "reviewed_at": "2027-01-02T01:27:50Z",
+    "reviewed_at": "2027-01-02T01:31:11Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1286",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "BLOCKING release safety: the PR edits services/order-management/docs/ARCHITECTURE.md. order-management is untagged and semantic-release-monorepo counts any squash commit touching services/order-management/, so a feat/fix title would cut its first release, which the owner has not approved. Revert this file to origin/main (git checkout origin/main -- services/order-management/docs/ARCHITECTURE.md); the doc correction is tracked by the item in gap-025-rating-reverse-on-cancel-followups. Decisions are append-only: add a new decision saying the edit was reverted for release safety instead of deleting the last one.",
-        "file": "services/order-management/docs/ARCHITECTURE.md",
-        "line": 295
-      }
-    ],
-    "notes": "Everything else passed: rating tests (race, -p 1) green, coverage gate 100% for services/rating, pkg/rabbitmq TestDefinitions* and check-rabbitmq-gitops-sync.test.sh pass, golangci-lint 0 issues, gofmt/vet clean, check-external-doc-citations ok (254). Mutations caught: removing ON CONFLICT DO NOTHING fails the repository tests; skipping PublishChargeReversed fails usecase tests. Migration 000005 has lock_timeout, a LOSSY down and the audit trigger. Migration step-count test edits only add the new step and table. TMF678 reasoning is sound. PR CI was still pending at review time. Re-review after the revert."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1. The PR diff has no file under services/order-management/ (ARCHITECTURE.md reverted); a new decision is appended and the 5 earlier decisions are unchanged; the doc correction is a checklist item in gap-025-rating-reverse-on-cancel-followups; the diff since f78f7310 is the revert plus the task JSON. check-external-doc-citations ok (254); rating usecase tests pass with -race. Other checks passed in the previous pass (full rating tests, 100% coverage gate, lint, vet, gofmt, rabbitmq topology tests, mutations). PR CI for the head commit had only just started at review time (only CodeQL jobs listed), so the Go job result is not yet known."
   }
 }
