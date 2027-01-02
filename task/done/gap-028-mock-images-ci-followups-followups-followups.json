@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-028-mock-images-ci-followups-followups review",
   "description": "Non-blocking findings from the review of gap-028-mock-images-ci-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1325).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": ".github/workflows",
   "depends_on": [
@@ -44,10 +44,10 @@
     "pushed_at": "2027-01-02T08:46:00Z"
   },
   "review": {
-    "reviewed_at": "2027-01-02T08:58:09Z",
+    "reviewed_at": "2027-01-02T08:59:37Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1378",
     "verdict": "accepted",
     "comments": [],
-    "notes": "PR accepted: matrix check names verified from the PR's own run (mock-gis-pr / build-and-push, mock-billing-pr / build-and-push passed), no required status checks in the Main ruleset, actionlint v1.7.12 clean, triggers/permissions/inputs/secrets/image names unchanged. Task stays inprogress because checklist item 2 (actionlint in toolchain) is still open. Non-blocking: skipped non-PR matrix job shows as 'matrix.mock.name' (tracked in -followups)."
+    "notes": "Re-review of the docs add-on: actionlint v1.7.12 via go run exits 0; version matches ACTIONLINT_VERSION in ci.yml; the RELEASING.md section is sensibly placed and tells readers to bump both together; ticking item 2 is justified by a documented, no-install command. Workflow change was accepted earlier. Non-blocking matrix.matrix.mock.name skipped-job label is tracked in -followups."
   }
 }
