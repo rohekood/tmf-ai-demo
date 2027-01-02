@@ -29,5 +29,11 @@
       "decision": "Versions 000007 to 000009 are the three index files (exactly the kit rendering); 000010 re-renders the function with IndexedLookup, and both its up and down keep the SET LOCAL lock_timeout prefix that 000006 has.",
       "rationale": "Matches this service's existing function migration (lockTimeout + kit rendering) and the MIGRATIONS.md s.3 rule for files that are not CONCURRENTLY; rejected rendering the function file bare as the agreement sibling did, since the prefix costs nothing and the reviewers check for it."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-audit-redact-index-service-inventory",
+    "pr_number": 1317,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1317",
+    "pushed_at": "2027-01-02T05:09:57Z"
+  }
 }
