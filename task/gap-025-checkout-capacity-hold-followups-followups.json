@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from gap-025-checkout-capacity-hold-followups review",
+  "description": "Non-blocking findings from the review of gap-025-checkout-capacity-hold-followups (PR #1246, https://github.com/rohekood/tmf-ai-demo/pull/1246).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/resource-allocation, services/qualification, services/pocv",
+  "depends_on": [
+    "gap-025-checkout-capacity-hold-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Umbrella tmf-platform chart version: #1246 is at 0.57.5 (patch, docs only) while other open PRs hold 0.57.1 to 0.57.4 and 0.58.0 to 0.63.0; whichever PR merges later must rebase and re-bump above main (docs/KUBERNETES.md section 6), then re-run scripts/check-helm-charts.sh",
+      "done": false
+    }
+  ]
+}

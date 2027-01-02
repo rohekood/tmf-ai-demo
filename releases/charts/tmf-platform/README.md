@@ -19,7 +19,7 @@ This chart deploys all TMF platform application charts in one Helm release.
 - order-decomposition (disabled by default; needs order-decomposition.env.serviceCatalogUrl, and a service-catalog in this release unless serviceCatalogExternal=true; serves only the probes: no API, no auth, no Service, no ingress; with networkPolicy on, the catalog egress and service-catalog.networkPolicy.ingress.orderDecompositionPods (or ingress.from) must agree)
 - order-management (disabled by default; needs order-management.env.authIssuerUrl and authAudience)
 - party-management
-- pocv
+- pocv (the checkout saga's INVENTORY step is answered only by resource-allocation: a release that runs checkouts must also enable resource-allocation, or every saga times out; there is no mock-inventory any more)
 - pricing (disabled by default)
 - product-catalog-management
 - product-configurator (disabled by default; the cart calls it with shopping-cart.env.configuratorUrl, see values.yaml for the NetworkPolicy pairing)
@@ -28,7 +28,7 @@ This chart deploys all TMF platform application charts in one Helm release.
 - quote (disabled by default)
 - rating (disabled by default; needs rating.env.authIssuerUrl and authAudience)
 - recommendation (disabled by default; stateless, no database; needs recommendation.env.authTokenUrl, authAudience, productInventory.url and productInventory.clientId, and a product-inventory in this release unless productInventory.external=true; its API has no auth yet: ClusterIP only, no ingress; with the product-inventory networkPolicy on, ingress.recommendationPods (or ingress.from) must admit it; the bff calls it when bff.env.recommendation.url is set, and with the recommendation networkPolicy on, ingress.bffPods (or ingress.from) must admit the bff)
-- resource-allocation (disabled by default; needs resource-allocation.env.authIssuerUrl and authAudience; ClusterIP only, no ingress; no in-cluster HTTP caller, list one under networkPolicy.ingress.from)
+- resource-allocation (disabled by default; required by pocv's checkout saga (capacity hold) and qualification's capacity query; needs resource-allocation.env.authIssuerUrl and authAudience; ClusterIP only, no ingress; no in-cluster HTTP caller, list one under networkPolicy.ingress.from)
 - resource-inventory (disabled by default; needs resource-inventory.env.authIssuerUrl and authAudience; ClusterIP only, no ingress; no in-cluster HTTP caller, list one under networkPolicy.ingress.from)
 - service-activation (disabled by default; needs service-activation.env.authIssuerUrl and authAudience; ClusterIP only, no ingress; no in-cluster HTTP caller, list one under networkPolicy.ingress.from; mock NMS only)
 - service-catalog (disabled by default; its only in-cluster HTTP caller is order-decomposition: networkPolicy.ingress.orderDecompositionPods)

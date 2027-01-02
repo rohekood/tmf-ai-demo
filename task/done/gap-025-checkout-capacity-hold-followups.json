@@ -1,0 +1,80 @@
+{
+  "title": "Follow-ups from gap-025-checkout-capacity-hold review",
+  "description": "Non-blocking findings from the review of gap-025-checkout-capacity-hold (PR #764, https://github.com/rohekood/tmf-ai-demo/pull/764).",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/resource-allocation, services/qualification, services/pocv",
+  "depends_on": [
+    "gap-025-checkout-capacity-hold"
+  ],
+  "checklist": [
+    {
+      "step": "A chart-deployed pocv has no INVENTORY responder: mock-inventory (chart, umbrella opt-in --set mock-inventory.enabled=true) no longer answers the saga and resource-allocation has no chart (gap-025-resource-allocation-chart). Make that task's umbrella wiring state the dependency (a chart deployment running the checkout saga must enable resource-allocation), and note it in releases/charts/tmf-platform/README.md, whose mock-inventory line does not say it only answers the capacity query now",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-resource-checkout-sync-items: scripts/check-rabbitmq-gitops-sync.sh does not flag the new q.resource.checkout objects (definitions.json may hold more than gitops): when tmf-gitops work resumes, add q.resource.checkout, its dlx/dlq and the two ex.domain.order bindings to the gitops broker definitions (decision 3 of the parent task) and confirm the script is clean",
+      "done": true
+    },
+    {
+      "step": "scripts/smoke-pocv-saga-payment.sh has no exhausted-pool scenario (only e2e Test3b covers it): add one once its tooling runs, or record that e2e is the only cover",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T23:01:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 is documentation in the umbrella (values.yaml comment above pocv, README pocv and resource-allocation lines) plus an umbrella patch bump 0.56.0 to 0.56.1; no render-time guard.",
+      "rationale": "The resource-allocation chart now exists and the umbrella answers the mock-inventory question (releases/README.md already says there is none). A helm fail when pocv.enabled and not resource-allocation.enabled was rejected: pocv is on by default and resource-allocation off by default, so it would break every default install and the umbrella's own CI render. No subchart changed, so Chart.lock is unchanged."
+    },
+    {
+      "timestamp": "2027-01-01T23:01:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 (q.resource.checkout and its two ex.domain.order bindings in the gitops broker definitions, script clean) is MOVED to tmf-gitops task/enable-resource-allocation.json, not done here.",
+      "rationale": "It is a tmf-gitops change (a separate repository, owner merges) and cannot be delivered in this PR. That task already lists q.resource.checkout with its ex.domain.order bindings (cmd.inventory.resource.reserve, .release) and a step running scripts/check-rabbitmq-gitops-sync.sh; the orchestrator should make sure its wording carries the item verbatim, because this worker may not edit another repository's board."
+    },
+    {
+      "timestamp": "2027-01-01T23:01:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3: recorded that tests/e2e Test3b is the only cover of the exhausted-pool scenario, in the smoke script header; no scenario added.",
+      "rationale": "Draining a pool needs the resource-allocation REST API with a bearer token, which the AMQP-only smoke script does not use, and the compose stack cannot be run on the loaded host to prove a new scenario. An unrunnable blind scenario was rejected as unverified; the item explicitly allows recording e2e as the cover."
+    },
+    {
+      "timestamp": "2027-01-01T23:04:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 is handed off to the new task raise-gitops-resource-checkout-sync-items on this board, replacing the earlier target tmf-gitops task/enable-resource-allocation.json.",
+      "rationale": "Review found the tmf-gitops task does not carry the item verbatim (no step about check-rabbitmq-gitops-sync.sh not flagging q.resource.checkout) and it lives on another repository's board that this worker may not edit. The new task carries the original text verbatim, unticked, and depends on this task. Rejected: extending raise-gitops-resource-allocation-chart-items (another task's checklist, and its RabbitMQ step covers q.resource.allocation only)."
+    },
+    {
+      "timestamp": "2027-01-02T01:09:00Z",
+      "recorded_by": "task-worker",
+      "decision": "On rebase, re-bumped the umbrella to 0.57.5 (patch, same step kind as before) instead of 0.56.1.",
+      "rationale": "Main is at 0.57.0 and open PRs claim 0.57.1 to 0.57.4 and 0.58.0 to 0.63.0; 0.57.5 is the next patch version nobody holds. Rejected 0.56.1 (now below main) and a minor bump (the change is still documentation only). Supersedes the version number in the earlier decision."
+    },
+    {
+      "timestamp": "2027-01-02T01:54:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-bumped tmf-platform umbrella to 0.58.6 after rebase onto main (0.58.0).",
+      "rationale": "Main's umbrella moved past the PR's 0.57.5; assigned version 0.58.6 avoids collision with other rebased PRs. No subchart changed, so Chart.lock is untouched."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-checkout-capacity-hold-followups",
+    "pr_number": 1246,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1246",
+    "pushed_at": "2027-01-01T23:01:57Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T01:11:58Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1246",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 1 blocking finding fixed: item 2 handed to new task raise-gitops-resource-checkout-sync-items, whose checklist[0] is byte-identical to origin/main item text (cmp), unticked; source item reads exactly MOVED to raise-gitops-resource-checkout-sync-items: <original text> (cmp). Umbrella 0.57.5 is a docs-only patch, unique among open PRs (others 0.57.1-0.57.4, 0.58.0-0.63.0). README/values.yaml accurate; smoke script header note only (e2e Test3b named as sole cover, allowed by item wording). No other task checklist edited (diff touches only this task, its followups and the new task). check-helm-charts.sh OK, shellcheck OK. Smoke script not run: docs-only change to a header comment, needs the compose stack. No Go code changed so no test run; CI was still pending at review. Non-blocking: stale version text in the followups item, refreshed to 0.57.5."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T01:16:19Z",
+    "verdict": "merge",
+    "notes": "Re-ran check-helm-charts.sh (OK), shellcheck on smoke-pocv-saga-payment.sh (clean), board validator (1285 files, no violations). jq byte-checked: MOVED item = \"MOVED to raise-gitops-resource-checkout-sync-items: \" + origin/main item text; new task checklist[0] identical to origin/main text. Umbrella 0.57.5 is a patch over main 0.57.0 and unique among 15 open PRs. Diff touches only this task, its followups and the new task plus README/values/smoke header comment. Item 1 (README+values dependency note) and item 3 (e2e Test3b recorded as sole cover in script header) met as worded. Docs-only, no Go code; CI was still pending."
+  }
+}
