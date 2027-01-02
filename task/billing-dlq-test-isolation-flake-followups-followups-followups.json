@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T00:23:24Z",
@@ -41,5 +41,11 @@
       "decision": "isNil and the reflect import are removed: startContainer is generic over [T any, C interface{*T; Terminate}], so c != nil is a plain pointer comparison; callers pin T (startContainer[postgres.PostgresContainer]).",
       "rationale": "Rejected a second func returning the terminator: it would change every call site's shape for no gain over the *T constraint."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/billing-dlq-test-isolation-flake-followups-followups-followups",
+    "pr_number": 1271,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1271",
+    "pushed_at": "2027-01-02T00:26:27Z"
+  }
 }
