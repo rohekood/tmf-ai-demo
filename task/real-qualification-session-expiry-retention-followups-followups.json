@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-qualification-session-expiry-retention-followups review",
   "description": "Non-blocking findings from the review of real-qualification-session-expiry-retention-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1338).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/qualification",
   "depends_on": [
@@ -10,11 +10,20 @@
   "checklist": [
     {
       "step": "TestSessionRepository (postgres/session_repository_test.go) still boots its own Postgres container; move it onto startPG (shared container, per-test database) and drop its tcpostgres/wait imports and POSTGRES_URL env use if no longer needed",
-      "done": false
+      "done": true
     },
     {
       "step": "services/qualification/cmd/server/main_test.go boots a separate container too; consider whether it can share one per-package container the same way",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "in_review",
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T07:28:30Z",
+      "recorded_by": "task-worker",
+      "decision": "cmd/server/main_test.go needs no change: it already boots one shared Postgres per package run (pgOnce in newDB) and gives each test its own database, as startPG does.",
+      "rationale": "The cmd/server and internal/infrastructure/postgres test binaries are separate packages, so one container cannot be shared between them without a cross-package harness, which I rejected as disproportionate and fragile (the two binaries run in different processes). The package already has the one-container-per-package shape the item asks about."
     }
   ]
 }
