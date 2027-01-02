@@ -16,7 +16,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-02T00:24:37Z",
@@ -24,5 +24,11 @@
       "decision": "Perl precheck is a hard FAIL placed next to the PyYAML precheck, and the prerequisite is also listed in the script header; the has_guard self-test gains trim-marker, multi-line and 'real guard after a trim-marker comment' cases. No chart changed, so no chart/umbrella bump.",
       "rationale": "Header note alone would leave a confusing perl 'command not found' mid-run; both done as the item allowed either. Mutation check: narrowing the regex to the bare {{/* */}} form makes the trim-marker case accept a commented guard (caught); the multi-line case guards the /s flag. Rejected: rewriting has_guard without perl (out of scope)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/check-helm-charts-null-autoscaling-targets-followups-followups-followups",
+    "pr_number": 1270,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1270",
+    "pushed_at": "2027-01-02T00:24:52Z"
+  }
 }
