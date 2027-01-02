@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from dev-local-token-issuer-ui-login-followups-followups review",
   "description": "Non-blocking findings from the review of task dev-local-token-issuer-ui-login-followups-followups (PR #438, https://github.com/rohekood/tmf-ai-demo/pull/438).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/self-service/bff/internal/devissuer, scripts/",
   "depends_on": [
@@ -10,11 +10,20 @@
   "checklist": [
     {
       "step": "go.work.sum will go stale again as module dependencies change and nothing detects it (it went stale after #206 unnoticed). Add a check (e.g. in scripts/check-modules-standalone.sh or CI: run go build/vet in workspace mode then fail on `git diff --exit-code go.work.sum`) so a stale file is caught in the PR that causes it.",
-      "done": false
+      "done": true
     },
     {
       "step": "Document the go.work.sum exception in CLAUDE.md/harness docs: the 'never commit go.work.sum' rule now conflicts with a committed, maintained file; state when it is refreshed and by whom (CLAUDE.md is human-merge-only).",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T00:10:06Z",
+      "recorded_by": "task-worker",
+      "decision": "New scripts/check-go-work-sum.sh (own script, wired into the CI job 'Go modules build standalone', with a stubbed-go self-test in the Script self-tests step) instead of extending check-modules-standalone.sh. The rule is documented in CLAUDE.md 'Checks and environment'; the 'never commit go.work.sum' text the item cites is not in CLAUDE.md or docs, so the note states the committed-file exception and that the PR author refreshes it.",
+      "rationale": "check-modules-standalone.sh deliberately runs GOWORK=off and restores go.work.sum, so it cannot see workspace staleness; mixing both modes there would blur its purpose. The script runs go build + go vet (vet loads test deps) per module in workspace mode and compares go.work.sum byte-for-byte against a backup (not git diff, so it also works on uncommitted trees), restoring the committed file either way. Verified on the real repo: passes, takes about 2m20s. Rejected: git diff --exit-code (fails on dirty trees, needs git state) and running go test (too slow, needs containers). Touches CLAUDE.md and ci.yml, both humanMergePaths."
     }
   ]
 }
