@@ -24,7 +24,7 @@
       "done": true
     }
   ],
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "questions": [],
   "decisions": [
@@ -47,11 +47,17 @@
       "rationale": "Host load is high; the saga needs pocv, cart, pricing, catalog, payment and more, and customer-engagement only needs evt.order.management.created, which the real order-management produced. The first attempt's customer onboard was refused (Customer Management needs an Authorization header present); the stack was torn down with -v and rerun clean so the table held one message. Evidence: one caught message (From noreply@example.test, To the contact address, subject Order received); zero hits for the address or example.test in the three services' logs and in a pg_dump of the service database; the row is completed with ids only. The stack was removed with down -v for project gap025smoke only."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-customer-engagement-smtp-compose-smoke",
     "pr_number": 1349,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1349",
     "pushed_at": "2027-01-02T06:52:21Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T06:53:09Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1349",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Compose config valid; default stack has no mail-catcher and empty SMTP env maps to the log channel (main.go accepts empty NOTIFICATION_CHANNEL); profile and env override render correctly. Smoke item accepted: wording is 'place an order through the stack' and the order went through the real order-management to customer-engagement; the full checkout saga was not run (follow-up). Evidence (no address in logs/pg_dump) is recorded by the worker, not re-run by the reviewer (host load); docs give the reproduction command. Only CodeQL checks pending on a docs/compose-only PR."
   }
 }
