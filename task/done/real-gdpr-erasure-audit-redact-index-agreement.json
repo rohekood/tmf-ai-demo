@@ -1,7 +1,7 @@
 {
   "title": "agreement: index the audit redaction lookup",
   "description": "Parent task real-gdpr-erasure-audit-redact-scan-cost added to the erasure kit the opt-in indexed lookup of audit.redact_subject: audit.redact_subject scans all of audit.logged_actions in the erase transaction (measured 4 to 6 s over 1 000 000 audit rows, linear in the table, under the per-customer advisory lock). The kit now renders, as new migrations, the expression indexes (erasure.AuditRedactIndexMigrations: one CREATE INDEX CONCURRENTLY file each) and the function re-rendered with AuditRedactConfig.IndexedLookup true (13 to 24 ms). This task adopts them in agreement (services/agreement/internal/infrastructure/postgres/migrations). Read docs/architecture/MIGRATIONS.md s.3 (CONCURRENTLY files) first.",
-  "status": "open",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/agreement",
   "depends_on": [
@@ -10,15 +10,33 @@
   "checklist": [
     {
       "step": "Reuse the service's AuditRedactConfig (same Tables, AppRole and PseudonymiseActor as its current audit redact migration). Add one new migration pair per entry of erasure.AuditRedactIndexMigrations(cfg), in the order returned, each .up.sql and .down.sql being exactly the rendered Up and Down (single statement, no transaction, no lock_timeout), then one further pair whose up re-renders audit.redact_subject with IndexedLookup true (down restores the previous rendering). Next free versions on main; no edit to an applied file",
-      "done": false
+      "done": true
     },
     {
       "step": "The service's migration test asserts the files equal the kit's rendering (as its existing audit redact test does), applies them on a real Postgres from the previous version with audit rows in place, checks the indexes are valid and that an erase redacts the same rows as before",
-      "done": false
+      "done": true
     },
     {
       "step": "Run the service's erase tests and coverage gate; note in the service docs/ARCHITECTURE.md the indexes and that rolling back past the function migration needs nothing (the older function works with the indexes)",
-      "done": false
+      "done": true
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-audit-redact-index-agreement",
+    "pr_number": 1309,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1309",
+    "pushed_at": "2027-01-02T04:57:45Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-02T05:01:25Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1309",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Files equal the kit rendering (test asserts each up/down, 000013 up = IndexedLookup rendering, down = 000007 rendering, lossless). CONCURRENTLY files are single statement, no lock_timeout, per MIGRATIONS.md s.3. Agreement repository tests pass (-race -p 1), coverage gate 100%, golangci-lint 0 issues, vet/gofmt clean, standalone modules and doc citations ok. Mutation (user_name index replaced by SELECT 1) fails both new tests. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T05:05:41Z",
+    "verdict": "merge",
+    "notes": "Re-ran agreement tests (-race -p 1, all ok), coverage gate 100%, golangci-lint 0 issues. Migrations 000010-12 match account-payment sibling text/naming; 000013 up/down checked. Mutation (append line to 000013 down) fails TestTheAuditLookupMigrationsAreTheKitsRendering. Skimmed full diff; no findings. Board validator run."
+  }
 }

@@ -157,7 +157,15 @@ decision 2026-12-29): the premise holds here, because the creation runs with the
 (`audituser.FromContext`, which canonicalises a uuid actor), and for a self-service customer that is
 the customer's own id. So every `user_name` equal to the erased customer's id becomes the tombstone,
 also on an audit row of another customer's agreement (which keeps its data and loses the actor and the
-statement text). `TestErase_PseudonymisesTheCustomersOwnActorName` pins it. There is **no outbox**
+statement text). `TestErase_PseudonymisesTheCustomersOwnActorName` pins it. The function finds the
+subject's audit rows through three expression indexes on `audit.logged_actions` (`original_data ->>
+'customer_id'`, the same on `new_data`, and `user_name`; migrations `000010` to `000012`, one
+`CREATE INDEX CONCURRENTLY` file each, the kit's `AuditRedactIndexMigrations`) instead of reading every
+audit row (measured by the kit: 4 to 6 s over 1 000 000 audit rows scanning, 13 to 24 ms indexed), and
+migration `000013` re-renders it with `IndexedLookup`. Rolling back past `000013` needs nothing: the
+older function is correct with the indexes, only slow; a failed index build leaves an `INVALID` index
+to drop by hand (MIGRATIONS.md s.3). `audit_index_migrations_test.go` pins the files to the kit's
+rendering and the upgrade with audit rows in place. There is **no outbox**
 (`outbox_events` does not exist), so nothing is scrubbed (4.9).
 
 **Tombstone ledger** (4.5): `erased_customers` (migration `000005`), `customer_ref` = HMAC of the
