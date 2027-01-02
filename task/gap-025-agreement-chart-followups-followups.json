@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-agreement-chart-followups",
   "description": "Non-blocking findings from the review of PR #1249 (https://github.com/rohekood/tmf-ai-demo/pull/1249) for gap-025-agreement-chart-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "releases/charts",
   "depends_on": [
@@ -10,9 +10,17 @@
   "checklist": [
     {
       "step": "The second decision of gap-025-agreement-chart-followups says the overlap is tracked by 'item 8' of raise-gitops-agreement-deployment-items-followups; the deduplication item is item 7 (the file has 7 items). Decisions are append-only, so no edit is needed: when the gitops raise tasks are worked, follow item 7 (deduplicate with raise-gitops-agreement-chart-items-followups and raise-gitops-agreement-erasure-items)",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T02:03:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Verified against task/raise-gitops-agreement-deployment-items-followups.json: it has 7 items and the deduplication item is item 7 (deduplicate with raise-gitops-agreement-chart-items-followups and raise-gitops-agreement-erasure-items); there is no item 8. The second decision of gap-025-agreement-chart-followups says 'item 8' in error; when the gitops raise tasks are worked, follow item 7. No change to that task or to the earlier decision.",
+      "rationale": "Decisions are append-only and another task's checklist must not be edited, so the correction is recorded here. Rejected: editing the earlier decision (append-only) or adding an item 8 to the other task (not ours to edit, and the numbering is already right). No code or chart change, so no chart bump."
+    }
+  ],
+  "stage": "implementing"
 }
