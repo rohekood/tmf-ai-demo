@@ -39,7 +39,16 @@
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1370",
     "verdict": "needs_work",
     "comments": [
-      "BLOCKING (pr-decision): (1) services/rating/internal/adapter/handler/handler.go postOrderRating and usecase RateOrderWithTaxRates take customerId, orderId, quantity and every unitPrice from the request body and cross-check nothing against the stored order: an order:rate holder can mint recurring charges of any amount for any customer, and those charges feed bills that are charged to customers. The item only needs a tax rate for orders of pre-rate quotes. Fix: accept only orderId + taxRates, read the order (customerId, items) from Order Management (TMF622 GET productOrder/{id}) and rate that; refuse orders that are not completed or already rated. Update tests and ARCHITECTURE.md. (2) services/rating/docs/ARCHITECTURE.md (order endpoint item, last sentence): 'The order:rate scope is granted to operators in the token issuer' is false; reword to 'must be granted' (or actually grant it). A false statement added by this PR is fixed in this PR."
+      {
+        "summary": "Endpoint trusts customerId, orderId, quantity and unitPrice from the body: an order:rate holder can mint billable charges of any amount for any customer. Accept only orderId + taxRates and read the order from Order Management (TMF622 GET productOrder/{id}); refuse orders not completed or already rated; update tests and ARCHITECTURE.md.",
+        "file": "services/rating/internal/adapter/handler/handler.go",
+        "line": null
+      },
+      {
+        "summary": "ARCHITECTURE.md says 'The order:rate scope is granted to operators in the token issuer', which is false: reword to 'must be granted' (or grant it). A false claim added by this PR is fixed in this PR.",
+        "file": "services/rating/docs/ARCHITECTURE.md",
+        "line": null
+      }
     ],
     "notes": "Override of the earlier accept. Tests (-race -p 1), golangci-lint and the 'already has a rate' mutation (fails TestWithTaxRates_Refuses) all check out after rebasing onto origin/main, but the endpoint lets an operator invent arbitrary charges, and the doc carries a false claim; both were filed as non-blocking follow-ups but are blocking for a production path that produces billable charges. The other follow-ups (issuer grant item, TMF non-conformity note, DB integration test) stay in the -followups task; when the two blocking items are done, remove them from it."
   },
