@@ -68,5 +68,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Rework round 1 verified: ARCHITECTURE.md lines 187 and 202 now say id and href only; no other copy of the old wording in docs/ or the service docs; diff 2521b3ab..c9b1efb1 is docs and task JSON only; check-external-doc-citations ok (254); board validator run. Code unchanged since the previous full green run (race tests, 100% coverage, lint, vet, gofmt, mutation check). No non-blocking findings, so no follow-up task. Only Analyze jobs were visible on CI (pending) at review time."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T01:48:48Z",
+    "verdict": "merge",
+    "notes": "Re-ran service-ordering handler and cmd/server tests with -race -p 1 -count=1 (pass), coverage gate 100%, golangci-lint 0 issues, check-external-doc-citations ok (254), board validator clean. Re-ran the mutation (State re-added to the repeat response): TestAnIdempotentRepeatOfACreateIsReadableOnlyWithTheReadScope fails; reverted. Skimmed the full diff: handler.go, dto.go, auth_test.go, API_AUTH.md, service-ordering.json and ARCHITECTURE.md agree on id and href only; decisions cover all five items."
   }
 }
