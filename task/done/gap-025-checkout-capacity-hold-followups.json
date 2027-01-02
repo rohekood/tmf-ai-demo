@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-checkout-capacity-hold review",
   "description": "Non-blocking findings from the review of gap-025-checkout-capacity-hold (PR #764, https://github.com/rohekood/tmf-ai-demo/pull/764).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/resource-allocation, services/qualification, services/pocv",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T23:01:22Z",
@@ -61,16 +60,10 @@
     "pushed_at": "2027-01-01T23:01:57Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T23:03:43Z",
+    "reviewed_at": "2027-01-02T01:11:58Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1246",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Item 2 is ticked as MOVED to tmf-gitops task/enable-resource-allocation.json, but that task (another repository's board) does not carry the item verbatim: it has no step saying scripts/check-rabbitmq-gitops-sync.sh does not flag the new q.resource.checkout objects, only a generic offline-validation step. Fix per docs/TASK_BOARD_CONVENTIONS.md and repo practice: add a raise-gitops-<...> task in THIS board carrying item 2 verbatim and unticked (or extend task/raise-gitops-resource-allocation-chart-items.json, whose RabbitMQ step covers q.resource.allocation only and does not mention the script), and point the MOVED decision at it.",
-        "file": "task/gap-025-checkout-capacity-hold-followups.json",
-        "line": 14
-      }
-    ],
-    "notes": "Item 1 ok: comment and README accurate, no mock-inventory chart exists, a render-time guard would break default installs (pocv on, resource-allocation off). Item 3 ok: wording allows recording e2e as the only cover; header note added. check-helm-charts.sh OK, shellcheck OK. Non-blocking: umbrella bump 0.56.0 to 0.56.1 will conflict on merge order with #1147 and #1244 (0.57.0); whichever merges later must rebase and bump above the other. CI was still pending at review."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 1 blocking finding fixed: item 2 handed to new task raise-gitops-resource-checkout-sync-items, whose checklist[0] is byte-identical to origin/main item text (cmp), unticked; source item reads exactly MOVED to raise-gitops-resource-checkout-sync-items: <original text> (cmp). Umbrella 0.57.5 is a docs-only patch, unique among open PRs (others 0.57.1-0.57.4, 0.58.0-0.63.0). README/values.yaml accurate; smoke script header note only (e2e Test3b named as sole cover, allowed by item wording). No other task checklist edited (diff touches only this task, its followups and the new task). check-helm-charts.sh OK, shellcheck OK. Smoke script not run: docs-only change to a header comment, needs the compose stack. No Go code changed so no test run; CI was still pending at review. Non-blocking: stale version text in the followups item, refreshed to 0.57.5."
   }
 }

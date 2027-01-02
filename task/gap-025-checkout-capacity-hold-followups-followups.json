@@ -9,7 +9,7 @@
   ],
   "checklist": [
     {
-      "step": "Umbrella tmf-platform chart version: #1246 bumps 0.56.0 to 0.56.1 while #1147 and #1244 bump to 0.57.0; the later PR to merge must rebase and re-bump above the earlier one (docs/KUBERNETES.md section 6), then re-run scripts/check-helm-charts.sh",
+      "step": "Umbrella tmf-platform chart version: #1246 is at 0.57.5 (patch, docs only) while other open PRs hold 0.57.1 to 0.57.4 and 0.58.0 to 0.63.0; whichever PR merges later must rebase and re-bump above main (docs/KUBERNETES.md section 6), then re-run scripts/check-helm-charts.sh",
       "done": false
     }
   ]
