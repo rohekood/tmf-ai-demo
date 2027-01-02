@@ -54,5 +54,11 @@
       "rationale": "Both said a cancelled order stays charged and Rating has no cancel consumer; that is false after this change. Only those sentences were changed."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-rating-reverse-on-cancel",
+    "pr_number": 1286,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1286",
+    "pushed_at": "2027-01-02T01:22:59Z"
+  }
 }
