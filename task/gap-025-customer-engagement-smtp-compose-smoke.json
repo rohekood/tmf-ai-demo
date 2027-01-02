@@ -9,23 +9,43 @@
   "checklist": [
     {
       "step": "docker-compose.yml: a mail catcher service under a profile and the customer-engagement env (NOTIFICATION_CHANNEL, SMTP_ADDR, SMTP_FROM, SMTP_TLS=none), default off",
-      "done": false
+      "done": true
     },
     {
       "step": "Run the stack, complete an order for a customer with an Email contact medium, and look at the caught message (recipient, subject, body; one e-mail only)",
-      "done": false
+      "done": true
     },
     {
       "step": "Confirm the service log and the communication_messages table hold no address (grep)",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first, 100% coverage of touched files; compose smoke; service docs and docs/ANALYSIS.md row updated; harness:run-checks passes",
-      "done": false
+      "done": true
     }
   ],
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2027-01-02T06:52:01Z",
+      "recorded_by": "task-worker",
+      "decision": "The e-mail channel env is wired through variable substitution with empty defaults (NOTIFICATION_CHANNEL, SMTP_ADDR, SMTP_FROM, SMTP_TLS) on the existing customer-engagement service; the mail-catcher service is behind profile mail-catcher.",
+      "rationale": "Compose cannot scope environment entries to a profile on one service. A second customer-engagement service under the profile would compete for the same queues and port; a compose override file would be a new file the other docker-compose.yml PRs would not touch but is harder to discover. Empty values keep the log channel, so default behaviour is unchanged and the hunk is one service block plus four lines."
+    },
+    {
+      "timestamp": "2027-01-02T06:52:01Z",
+      "recorded_by": "task-worker",
+      "decision": "Mailpit is pinned as docker.io/axllent/mailpit:latest@sha256:6193f8a6c9c055a0534a217790bfd6249f03d8ae08c3a12b92f6816c66459b88 (multi-arch index digest), local compose only, not in charts.",
+      "rationale": "Digest pin gives reproducibility; the tag is kept for readability. Rejected a 1.29.0 tag: 11 months old. No healthcheck and no depends_on from customer-engagement, because a depends_on on a profile-gated service breaks startup when the profile is off; the SMTP dial happens at send time."
+    },
+    {
+      "timestamp": "2027-01-02T06:52:01Z",
+      "recorded_by": "task-worker",
+      "decision": "Smoke ran a reduced stack (rabbitmq, postgres, customer-management, order-management, customer-engagement, mail-catcher) under project gap025smoke, and the order was placed by publishing cmd.order.management.create for a customer onboarded with cmd.customer.onboard (Email contact medium), not through the full checkout saga.",
+      "rationale": "Host load is high; the saga needs pocv, cart, pricing, catalog, payment and more, and customer-engagement only needs evt.order.management.created, which the real order-management produced. The first attempt's customer onboard was refused (Customer Management needs an Authorization header present); the stack was torn down with -v and rerun clean so the table held one message. Evidence: one caught message (From noreply@example.test, To the contact address, subject Order received); zero hits for the address or example.test in the three services' logs and in a pg_dump of the service database; the row is completed with ids only. The stack was removed with down -v for project gap025smoke only."
+    }
+  ],
+  "stage": "implementing"
 }
