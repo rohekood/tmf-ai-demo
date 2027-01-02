@@ -326,3 +326,17 @@ func TestReplay_TheAccrualCheckUnderTheLockFailsTheCall(t *testing.T) {
 	assert.EqualError(t, err, "db down under the lock")
 	assert.Equal(t, 0, repo.deadLetters[e.OrderID].Replays)
 }
+
+// An erased customer: the GDPR erasure deletes the dead letter row between the unlocked read and
+// the lock. The replay is then not found, and nothing is credited or settled.
+func TestReplay_ADeadLetterErasedBetweenTheReadAndTheLockIsNotFoundAndNotCredited(t *testing.T) {
+	s, repo, _, _ := setupCustomers()
+	e := event(pricedWithVAT)
+	deadLetterOf(t, s, e, errors.New("x"))
+	repo.afterGetDL = func() { delete(repo.deadLetters, e.OrderID) }
+	_, err := s.ReplayCompleted(context.Background(), e.OrderID)
+	require.ErrorIs(t, err, domain.ErrNotFound)
+	assert.Empty(t, repo.accruals)
+	assert.Zero(t, repo.balances["cust-1"])
+	assert.NotContains(t, repo.deadLetters, e.OrderID)
+}

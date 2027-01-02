@@ -610,6 +610,101 @@ func TestErasureMigration000008_IsTheKitsTemplateWithTheOptIn(t *testing.T) {
 	assert.Equal(t, read("000007_audit_redact.up.sql"), read("000008_audit_redact_pseudonymise_actor.down.sql"), "down restores the previous body")
 }
 
+// 000009 to 000012 adopt the kit's indexed lookup of audit.redact_subject (task
+// real-gdpr-erasure-audit-redact-index-quote): one CREATE INDEX CONCURRENTLY file per index, in the
+// kit's order, then the function re-rendered with IndexedLookup. The files are exactly the kit's
+// rendering, so a hand edit or a changed template shows here.
+func TestMigrations000009To000012AreTheKitsIndexedLookup(t *testing.T) {
+	dir := "../../../internal/infrastructure/postgres/migrations/"
+	read := func(name string) string {
+		b, err := os.ReadFile(dir + name)
+		require.NoError(t, err)
+		return string(b)
+	}
+	cfg := auditRedactConfig()
+	// PseudonymiseActor is on, as when 000008 was rendered: the function redacts user_name = subject,
+	// so the kit also renders the user_name index (000011). Three index files, not two.
+	cfg.PseudonymiseActor = true
+	ms, err := erasure.AuditRedactIndexMigrations(cfg)
+	require.NoError(t, err)
+	require.Len(t, ms, 3, "customer_id original and new, and user_name")
+	for i, m := range ms {
+		base := fmt.Sprintf("%06d_%s", 9+i, m.Name)
+		assert.Equal(t, m.Up, read(base+".up.sql"))
+		assert.Equal(t, m.Down, read(base+".down.sql"))
+	}
+	cfg.IndexedLookup = true
+	up, _, err := erasure.AuditRedactMigration(cfg)
+	require.NoError(t, err)
+	assert.Equal(t, up, read("000012_audit_redact_indexed_lookup.up.sql"))
+	assert.Equal(t, read("000008_audit_redact_pseudonymise_actor.up.sql"), read("000012_audit_redact_indexed_lookup.down.sql"), "down restores the previous body")
+}
+
+// From version 8 with audit rows in place, 000009 to 000012 build valid indexes and an erase redacts
+// exactly the rows the unindexed function did; walking down to 8 and erasing again (the older
+// function, the indexes dropped) redacts the same.
+func TestMigrations000009To000012_IndexesAreValidAndEraseRedactsTheSameRows(t *testing.T) {
+	run := func(name string, up bool) []string {
+		url := freshDBURL(t, name)
+		m, err := migrate.New("file://../../../internal/infrastructure/postgres/migrations", url)
+		require.NoError(t, err)
+		t.Cleanup(func() { _, _ = m.Close() })
+		db := openGorm(t, url)
+		require.NoError(t, m.Migrate(8))
+		customer := "cust-" + uuid.NewString()
+		s := seeded(t, db, customer)
+		require.Positive(t, countOf(t, db, `SELECT count(*) FROM audit.logged_actions`))
+		if up {
+			require.NoError(t, m.Up())
+			assert.EqualValues(t, 3, countOf(t, db, `SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+				JOIN pg_namespace n ON n.oid = c.relnamespace
+				WHERE n.nspname = 'audit' AND c.relname LIKE 'audit_redact_%' AND i.indisvalid AND i.indisready`), "the three indexes are valid")
+		}
+		require.NoError(t, newEraser(t, db).EraseCustomer(context.Background(), customer))
+		assert.Zero(t, countOf(t, db, `SELECT count(*) FROM audit.logged_actions WHERE original_data::text LIKE '%'||?||'%' OR new_data::text LIKE '%'||?||'%' OR user_name = ?`, customer, customer, customer))
+		var rows []string
+		require.NoError(t, db.Raw(`SELECT table_name || ':' || action || ':' || (user_name LIKE 'erased-%')::text || ':' || (coalesce(new_data, original_data) ->> 'redacted' IS NOT NULL)::text
+			FROM audit.logged_actions WHERE coalesce(new_data, original_data) ->> 'id' IN (?, ?, ?, ?) OR table_name <> 'quotes' ORDER BY 1`,
+			s.open.ID, s.accepted.ID, s.publishedAccepted.ID, s.other.ID).Scan(&rows).Error)
+		return rows
+	}
+	indexed := run("erase_indexed", true)
+	scanning := run("erase_scanning", false)
+	assert.NotEmpty(t, indexed)
+	assert.Equal(t, scanning, indexed, "the indexed function redacts the same rows")
+}
+
+// The function migration's down restores the scanning body and the index downs drop the indexes:
+// nothing is lost, and the older function works with the indexes in place.
+func TestMigrations000009To000012_WalkDownAndUp(t *testing.T) {
+	url := freshDBURL(t, "index_roundtrip")
+	m, err := migrate.New("file://../../../internal/infrastructure/postgres/migrations", url)
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = m.Close() })
+	db := openGorm(t, url)
+	indexes := func() int64 {
+		return countOf(t, db, `SELECT count(*) FROM pg_indexes WHERE schemaname = 'audit' AND indexname LIKE 'audit_redact_%'`)
+	}
+	body := func() string {
+		var b string
+		require.NoError(t, db.Raw(`SELECT prosrc FROM pg_proc WHERE proname = 'redact_subject'`).Scan(&b).Error)
+		return b
+	}
+	const indexedMark = "a.original_data ->> 'customer_id' = p_subject OR"
+	require.NoError(t, m.Up())
+	assert.EqualValues(t, 3, indexes())
+	assert.Contains(t, body(), indexedMark)
+	require.NoError(t, m.Steps(-1))
+	assert.EqualValues(t, 3, indexes(), "rolling back the function keeps the indexes, the older function works with them")
+	assert.NotContains(t, body(), indexedMark, "the scanning body is back")
+	require.NoError(t, m.Steps(1))
+	assert.Contains(t, body(), indexedMark)
+	require.NoError(t, m.Steps(-4))
+	assert.Zero(t, indexes())
+	require.NoError(t, m.Up())
+	assert.EqualValues(t, 3, indexes())
+}
+
 // The erase pseudonymises the audit user_name of the customer's own self-service writes
 // (PERSONAL_DATA.md 4.8, owner decision 2026-12-29): the customer's pre-erase row gets the tombstone
 // id, a staff name stays. The near-miss actor differs only in case and sits on a row that is found
@@ -679,12 +774,12 @@ func TestMigrations000006And000007_DownThenUpRoundTrip(t *testing.T) {
 	assert.EqualValues(t, 1, ledger())
 	assert.EqualValues(t, 2, redact())
 
-	require.NoError(t, m.Steps(-3), "000008, 000007 and 000006 down")
+	require.NoError(t, m.Steps(-7), "000012 to 000006 down")
 	assert.Zero(t, ledger())
 	assert.Zero(t, redact())
 	assert.EqualValues(t, 1, countOf(t, db, `SELECT count(*) FROM information_schema.tables WHERE table_schema = 'audit' AND table_name = 'logged_actions'`))
 
-	require.NoError(t, m.Steps(3), "all three up again")
+	require.NoError(t, m.Steps(7), "all up again")
 	assert.EqualValues(t, 1, ledger())
 	assert.EqualValues(t, 2, redact())
 }

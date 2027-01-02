@@ -28,6 +28,9 @@ type Story = StoryObj<typeof meta>;
 /** Priced by Pricing: net, tax (with the rate) and the gross total, which is what checkout pays. */
 export const Priced: Story = { decorators: [withCart('story-priced')] };
 
+/** A mixed-rate cart: each line shows its own VAT rate (standard and reduced); the total's rate is the effective one. */
+export const MixedRates: Story = { decorators: [withCart('story-mixed-rates')] };
+
 /** Inline pricing reports tax 0: the tax lines are hidden and only the total shows. */
 export const NoTax: Story = { decorators: [withCart('story-no-tax')] };
 

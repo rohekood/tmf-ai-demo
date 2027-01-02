@@ -248,12 +248,10 @@ func TestFanoutConsumer_CloseErrors(t *testing.T) {
 }
 
 func TestFanoutConsumer_BrokerDropReportsLossWithReason(t *testing.T) {
-	old := closeReasonWait
-	closeReasonWait = time.Second
-	t.Cleanup(func() { closeReasonWait = old })
 	ch := newFakeFanoutChannel()
 	lost := make(chan error, 1)
 	c, _ := newFanoutConsumer(ch, EventBindings, false, 0, func(err error) { lost <- err })
+	c.reasonWait = time.Second
 	_ = c.Subscribe("evt.#", func(context.Context, []byte) error { return nil })
 	ch.closeCh <- &amqp.Error{Code: 406, Reason: "PRECONDITION_FAILED"}
 	close(ch.msgs)
@@ -264,12 +262,10 @@ func TestFanoutConsumer_BrokerDropReportsLossWithReason(t *testing.T) {
 }
 
 func TestFanoutConsumer_BrokerDropWithoutReason(t *testing.T) {
-	old := closeReasonWait
-	closeReasonWait = 20 * time.Millisecond
-	t.Cleanup(func() { closeReasonWait = old })
 	ch := newFakeFanoutChannel()
 	lost := make(chan error, 1)
 	c, _ := newFanoutConsumer(ch, EventBindings, false, 0, func(err error) { lost <- err })
+	c.reasonWait = 20 * time.Millisecond
 	_ = c.Subscribe("evt.#", func(context.Context, []byte) error { return nil })
 	close(ch.msgs)
 	if err := <-lost; err == nil || !strings.Contains(err.Error(), "delivery channel closed") {
@@ -279,6 +275,7 @@ func TestFanoutConsumer_BrokerDropWithoutReason(t *testing.T) {
 	ch2 := newFakeFanoutChannel()
 	lost2 := make(chan error, 1)
 	c2, _ := newFanoutConsumer(ch2, EventBindings, false, 0, func(err error) { lost2 <- err })
+	c2.reasonWait = 20 * time.Millisecond
 	_ = c2.Subscribe("evt.#", func(context.Context, []byte) error { return nil })
 	close(ch2.closeCh)
 	close(ch2.msgs)
@@ -288,11 +285,9 @@ func TestFanoutConsumer_BrokerDropWithoutReason(t *testing.T) {
 }
 
 func TestFanoutConsumer_DropWithoutCallbackIsFine(t *testing.T) {
-	old := closeReasonWait
-	closeReasonWait = time.Millisecond
-	t.Cleanup(func() { closeReasonWait = old })
 	ch := newFakeFanoutChannel()
 	c, _ := newFanoutConsumer(ch, EventBindings, false, 0, nil)
+	c.reasonWait = time.Millisecond
 	_ = c.Subscribe("evt.#", func(context.Context, []byte) error { return nil })
 	close(ch.msgs)
 	<-c.done // the loop ended without a callback to call

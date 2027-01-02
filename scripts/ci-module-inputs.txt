@@ -9,7 +9,7 @@
 # a runtime.Caller repo-root helper, a repo walk). An unknown module is an error, not ignored.
 #
 # The pseudo-module "ui" is the self-service UI (services/self-service/ui, a Vitest suite, not a go.work
-# module): its lines make the ui job run (scripts/ci-plan.sh) and never reach the Go matrix. Add a line
+# module): its lines make the ui job run (scripts/ci-plan.sh) and never reach the Go matrix; they take no go-only filter. Add a line
 # whenever a UI test or script reads a file outside services/self-service/ui/.
 
 # account-payment's customer_contract_test.go scans customer-management's sources for evt.customer.stateChange.

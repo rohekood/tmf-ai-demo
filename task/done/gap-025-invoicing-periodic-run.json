@@ -1,0 +1,117 @@
+{
+  "title": "Run the bill run periodically for every billing account with unbilled charges",
+  "description": "services/billing-invoicing only bills on demand (POST billRun for one billing account): a periodic cycle needs the set of billing accounts that have unbilled charges, which neither Rating's appliedCustomerBillingRate API (listed per account) nor Account Payment's billingAccount API (filtered per customer) gives. Decide the source: a charge-created event from Rating (gap-025-rating-charge-created-event, the service would record the accounts) or an enumeration endpoint, then add a monthly cycle that runs the bill run for each such account for the month that ended, safe with several replicas (the bill run is already idempotent per account and period, and serialised per account) and with a run failure of one account not stopping the others. Also decide whether to write billed state back to Rating (isBilled is never set today).",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/billing-invoicing, services/rating",
+  "depends_on": [
+    "gap-025-invoicing"
+  ],
+  "checklist": [
+    {
+      "step": "Decision recorded: how accounts with unbilled charges are enumerated, and the schedule",
+      "done": true
+    },
+    {
+      "step": "Failing tests first: a cycle bills each account once; a second replica or a re-run bills nothing more; one account failing does not stop the others",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes; every Go file touched at 100% statement coverage",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T23:02:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Accounts with unbilled charges are enumerated from Billing's own records: the union of order_sagas, terminated_items and bills, minus accounts that already have a bill_cycle_runs row for the period (new table, migration 000013).",
+      "rationale": "TMF678 has no enumeration of accounts with charges; every charge Rating rates comes from an order, and this service already records each completed order (evt.order.management.completed), each ended product and each bill. Rejected: a charge-created event from Rating (the named gap-025-rating-charge-created-event was never filed; it needs Rating's outbox, relay, exchange and a gated consumer for information Billing already has), an enumeration endpoint on Rating (a new cross-service read and scope for the same answer, and Rating is in flight), walking Account Payment's accounts (new dependency). Limit documented: an account whose order events were never consumed and that has no bill is not found; the on-demand request still bills it."
+    },
+    {
+      "timestamp": "2027-01-01T23:02:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Schedule: monthly cycle, TMF678 billingPeriod = the calendar month that ended (the period RunBill already bills), made from BILL_CYCLE_DAY (1 to 28, UTC, default 1) on by a worker that passes every BILL_CYCLE_INTERVAL (default 1h). The worker is off by default (BILL_CYCLE_ENABLED=false).",
+      "rationale": "TMF678 CustomerBill carries a billingPeriod and BillCycle fixes the billing date, but the day is a business value TMF does not settle, so it is configuration with a default and the owner question is its own task (gap-025-invoicing-cycle-day-decision, depends on this one, does not block it). Day capped at 28 so every month has it. The financial year end is not used. Default off like collection and dunning because a bill tells the customer (evt.bill.issued); consent-first is unchanged: a pre-consent bill is not auto-charged (collection is untouched). Rejected: a Kubernetes CronJob calling POST billRun (needs a token, a networkPolicy peer and a second moving part, and no per-account failure isolation beyond what the service has), and a day above 28."
+    },
+    {
+      "timestamp": "2027-01-01T23:02:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Multi-replica and re-run safety rest on RunBill (idempotent per account and period, per-account lock, unique charge id on bill lines) plus a cycle-run record per account and period inserted ON CONFLICT DO NOTHING; no extra lease or leader election.",
+      "rationale": "A second replica or a re-run at worst repeats a run that finds alreadyBilled or nothing to bill, and the record keeps the passes from asking Rating and Account Payment every hour. A failing account is logged, counted and left unrecorded so the next pass retries it, and the pass goes on with the others. Rejected: session advisory lock for the whole pass (needs a dedicated connection, and a dead holder stalls billing) and a claim/lease table (more state for a saving that RunBill's own idempotency already makes unnecessary)."
+    },
+    {
+      "timestamp": "2027-01-01T23:02:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Billed state is not written back to Rating in this task (isBilled stays unset); filed as gap-025-rating-is-billed-write-back.",
+      "rationale": "The ledger here (bill_lines.charge_id) is the truth, the cycle reads only it, and a write-back needs a new operation and scope on Rating, which is in flight in other tasks. Rating's own docs already say not to trust isBilled; the follow-up decides and does it."
+    },
+    {
+      "timestamp": "2027-01-01T23:02:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Chart: billing-invoicing 0.5.0 to 0.6.0 (env.billCycle.enabled/day/interval, always-rendered BILL_CYCLE_ENABLED) and umbrella 0.56.0 to 0.57.0 with Chart.lock refreshed from a temp copy; the gitops step is the raise-gitops-billing-cycle-items task.",
+      "rationale": "docs/KUBERNETES.md s.6 (minor for new values and templates). PR 1147 also bumps the umbrella to 0.57.0: whichever merges second rebases onto the next minor. Also removed the stale 'maybe a CronJob' comments from the chart values."
+    },
+    {
+      "timestamp": "2027-01-01T23:25:47Z",
+      "recorded_by": "task-worker",
+      "decision": "A periodic run whose bill run holds a charge for a transient reason (orderNotRecorded, checkoutPaymentNotFound; domain.HeldTransient) is not recorded in bill_cycle_runs, so the next pass runs the account again; it is counted in CycleResult.Deferred and logged. Holds for good (taxRateUnknown, malformedCharge, productTerminated) are still recorded. Also rebased onto main (#1147 took umbrella 0.57.0; #1244 is to take 0.58.0) and set the umbrella to 0.59.0 with Chart.lock refreshed from a temp copy; raise-gitops-billing-cycle-items now names 0.59.0.",
+      "rationale": "A cycle row means done (migration, ARCHITECTURE s.4); recording a run with charges still to come would skip the account for the rest of the period. Rejected: a cap on retries of permanent-only holds (they are recorded, so no retry loop exists; the reviewer's follow-up stays out of scope) and marking transient holds as Failed (they are not errors). The earlier decision text naming umbrella 0.57.0 is append-only and superseded by this one."
+    },
+    {
+      "timestamp": "2027-01-02T02:03:19Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-bumped the tmf-platform umbrella chart to 0.59.0 after rebasing onto main (umbrella 0.58.0), and regenerated Chart.lock (billing-invoicing 0.6.0, bff 0.11.0 from main).",
+      "rationale": "Main moved the umbrella to 0.58.0 while this PR also targeted it; mechanical conflict resolution, no code change."
+    },
+    {
+      "timestamp": "2027-01-02T04:14:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-bumped after rebase: umbrella tmf-platform stays 0.59.0 (main is at 0.58.1); billing-invoicing subchart stays 0.6.0 (main has 0.5.0); Chart.lock regenerated with helm dependency update.",
+      "rationale": "Rebase conflicted on Chart.yaml/Chart.lock with main's 0.58.1 bump; kept the assigned 0.59.0 above main and regenerated the lock in a scratchpad copy rather than hand-merging the digest."
+    },
+    {
+      "timestamp": "2027-01-02T06:29:48Z",
+      "recorded_by": "orchestrator",
+      "decision": "Rebased on main (tmf-platform umbrella 0.67.1 after #1292 and later merges). Umbrella re-bumped 0.59.0 -> 0.76.0; billing-invoicing stays 0.6.0 (main did not bump it; migration 000013 still the next free number). Chart.lock refreshed with the docs/KUBERNETES.md section 6 temp-copy recipe; scripts/check-helm-charts.sh, the default umbrella helm template render and the services/billing-invoicing coverage gate (100%) pass.",
+      "rationale": "Main's umbrella moved to 0.67.1, above the PR's 0.59.0; 0.76.0 is the umbrella version the orchestrator assigned this PR (0.70.0, 0.71.0 and 0.78.0+ are reserved elsewhere)."
+    },
+    {
+      "timestamp": "2027-01-02T07:23:22Z",
+      "recorded_by": "orchestrator",
+      "decision": "Rebased on main (tmf-platform umbrella 0.74.0 after #1260, plus #1332 and #1334). Umbrella stays 0.75.0's successor 0.76.0 (still free and above main's 0.74.0); billing-invoicing stays 0.6.0 (main's is still 0.5.0). No migration renumbering: main's billing-invoicing migrations still end at 000012, so this PR's 000013_bill_cycle_runs stays the next version. Chart.lock refreshed with the docs/KUBERNETES.md section 6 temp-copy recipe; scripts/check-helm-charts.sh, the default umbrella helm template render and the coverage gate for services/billing-invoicing (100%) pass.",
+      "rationale": "Main's umbrella moved to 0.74.0, which conflicted with the PR's Chart.yaml; 0.76.0 is still this PR's free umbrella version and its migration number is still free, so only the rebase and lock check were needed."
+    },
+    {
+      "timestamp": "2027-01-02T07:44:06Z",
+      "recorded_by": "orchestrator",
+      "decision": "Rebased on main (tmf-platform umbrella 0.80.0 after #1258, service-ordering chart 0.1.1). Umbrella moves to 0.84.0 (0.81.0 to 0.83.0 and 0.85.0 go to the other open chart PRs rebased in the same pass); billing-invoicing 0.6.0 stays, as main's billing-invoicing chart is still 0.5.0 and main bumped no sub-chart this PR touches. Migration 000013_bill_cycle_runs keeps its number: main's billing-invoicing migrations still end at 000012. Chart.lock refreshed with the docs/KUBERNETES.md section 6 temp-copy recipe; scripts/check-helm-charts.sh and the default umbrella helm template render pass. Main changed services/billing-invoicing Go files this PR also touches (cmd/server/main.go, invoicing_repo_test.go; merged without conflict), so the coverage gate was re-run for services/billing-invoicing: 100%.",
+      "rationale": "Main's umbrella moved to 0.80.0, so this PR takes the next free umbrella version."
+    },
+    {
+      "timestamp": "2027-01-02T08:35:35Z",
+      "recorded_by": "orchestrator",
+      "decision": "Rebased on main after #1262 (umbrella 0.83.0); umbrella stays 0.84.0, billing-invoicing sub-chart stays 0.6.0",
+      "rationale": "Main's umbrella moved to 0.83.0; 0.84.0 is still above it, so no re-bump. Chart.yaml/Chart.lock take main's dependencies plus this PR's billing-invoicing 0.6.0; the lock was refreshed with the docs/KUBERNETES.md section 6 temp-copy recipe. Main's latest billing-invoicing migration is still 000012, so migration 000013 keeps its number. Coverage gate (billing-invoicing 100%), golangci-lint, check-helm-charts.sh and a default umbrella helm template render pass."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-invoicing-periodic-run",
+    "pr_number": 1248,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1248",
+    "pushed_at": "2027-01-01T23:08:13Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T23:53:46Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1248",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review of b7955e5d after rework round 1. The earlier blocker is fixed: transient holds (orderNotRecorded, checkoutPaymentNotFound) are no longer recorded, counted in CycleResult.Deferred, retried by the next pass. Full billing-invoicing tests pass (-race -p 1), coverage gate 100%, golangci-lint 0 issues, vet/gofmt clean, check-helm-charts OK. Mutation (HeldTransient false for orderNotRecorded) fails the retry usecase test and TestHeldTransient; reverted. Permanent-only holds are still recorded, so they cannot loop; main dunning/failing fields unaffected (repository and cmd/server suites pass). Non-blocking items are in gap-025-invoicing-periodic-run-followups: umbrella 0.59.0 skips 0.58.0 awaiting #1244, a transient hold that never clears retries hourly (cap/backoff), no held count per account."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-02T05:27:12Z",
+    "verdict": "merge",
+    "notes": "Re-confirmed after mechanical rebase (head 4290ccd4, up to date with origin/main): diff is still the reviewed change; Chart.lock identical to a scratch helm dependency build; check-helm-charts OK; migration 000013 follows main's 000012, no clash; billing-invoicing coverage gate 100% with TESTCONTAINERS_HOST_OVERRIDE; board validator clean. Earlier mutation check (transient-hold skip) stands."
+  }
+}

@@ -125,6 +125,15 @@ Each chart ships default resource requests and a memory limit, and opt-in (`enab
 for the defaults, the RabbitMQ/Postgres isolation rules and the GitOps notes; `scripts/check-helm-charts.sh`
 verifies them.
 
+## Customer Engagement notification channel
+
+`customer-engagement` sends notifications through the channel in `notificationChannel`: `log` (the default,
+the mock channel that writes a redacted line to the log) or `smtp`. With `smtp` the render fails unless
+`smtp.addr` (`host:port`) and `smtp.from` (a plain sender address) are set; `smtp.username` and `smtp.tls`
+(`starttls` or `none`) are optional. The password is never a value: `smtp.passwordSecret.name` and `.key`
+name an existing Secret and become a `secretKeyRef` for `SMTP_PASSWORD` (the Secret comes from GitOps). No
+e-mail provider is chosen yet, so no provider values are set in the chart.
+
 ## Service account token
 
 No service calls the Kubernetes API, so every chart sets `automountServiceAccountToken: false` on its

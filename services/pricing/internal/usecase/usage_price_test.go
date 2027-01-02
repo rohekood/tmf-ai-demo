@@ -57,6 +57,24 @@ func TestQuoteUsage_PricesTheWholeQuantityWithTheTierAndCampaigns(t *testing.T) 
 	assert.Equal(t, domain.UsageQuote{Currency: "EUR", NetAmount: "0.53", TaxAmount: "0.05", TaxRate: "0.1"}, q)
 }
 
+func TestQuoteUsage_RegionRateFollowsTheCustomersCountry(t *testing.T) {
+	uc := usecase.NewUsagePriceUseCase(usageRepoIn(""), domain.TaxTable{Default: 0.24, Rates: map[string]float64{"reduced": 0.10, "reduced@EE": 0.09}})
+	q, err := uc.QuoteUsage(context.Background(), usageQuery())
+	require.NoError(t, err)
+	assert.Equal(t, "0.1", q.TaxRate)
+
+	uc = usecase.NewUsagePriceUseCase(usageRepoIn("EE"), domain.TaxTable{Default: 0.24, Rates: map[string]float64{"reduced": 0.10, "reduced@EE": 0.09}})
+	q, err = uc.QuoteUsage(context.Background(), usageQuery())
+	require.NoError(t, err)
+	assert.Equal(t, "0.09", q.TaxRate)
+}
+
+func usageRepoIn(country string) *fakeRepo {
+	repo := usageRepo()
+	repo.countries[usageCustomer] = country
+	return repo
+}
+
 func TestQuoteUsage_Outcomes(t *testing.T) {
 	uc := func(repo *fakeRepo) func(domain.UsageQuery) error {
 		return func(q domain.UsageQuery) error {
@@ -79,7 +97,7 @@ func TestQuoteUsage_Outcomes(t *testing.T) {
 	noPriceAndNoCustomer := newFakeRepo()
 	assert.ErrorIs(t, uc(noPriceAndNoCustomer)(usageQuery()), domain.ErrNoUsagePrice, "no price wins: it does not depend on the customer")
 
-	for _, op := range []string{"GetUsagePrice", "GetCustomerTier", "GetCampaigns"} {
+	for _, op := range []string{"GetUsagePrice", "GetCustomerTier", "GetCustomerCountry", "GetCampaigns"} {
 		repo := usageRepo()
 		repo.failures[op] = errors.New("db down")
 		err := uc(repo)(usageQuery())

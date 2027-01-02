@@ -149,14 +149,11 @@ func TestDebugConsumer_BrokerDrop_LogsErrorWithReasonAndSignalsLost(t *testing.T
 func TestCloseReason(t *testing.T) {
 	nilReason := make(chan *amqp.Error, 1)
 	nilReason <- nil
-	if err := closeReason(nilReason); err == nil || !strings.Contains(err.Error(), "without a reason") {
+	if err := closeReason(nilReason, 0); err == nil || !strings.Contains(err.Error(), "without a reason") {
 		t.Errorf("nil reason: %v", err)
 	}
 
-	old := closeReasonWait
-	closeReasonWait = 10 * time.Millisecond
-	defer func() { closeReasonWait = old }()
-	if err := closeReason(make(chan *amqp.Error)); err == nil || !strings.Contains(err.Error(), "no NotifyClose reason") {
+	if err := closeReason(make(chan *amqp.Error), 10*time.Millisecond); err == nil || !strings.Contains(err.Error(), "no NotifyClose reason") {
 		t.Errorf("timeout: %v", err)
 	}
 }
@@ -174,5 +171,21 @@ func TestDebugConsumer_Stop_IsNotALoss(t *testing.T) {
 	case err := <-dc.Lost():
 		t.Fatalf("Stop reported a loss: %v", err)
 	default:
+	}
+}
+
+// handleMessages waits only as long as the consumer's own reasonWait for the
+// NotifyClose reason, so a test can shorten it without touching shared state.
+func TestDebugConsumer_HandleMessages_UsesInjectedReasonWait(t *testing.T) {
+	dc := &DebugConsumer{broadcaster: newRecordingBroadcaster(), reasonWait: 10 * time.Millisecond}
+	msgs := make(chan amqp.Delivery)
+	close(msgs)
+	start := time.Now()
+	err := dc.handleMessages(nil, msgs, make(chan *amqp.Error))
+	if err == nil || !strings.Contains(err.Error(), "no NotifyClose reason") {
+		t.Fatalf("err = %v", err)
+	}
+	if d := time.Since(start); d >= closeReasonWait {
+		t.Fatalf("waited %v, the injected wait was ignored", d)
 	}
 }

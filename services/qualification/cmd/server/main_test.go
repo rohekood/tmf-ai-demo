@@ -542,8 +542,13 @@ func TestRun_PrunesPublishedOutboxRows(t *testing.T) {
 	}()
 	defer func() {
 		cancel()
-		if err := <-done; err != nil {
-			t.Errorf("run: %v", err)
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Errorf("run: %v", err)
+			}
+		case <-time.After(60 * time.Second):
+			t.Error("run did not return after the context was cancelled")
 		}
 	}()
 

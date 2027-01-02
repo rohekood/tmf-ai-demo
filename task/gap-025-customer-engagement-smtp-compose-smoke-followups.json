@@ -1,0 +1,22 @@
+{
+  "title": "Follow-ups from gap-025-customer-engagement-smtp-compose-smoke review",
+  "description": "Non-blocking findings from the review of gap-025-customer-engagement-smtp-compose-smoke (PR #1349).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "docker-compose.yml, services/customer-engagement",
+  "depends_on": [
+    "gap-025-customer-engagement-smtp-compose-smoke"
+  ],
+  "checklist": [
+    {
+      "step": "Repeat the mail-catcher smoke with a full checkout through the BFF/UI saga (cart, pricing, payment) instead of a published cmd.order.management.create, and record the caught e-mail",
+      "done": false
+    },
+    {
+      "step": "Add a small script or docs snippet that repeats the smoke (onboard with Email contact medium and Authorization header, publish order create, GET /api/v1/messages, grep logs) so the no-address claim is reproducible without re-deriving the commands",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

@@ -77,7 +77,10 @@ type Option func(*Customers)
 // WithClock replaces the clock the breaker's cool-down reads (tests).
 func WithClock(now func() time.Time) Option { return func(c *Customers) { c.now = now } }
 
-var _ ports.Customers = (*Customers)(nil)
+var (
+	_ ports.Customers = (*Customers)(nil)
+	_ ports.Contacts  = (*Customers)(nil)
+)
 
 // New returns a Customers over r.
 func New(r Requester, opts ...Option) *Customers {
@@ -127,8 +130,40 @@ func (c *Customers) record(counted, ok bool) {
 // PartyType asks Customer Management for the customer's party type. A NOT_FOUND reply is
 // domain.ErrNotFound; every other failure wraps ErrLookup.
 func (c *Customers) PartyType(ctx context.Context, customerID string) (string, error) {
+	r, err := c.ask(ctx, map[string]string{"customerId": customerID})
+	return r.PartyType, err
+}
+
+// Email asks Customer Management for the customer's e-mail address (the request adds
+// contact=email, which is what makes the reply carry it: the pricing summary other callers read
+// never does). An unknown customer, or one with no usable address, is domain.ErrNoContact; every
+// other failure wraps ErrLookup. The address is returned to the caller for one send; nothing here
+// stores or logs it, and no error carries it.
+func (c *Customers) Email(ctx context.Context, customerID string) (string, error) {
+	r, err := c.ask(ctx, map[string]string{"customerId": customerID, "contact": "email"})
+	switch {
+	case errors.Is(err, domain.ErrNotFound):
+		return "", domain.ErrNoContact
+	case err != nil:
+		return "", err
+	case r.Email == "":
+		return "", domain.ErrNoContact
+	}
+	return r.Email, nil
+}
+
+// reply is the part of the answer this service reads.
+type reply struct {
+	Error     string `json:"error"`
+	Code      string `json:"code"`
+	PartyType string `json:"partyType"`
+	Email     string `json:"email"`
+}
+
+// ask runs one query through the circuit breaker.
+func (c *Customers) ask(ctx context.Context, request map[string]string) (reply, error) {
 	if !c.allow() {
-		return "", ErrCircuitOpen
+		return reply{}, ErrCircuitOpen
 	}
 	// A panic inside the requester must not leave the half-open probe slot taken (the circuit
 	// would stay open forever): when query does not return, the probe is released, counting nothing.
@@ -138,34 +173,30 @@ func (c *Customers) PartyType(ctx context.Context, customerID string) (string, e
 			c.record(false, false)
 		}
 	}()
-	partyType, err := c.query(ctx, customerID)
+	r, err := c.query(ctx, request)
 	recorded = true
 	// A caller that gave up (shutdown, a cancelled request) says nothing about the service.
 	c.record(ctx.Err() == nil || err == nil, !errors.Is(err, ErrLookup))
-	return partyType, err
+	return r, err
 }
 
-func (c *Customers) query(ctx context.Context, customerID string) (string, error) {
+func (c *Customers) query(ctx context.Context, request map[string]string) (reply, error) {
 	ctx, cancel := context.WithTimeout(ctx, Timeout)
 	defer cancel()
-	body, err := c.r.RequestToExchange(ctx, Exchange, queryGet, map[string]string{"customerId": customerID})
+	body, err := c.r.RequestToExchange(ctx, Exchange, queryGet, request)
 	if err != nil {
-		return "", fmt.Errorf("%w: %w", ErrLookup, err)
+		return reply{}, fmt.Errorf("%w: %w", ErrLookup, err)
 	}
-	var reply struct {
-		Error     string `json:"error"`
-		Code      string `json:"code"`
-		PartyType string `json:"partyType"`
-	}
-	if err := json.Unmarshal(bytes.TrimSpace(body), &reply); err != nil {
-		return "", fmt.Errorf("%w: unreadable reply", ErrLookup)
+	var r reply
+	if err := json.Unmarshal(bytes.TrimSpace(body), &r); err != nil {
+		return reply{}, fmt.Errorf("%w: unreadable reply", ErrLookup)
 	}
 	switch {
-	case reply.Code == codeNotFnd && reply.Error != "":
-		return "", domain.ErrNotFound
-	case reply.Error != "":
+	case r.Code == codeNotFnd && r.Error != "":
+		return reply{}, domain.ErrNotFound
+	case r.Error != "":
 		// The other service's message is not kept: only its code is.
-		return "", fmt.Errorf("%w: error reply %q", ErrLookup, reply.Code)
+		return reply{}, fmt.Errorf("%w: error reply %q", ErrLookup, r.Code)
 	}
-	return reply.PartyType, nil
+	return r, nil
 }

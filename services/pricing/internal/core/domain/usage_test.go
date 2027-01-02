@@ -22,7 +22,7 @@ func quote(unit string, qty int64, tier string, campaigns []domain.Campaign, tax
 	return domain.QuoteUsage(
 		domain.UsagePrice{UsageType: "data", UnitAmount: unit, Currency: "EUR", TaxCategory: "reduced"},
 		domain.UsageQuery{CustomerID: customer, OfferingID: offering, UsageType: "data", Quantity: qty, Date: usageDate},
-		tier, campaigns, tax)
+		tier, "", campaigns, tax)
 }
 
 var vat24 = domain.TaxTable{Default: 0.24, Rates: map[string]float64{"reduced": 0.10}}
@@ -70,9 +70,18 @@ func TestQuoteUsage_TierAndCampaignsAddUpAndNeverGoBelowZero(t *testing.T) {
 func TestQuoteUsage_UsesTheCategoryRateOrTheDefault(t *testing.T) {
 	p := domain.UsagePrice{UsageType: "data", UnitAmount: "10.000000", Currency: "EUR"}
 	q := domain.UsageQuery{OfferingID: offering, Quantity: 1, Date: usageDate}
-	assert.Equal(t, "2.40", domain.QuoteUsage(p, q, "Standard", nil, vat24).TaxAmount, "no category: the default")
+	assert.Equal(t, "2.40", domain.QuoteUsage(p, q, "Standard", "", nil, vat24).TaxAmount, "no category: the default")
 	p.TaxCategory = "Reduced"
-	assert.Equal(t, "1.00", domain.QuoteUsage(p, q, "Standard", nil, vat24).TaxAmount)
+	assert.Equal(t, "1.00", domain.QuoteUsage(p, q, "Standard", "", nil, vat24).TaxAmount)
+}
+
+func TestQuoteUsage_UsesTheRegionRate(t *testing.T) {
+	p := domain.UsagePrice{UsageType: "data", UnitAmount: "10.000000", Currency: "EUR", TaxCategory: "reduced"}
+	q := domain.UsageQuery{OfferingID: offering, Quantity: 1, Date: usageDate}
+	table := domain.TaxTable{Default: 0.24, Rates: map[string]float64{"reduced": 0.10, "reduced@EE": 0.09}}
+	assert.Equal(t, "0.90", domain.QuoteUsage(p, q, "Standard", "ee", nil, table).TaxAmount)
+	assert.Equal(t, "1.00", domain.QuoteUsage(p, q, "Standard", "LV", nil, table).TaxAmount, "another region: the category's rate")
+	assert.Equal(t, "1.00", domain.QuoteUsage(p, q, "Standard", "", nil, table).TaxAmount)
 }
 
 func TestQuoteUsage_LargeQuantitiesDoNotOverflow(t *testing.T) {

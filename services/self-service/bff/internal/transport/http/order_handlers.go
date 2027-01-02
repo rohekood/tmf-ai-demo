@@ -93,6 +93,19 @@ func (h *OrderHandler) CheckQualification(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	// The customer is never client-chosen: drop the body value, and add the verified caller's
+	// own customer when a token is present (anonymous callers send none).
+	delete(payload, "customerId")
+	if _, verified := h.me.resolveEmail(r); verified {
+		id, found, ok := h.me.resolveCallerCustomerID(w, r)
+		if !ok {
+			return
+		}
+		if found {
+			payload["customerId"] = id
+		}
+	}
+
 	// Generate the session ID up front. The qualification service stores its
 	// result under this ID. We publish the (fire-and-forget) check command and
 	// then poll the session via RPC until the async scatter-gather has
