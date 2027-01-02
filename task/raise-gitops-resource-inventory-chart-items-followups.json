@@ -52,6 +52,12 @@
       "recorded_by": "task-worker",
       "decision": "Items 2-5 of raise-gitops-resource-inventory-chart-items live here unticked and verbatim; corrections are separate items.",
       "rationale": "Never tick an item without its deliverable: gitops main has only the board task (PR #31). Carried verbatim per the follow-up wording rule; the wrong Secret name (tmf-secrets), the chart-level network policy wording and the missing release image are corrected in their own items. Rejected: rewording the carried items, or adding a second gitops board task (enable-resource-inventory already covers it)."
+    },
+    {
+      "timestamp": "2027-01-02T01:31:38Z",
+      "recorded_by": "task-worker",
+      "decision": "Values for resource-inventory in tmf-gitops (from gap-025-resource-inventory-api-auth-chart-env): resource-inventory.env.authIssuerUrl = the exact https issuer of the tokens, trailing slash included (same tenant issuer as the other platform services in clusters/dev/release/apps/tmf-platform.yaml); resource-inventory.env.authAudience = the platform API audience the other services use; optionally env.appEnv. The issuer must be https: the umbrella (0.64.0) refuses a plain-http one at render time and the service refuses it in Kubernetes. Scope resource:read:any only, granted to the operators' role; no client credential is needed (nothing calls the API).",
+      "rationale": "Recorded here as a decision so the carried checklist item stays verbatim; the checklist was not edited."
     }
   ]
 }

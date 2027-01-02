@@ -300,6 +300,7 @@ for c in */; do
     helm template r tmf-platform --set resource-inventory.enabled=true --set resource-inventory.env.authAudience=aud >/dev/null 2>&1 && fail "tmf-platform renders resource-inventory without env.authIssuerUrl"
     helm template r tmf-platform --set resource-inventory.enabled=true --set resource-inventory.env.authIssuerUrl=https://t.example/ --set resource-inventory.env.authAudience=aud >"$tmp/umb.ri.yaml" || fail "tmf-platform does not render with resource-inventory on"
     grep -q '^  name: .*-resource-inventory$' "$tmp/umb.ri.yaml" || fail "tmf-platform resource-inventory on: no resource-inventory workload rendered"
+    helm template r tmf-platform --set resource-inventory.enabled=true --set resource-inventory.env.authIssuerUrl=http://t.example/ --set resource-inventory.env.authAudience=aud >/dev/null 2>&1 && fail "tmf-platform renders resource-inventory with a plain-http issuer"
     # service-activation: off by default; enabling it needs the auth settings (its API validates bearer tokens).
     grep -q '^  name: .*-service-activation$' "$tmp/tmf-platform.default.yaml" && fail "tmf-platform renders service-activation by default"
     helm template r tmf-platform --set service-activation.enabled=true >/dev/null 2>&1 && fail "tmf-platform renders service-activation without settings"

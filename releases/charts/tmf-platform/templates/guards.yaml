@@ -135,6 +135,9 @@
 {{- if not (and $env.authIssuerUrl $env.authAudience) }}
 {{- fail "resource-inventory.enabled=true needs resource-inventory.env.authIssuerUrl (the exact token issuer, trailing slash included) and resource-inventory.env.authAudience: its API validates bearer tokens and the service does not start without them" }}
 {{- end }}
+{{- if not (hasPrefix "https://" (lower (toString $env.authIssuerUrl))) }}
+{{- fail "resource-inventory.env.authIssuerUrl must be an https URL: the service refuses a plain-http (dev-auth) issuer in Kubernetes and would crash-loop" }}
+{{- end }}
 {{- end }}
 
 {{- if index .Values "service-activation" "enabled" }}
