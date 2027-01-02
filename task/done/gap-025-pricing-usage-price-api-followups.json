@@ -120,8 +120,8 @@
     "notes": "Re-review after rework round 1. GetForUpdate takes SELECT ... FOR UPDATE on the transaction connection (WriteTx, ErrNoTransaction outside one); the republish locks one row per transaction and the PATCH path reads plain then updates that one row, so no lock-order deadlock. TestRepublishOfferings_AConcurrentChangeSurvives passes -race -count=5 (a locked PATCH just blocks until the republish commits, so the 750 ms wait cannot fail it spuriously). Mutation: removing the locking clause fails both new tests. Coverage gate 100% for product-catalog-management, golangci-lint 0 issues, vet and gofmt clean. Removing the redundant item from the -followups file is allowed: that file is created by this PR and absent from origin/main, and the task checklist asks for it. One non-blocking finding tracked in gap-025-pricing-usage-price-api-followups-followups (outbox cleanup deletes from a wrong table name, so the flow test fails under -count>1). CI results not awaited beyond local runs."
   },
   "pr_decision": {
-    "confirmed_at": "2027-01-02T04:45:25Z",
+    "confirmed_at": "2027-01-02T05:24:18Z",
     "verdict": "merge",
-    "notes": "Re-confirmation at head 05a043bd after rebase. ci.yml diff vs origin/main is only the added scripts/republish-offerings.test.sh line in the Script self-tests step; actionlint v1.7.12 clean; ci-summary, ci-plan and republish-offerings self-tests pass; scripts/check-helm-charts.sh OK with tmf-platform 0.69.0; diff vs origin/main otherwise the reviewed change (product-catalog-management republish, rating/pricing charts, docs, tasks). Earlier round-2 checks stand (lock-clause mutation fails both tests, 100% coverage gate, lint clean). Board validator run after this edit."
+    "notes": "Re-confirmation at head c5b1852a after mechanical rebase (umbrella stays 0.69.0). Diff vs origin/main is still the reviewed change, including the ci.yml scripts/republish-offerings.test.sh line. Chart.lock identical to a fresh helm dependency build in a scratch copy; scripts/check-helm-charts.sh passes; scripts/republish-offerings.test.sh passes; board validator clean (1315 files)."
   }
 }
